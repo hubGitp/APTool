@@ -412,6 +412,43 @@ Console.WriteLine("13) 像素打包 / 配置新键");
           && errPool == "framePoolSize-out-of-range", "framePoolSize 越界被拒绝");
 }
 
+Console.WriteLine("14) 按键台账（崩溃安全）");
+{
+    var dir = Path.Combine(Path.GetTempPath(), $"xingyuan-held-{Guid.NewGuid():N}");
+    var path = Path.Combine(dir, "held-keys.json");
+
+    Check(XingYuan.Core.Input.HeldKeyStore.ReadStale(path).Keys.Length == 0, "文件不存在时读回为空");
+
+    using (var store = new XingYuan.Core.Input.HeldKeyStore(path))
+    {
+        store.TrackKey(0x57); // W
+        store.TrackKey(0x41); // A
+        store.TrackButton((int)InputButton.Left);
+        Check(store.HeldKeyCount == 2 && store.HeldButtonCount == 1, "台账内计数正确");
+
+        store.Flush();
+        var stale = XingYuan.Core.Input.HeldKeyStore.ReadStale(path);
+        Check(stale.Keys.Contains(0x57) && stale.Keys.Contains(0x41), "已按下的键落盘可读回");
+        Check(stale.Buttons.Contains((int)InputButton.Left), "已按下的鼠标键落盘可读回");
+
+        store.UntrackKey(0x41);
+        store.Clear();
+        store.Flush();
+        Check(XingYuan.Core.Input.HeldKeyStore.ReadStale(path).Keys.Length == 0, "Clear 后盘上为空");
+
+        // 半截文件不能把下次启动搞崩
+        File.WriteAllText(path, "{ broken");
+        Check(XingYuan.Core.Input.HeldKeyStore.ReadStale(path).Keys.Length == 0, "坏 JSON 读回为空而不是抛异常");
+    }
+
+    // Worker 中被强杀时留下的台账，下次启动必须能读到（这是启动补抬的唯一输入）
+    File.WriteAllText(path, "{\"Keys\":[87,65],\"Buttons\":[0]}");
+    var leftover = XingYuan.Core.Input.HeldKeyStore.ReadStale(path);
+    Check(leftover.Keys.Length == 2 && leftover.Buttons.Length == 1, "模拟强杀残留能被读到");
+
+    try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败无所谓 */ }
+}
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -525,8 +562,17 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
     else if (scenario == "config-pause")
     {
         // 0-2 完整版验收：热改帧率立即生效、Pause 后 fps 归零、Resume 能恢复。
-        Console.WriteLine("scenario: config-pause");
-        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject { ["taskId"] = "capture.smoke" });
+        // 必须自带一个会持续重绘的窗口：不带 hwnd 时 Worker 会按进程名找不到游戏，
+        // 进而回落到任意可见窗口——命中静态窗口时 WGC 只出 1 帧，fps 恒为 0，场景假红。
+        using var window = new TestWindow(1280, 720);
+        Console.WriteLine($"scenario: config-pause  test window=0x{window.Handle:X}");
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 30,
+        });
         Check(start?.Error is null, "启动任务");
         await Task.Delay(1500);
 
@@ -571,7 +617,14 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
     {
         // 任务级暂停：长跑任务在节点边界停住，Resume 后继续并跑完。
         Console.WriteLine("scenario: pause-task");
-        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject { ["taskId"] = "capture.longrun" });
+        using var window = new TestWindow(1280, 720);
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.longrun",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 30,
+        });
         Check(start?.Error is null, "启动长跑任务");
         await Task.Delay(1200);
 
@@ -806,6 +859,116 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
             $"回放动作序列等于录制动作序列（{hashes.FirstOrDefault()} vs {expectedHash}）");
 
         await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+
+    else if (scenario == "input.drift")
+    {
+        // 0-5 门禁：1000 次绝对移动零漂移。每次探测都在 Worker 内部发移动 + 回读 GetCursorPos，
+        // 坐标换算、DPI 与虚拟桌面映射只要有一处错，累计误差会在网格边缘暴露出来。
+        using var window = new TestWindow(640, 360);
+        Console.WriteLine($"scenario: input.drift  test window=0x{window.Handle:X}");
+
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 10, // 探测是同步串行的，帧率调低以免采集线程和输入抢 CPU 影响 30ms 回读窗口
+        });
+        Check(start?.Error is null, $"启动任务（{start?.Error}）");
+        await Task.Delay(1200);
+
+        var cols = 40;
+        var rows = 25;
+        var maxErr = 0;
+        var hits = 0;
+        var total = 0;
+        var unsettled = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        for (var row = 0; row < rows; row++)
+        {
+            for (var col = 0; col < cols; col++)
+            {
+                // 覆盖 1920x1080 常用桌面，留 100px 边距避开任务栏和屏幕边缘的取整问题
+                var x = 100 + col * (1720 / (cols - 1));
+                var y = 100 + row * (880 / (rows - 1));
+                var click = (col + row) % 20 == 0;
+
+                var probe = await Send(Methods.InputProbe, new System.Text.Json.Nodes.JsonObject
+                {
+                    ["x"] = x,
+                    ["y"] = y,
+                    ["click"] = click,
+                }, timeoutMs: 3000);
+
+                total++;
+                if (probe?.Error is not null)
+                {
+                    Console.WriteLine($"  探测 ({x},{y}) 失败：{probe.Error}");
+                    continue;
+                }
+
+                var dx = Int(probe!.Data, "dx");
+                var dy = Int(probe!.Data, "dy");
+                var err = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                if (err <= 1) hits++;
+                if (probe.Data?["settled"]?.GetValue<bool>() == false) unsettled++;
+                if (err > maxErr) maxErr = err;
+            }
+        }
+
+        sw.Stop();
+        var rate = total == 0 ? 0 : hits * 100.0 / total;
+        Console.WriteLine($"  探测 {total} 次 用时 {sw.ElapsedMilliseconds}ms 命中率 {rate:F1}% maxErr={maxErr}px 未稳定={unsettled}");
+        Check(total == 1000, $"探测次数满 1000（{total}）");
+        Check(maxErr <= 1, $"最大偏差 ≤1px（{maxErr}px）");
+        Check(rate >= 95, $"命中率 ≥95%（{rate:F1}%）");
+        Check(unsettled <= 10, $"30ms 内未稳定的次数极少（{unsettled}）");
+
+        var after = await Send(Methods.QueryState);
+        Check(Int(after?.Data, "heldKeys") == 0, $"探测结束后没有残留按键（heldKeys={Int(after?.Data, "heldKeys")}）");
+        Check(Int(after?.Data, "heldButtons") == 0, $"探测结束后没有残留鼠标键（heldButtons={Int(after?.Data, "heldButtons")}）");
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+    else if (scenario == "input.heldkeys")
+    {
+        // 0-5 门禁：跑完任务/停止之后，台账必须归零且盘上文件为空——这是“异常退出无卡键”的另一半。
+        using var window = new TestWindow(640, 360);
+        Console.WriteLine($"scenario: input.heldkeys  test window=0x{window.Handle:X}");
+
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 10,
+        });
+        Check(start?.Error is null, $"启动任务（{start?.Error}）");
+        await Task.Delay(1200);
+
+        var probe = await Send(Methods.InputProbe, new System.Text.Json.Nodes.JsonObject
+        {
+            ["x"] = 400,
+            ["y"] = 400,
+            ["click"] = true,
+        }, timeoutMs: 3000);
+        Check(probe?.Error is null, $"探测+点击（{probe?.Error}）");
+
+        var held = await Send(Methods.QueryState);
+        Check(Int(held?.Data, "heldKeys") == 0, $"点击后无残留按键（{Int(held?.Data, "heldKeys")}）");
+        Check(Int(held?.Data, "heldButtons") == 0, $"点击后无残留鼠标键（{Int(held?.Data, "heldButtons")}）");
+
+        var stop = await Send(Methods.Stop, null, timeoutMs: 3000);
+        Check(stop?.Error is null, "Stop 被接受");
+
+        var idle = await Send(Methods.QueryState);
+        Check(Text(idle?.Data, "state") == "idle", $"回到 idle（{Text(idle?.Data, "state")}）");
+        Check(Int(idle?.Data, "heldKeys") == 0 && Int(idle?.Data, "heldButtons") == 0, "停止后台账仍为空");
+
         await Task.Delay(500);
     }
 

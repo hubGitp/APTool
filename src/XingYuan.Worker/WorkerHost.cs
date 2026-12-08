@@ -31,6 +31,7 @@ internal sealed class WorkerHost
     private readonly PauseToken _pause = new();
 
     private readonly object _stateGate = new();
+    private readonly HeldKeyStore? _heldKeys;
     private string _state = "idle";
     private nint _gameHandle;
     private CancellationTokenSource? _runCts;
@@ -39,7 +40,7 @@ internal sealed class WorkerHost
     private string _captureFallback = string.Empty;
     private bool _usingWarp;
 
-    public WorkerHost(AgentLog log, string dataDirectory)
+    public WorkerHost(AgentLog log, string dataDirectory, HeldKeyStore? heldKeys = null)
     {
         _log = log;
         _dataDirectory = dataDirectory;
@@ -49,23 +50,29 @@ internal sealed class WorkerHost
         _store = new JsonlRunStore(Path.Combine(dataDirectory, "runs"));
         _runner = new TaskRunner(log);
         _frames = new BitBltFrameSource();
-        _input = new InputArbiter(new SendInputBackend());
+        _heldKeys = heldKeys;
+        _input = new InputArbiter(new SendInputBackend(heldKeys));
         // 输入守门：每次发键/点击前确认目标窗口仍在前台且客户区几何没变。
         // 不做这一步，游戏失焦时点击会落到桌面/别的窗口上（本机实测能点开开始菜单）。
         _input.Preflight = () =>
         {
             if (_gameHandle == 0 || !Win32.IsWindow(_gameHandle))
             {
+                _input.ReleaseAllInputs();
                 return (false, "window-gone");
             }
 
             if (!GameWindowFinder.IsForeground(_gameHandle))
             {
+                // 失焦不只是“别再发新键”：已经按下去的那几个键必须立刻抬起来，
+                // 否则游戏在后台一直收到 W 键按住，人物会自己一直走。
+                _input.ReleaseAllInputs();
                 return (false, "not-foreground");
             }
 
             if (!GameWindowFinder.TryGetClientRect(_gameHandle, out var rect) || rect != _frames.ClientRect)
             {
+                _input.ReleaseAllInputs();
                 return (false, "geometry-changed");
             }
 
@@ -216,6 +223,8 @@ internal sealed class WorkerHost
                     return RecordStop(command);
                 case Methods.ReplayRun:
                     return ReplayRun(command);
+                case Methods.InputProbe:
+                    return InputProbe(command);
                 default:
                     return WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}");
             }
@@ -647,6 +656,77 @@ internal sealed class WorkerHost
             Root: new SequenceNode("replay.root", nodes));
     }
 
+    /// <summary>
+    /// 零漂移探测：发一次绝对移动（可选再点一下），再读回系统里真实的光标位置。
+    /// 之所以在 Worker 里做而不是测试端做：只有 Worker 的 DPI/虚拟桌面上下文与真正发键时一致，
+    /// 测试端读到的坐标可能被 DPI 虚拟化，测出来的偏差不能作数。
+    /// </summary>
+    private WireMessage InputProbe(WireMessage command)
+    {
+        if (State != "idle")
+        {
+            return WireMessage.Reply(command.RequestId, false, $"busy: {State}");
+        }
+
+        var x = command.Data?["x"]?.GetValue<int>() ?? 0;
+        var y = command.Data?["y"]?.GetValue<int>() ?? 0;
+        var click = command.Data?["click"]?.GetValue<bool>() ?? false;
+
+        try
+        {
+            var backend = _input.Backend;
+            backend.MouseMove(x, y);
+
+            // SendInput 是异步的：发完立刻 GetCursorPos 常常还是旧位置，必须短轮询直到稳定。
+            // 判“稳定”用 ±1px 而不是严格相等：绝对坐标是 0..65535 归一化的，
+            // 1920 宽下每个整数像素约等于 34 个单位，回读必然有 1px 取整误差。
+            var point = default(Win32.POINT);
+            var deadline = Clock.NowTicks() + Clock.MsToTicks(30);
+            var settled = false;
+            while (Clock.NowTicks() < deadline)
+            {
+                if (Win32.GetCursorPos(out point))
+                {
+                    var offX = Math.Abs(point.X - x);
+                    var offY = Math.Abs(point.Y - y);
+                    if (offX <= 1 && offY <= 1)
+                    {
+                        settled = true;
+                        break;
+                    }
+                }
+
+                Thread.Sleep(2);
+            }
+
+            if (!settled) Win32.GetCursorPos(out point);
+
+            if (click)
+            {
+                backend.MouseDown(InputButton.Left);
+                Thread.Sleep(20);
+                backend.MouseUp(InputButton.Left);
+            }
+
+            return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+            {
+                ["x"] = x,
+                ["y"] = y,
+                ["cursorX"] = point.X,
+                ["cursorY"] = point.Y,
+                ["dx"] = point.X - x,
+                ["dy"] = point.Y - y,
+                ["settled"] = settled,
+                ["heldKeys"] = _heldKeys?.HeldKeyCount ?? 0,
+                ["heldButtons"] = _heldKeys?.HeldButtonCount ?? 0,
+            });
+        }
+        catch (Exception ex)
+        {
+            return WireMessage.Reply(command.RequestId, false, $"input-probe-failed:{ex.Message}");
+        }
+    }
+
     /// <summary>解析目标窗口：优先命令里给的 hwnd（自测与现场排查靠它），否则按进程名/标题找。</summary>
     private static nint ResolveWindow(WireMessage command)
     {
@@ -999,6 +1079,8 @@ internal sealed class WorkerHost
             ["aspectOk"] = XingYuan.Core.Vision.Coordinates.IsStandardAspect(_frames.ClientRect.Width, _frames.ClientRect.Height),
             ["frameSize"] = $"{_frames.ClientRect.Width}x{_frames.ClientRect.Height}",
             ["paused"] = _pause.IsPaused,
+            ["heldKeys"] = _heldKeys?.HeldKeyCount ?? 0,
+            ["heldButtons"] = _heldKeys?.HeldButtonCount ?? 0,
             ["targetFps"] = _frames.Options.TargetFps,
             ["outputFormat"] = _frames.Options.OutputFormat.ToString(),
             ["framePoolSize"] = _frames.Options.FramePoolSize,

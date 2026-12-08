@@ -13,6 +13,12 @@ internal sealed class SendInputBackend : IInputBackend
     private readonly HashSet<int> _heldKeys = new();
     private readonly HashSet<InputButton> _heldButtons = new();
     private readonly object _gate = new();
+    private readonly HeldKeyStore? _journal;
+
+    public SendInputBackend(HeldKeyStore? journal = null)
+    {
+        _journal = journal;
+    }
 
     public string Name => "SendInput";
 
@@ -23,12 +29,14 @@ internal sealed class SendInputBackend : IInputBackend
     {
         Win32.SendKey((ushort)virtualKey, up: false);
         lock (_gate) _heldKeys.Add(virtualKey);
+        _journal?.TrackKey(virtualKey);
     }
 
     public void KeyUp(int virtualKey)
     {
         Win32.SendKey((ushort)virtualKey, up: true);
         lock (_gate) _heldKeys.Remove(virtualKey);
+        _journal?.UntrackKey(virtualKey);
     }
 
     public void MouseMove(int x, int y)
@@ -49,7 +57,9 @@ internal sealed class SendInputBackend : IInputBackend
                 dx = nx,
                 dy = ny,
                 mouseData = 0,
-                dwFlags = Win32.MOUSEEVENTF_MOVE | Win32.MOUSEEVENTF_ABSOLUTE,
+                // 不带 VIRTUALDESK 时绝对坐标只映射主屏：副屏/多显示器下点击必偏，
+                // 这也是“1000 次点击零漂移”过不了的主因。
+                dwFlags = Win32.MOUSEEVENTF_MOVE | Win32.MOUSEEVENTF_ABSOLUTE | Win32.MOUSEEVENTF_VIRTUALDESK,
                 time = 0,
                 dwExtraInfo = 0,
             },
@@ -67,6 +77,7 @@ internal sealed class SendInputBackend : IInputBackend
             _ => Win32.MOUSEEVENTF_MIDDLEDOWN,
         });
         lock (_gate) _heldButtons.Add(button);
+        _journal?.TrackButton((int)button);
     }
 
     public void MouseUp(InputButton button)
@@ -78,6 +89,7 @@ internal sealed class SendInputBackend : IInputBackend
             _ => Win32.MOUSEEVENTF_MIDDLEUP,
         });
         lock (_gate) _heldButtons.Remove(button);
+        _journal?.UntrackButton((int)button);
     }
 
     public void Scroll(int clicks)
@@ -121,6 +133,32 @@ internal sealed class SendInputBackend : IInputBackend
                 _ => Win32.MOUSEEVENTF_MIDDLEUP,
             });
         }
+
+        // 键都抬完了，台账也要立刻清空并落盘：如果此时进程被杀，下次启动不该再“补抬”一遍
+        _journal?.Clear();
+        _journal?.Flush();
+    }
+
+    /// <summary>
+    /// 退役前把台账里记录的键全部抬起。用于“上次进程被强杀留下的残留”——
+    /// 这时本进程没有持有任何键，唯一可靠的信息就是台账文件。
+    /// </summary>
+    public static void ReleaseStale(HeldKeyStore store)
+    {
+        var snapshot = HeldKeyStore.ReadStale(store.FilePath);
+        foreach (var key in snapshot.Keys) Win32.SendKey((ushort)key, up: true);
+        foreach (var button in snapshot.Buttons)
+        {
+            Win32.SendMouse(button switch
+            {
+                (int)InputButton.Left => Win32.MOUSEEVENTF_LEFTUP,
+                (int)InputButton.Right => Win32.MOUSEEVENTF_RIGHTUP,
+                _ => Win32.MOUSEEVENTF_MIDDLEUP,
+            });
+        }
+
+        store.Clear();
+        store.Flush();
     }
 
     public void Dispose() => ReleaseAll();

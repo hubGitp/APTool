@@ -180,13 +180,31 @@ internal static class Win32
             {
                 wVk = 0,
                 wScan = scan,
-                dwFlags = KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : KEYEVENTF_KEYDOWN),
+                dwFlags = KEYEVENTF_SCANCODE
+                          | (up ? KEYEVENTF_KEYUP : KEYEVENTF_KEYDOWN)
+                          | (IsExtendedKey(virtualKey) ? KEYEVENTF_EXTENDEDKEY : 0),
                 time = 0,
                 dwExtraInfo = 0,
             },
         };
         SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
+
+    /// <summary>
+    /// 这些键的扫描码要靠 `KEYEVENTF_EXTENDEDKEY` 才区分得出来（0xE0 前缀）：
+    /// 不带的话方向键/Insert/Delete 在多数游戏里等于没按，而且会和数字小键盘撞码。
+    /// </summary>
+    internal static bool IsExtendedKey(int virtualKey) => virtualKey switch
+    {
+        0x21 or 0x22 or 0x23 or 0x24 => true, // PageUp / PageDown / End / Home
+        0x25 or 0x26 or 0x27 or 0x28 => true, // Left / Up / Right / Down
+        0x2D or 0x2E => true,                 // Insert / Delete
+        0x5B or 0x5C or 0x5D => true,         // LWin / RWin / Apps
+        0xA3 or 0xA5 => true,                 // 右 Ctrl / 右 Alt
+        0x6F => true,                         // 小键盘除号
+        0x90 => true,                         // NumLock
+        _ => false,
+    };
 
     internal static void SendMouse(uint flags)
     {
@@ -197,4 +215,15 @@ internal static class Win32
         };
         SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
+
+    /// <summary>给“零漂移”探测用：发完移动要读回系统里的真实光标位置。</summary>
+    [DllImport("user32.dll")]
+    internal static extern bool GetCursorPos(out POINT point);
+
+    /// <summary>F10 热键注册失败时的降级探测（低级钩子要管理员/易被杀软拦，这里用轮询）。</summary>
+    [DllImport("user32.dll")]
+    internal static extern short GetAsyncKeyState(int virtualKey);
+
+    internal const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    internal const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
 }

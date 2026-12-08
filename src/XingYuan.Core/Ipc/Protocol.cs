@@ -89,6 +89,8 @@ public static class Methods
     public const string RecordStop = "RecordStop";
     /// <summary>0-6：把录制里的帧重新发出来，并用假输入重演动作序列，返回动作序列哈希。</summary>
     public const string ReplayRun = "ReplayRun";
+    /// <summary>0-5 零漂移探测：移动一次光标并回读系统里的真实位置（可选带一次点击）。</summary>
+    public const string InputProbe = "InputProbe";
 }
 
 public static class Protocol

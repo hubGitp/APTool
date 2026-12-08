@@ -1,4 +1,5 @@
-﻿using System.Text;
+using System.Text;
+using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
 using XingYuan.Worker;
@@ -47,7 +48,17 @@ if (string.IsNullOrWhiteSpace(pipeName))
     Environment.Exit(ExitBadStartup);
 }
 
-var host = new WorkerHost(log, dataDirectory);
+// 崩溃兜底：上个进程若是被强杀（Job Object / 任务管理器），它按下的键还留在系统里。
+// 台账是唯一可靠的信息源，这里先照着抬一遍，再开始干活。
+var heldStore = new HeldKeyStore(Path.Combine(dataDirectory, "held-keys.json"));
+var stale = HeldKeyStore.ReadStale(heldStore.FilePath);
+if (stale.Keys.Length > 0 || stale.Buttons.Length > 0)
+{
+    log.Warn($"上个进程残留按下状态 keys={stale.Keys.Length} buttons={stale.Buttons.Length}，启动时先释放");
+    SendInputBackend.ReleaseStale(heldStore);
+}
+
+var host = new WorkerHost(log, dataDirectory, heldStore);
 
 // F10 紧急停止：独立线程装消息循环，避免和采集/任务线程抢锁。
 var hotkeyThread = new Thread(() =>
@@ -55,8 +66,22 @@ var hotkeyThread = new Thread(() =>
     const int id = 0x5859; // 'XY'
     if (!Win32.RegisterHotKey(nint.Zero, id, 0, 0x79 /* F10 */))
     {
-        log.Warn("RegisterHotKey(F10) 失败；紧急停止不可用，请用界面上的停止按钮");
-        return;
+        // 注册失败（F10 被别的程序占用、或被全屏独占的游戏吞掉）不能就此放弃：
+        // 紧急停止是安全底线，降级成 50ms 轮询 GetAsyncKeyState，用边沿触发避免重复喊停。
+        log.Warn("RegisterHotKey(F10) 失败，降级为 GetAsyncKeyState 轮询");
+        var wasDown = false;
+        while (true)
+        {
+            var down = (Win32.GetAsyncKeyState(0x79) & 0x8000) != 0;
+            if (down && !wasDown)
+            {
+                log.Warn("emergency stop triggered (polled F10)");
+                host.EmergencyStop();
+            }
+
+            wasDown = down;
+            Thread.Sleep(50);
+        }
     }
 
     log.Info("F10 emergency stop registered");
