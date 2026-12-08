@@ -112,6 +112,17 @@ public sealed class SceneAnchorSet
 
     public IEnumerable<SceneId> Scenes => _anchors.Keys;
 
+    /// <summary>锚点总数，诊断与性能基线用。</summary>
+    public int AnchorCount
+    {
+        get
+        {
+            var sum = 0;
+            foreach (var list in _anchors.Values) sum += list.Count;
+            return sum;
+        }
+    }
+
     /// <summary>
     /// 把帧上的一块矩形采样成统一网格的灰度图。矩形是参考系坐标，先按帧宽高等比投影，
     /// 天然支持 1080p / 4K / 窗口化后的任意客户区尺寸。
@@ -123,11 +134,24 @@ public sealed class SceneAnchorSet
     /// </summary>
     public static byte[] SampleGrid(FrameBuffer frame, RectI referenceRect)
     {
+        var grid = new byte[GridWidth * GridHeight];
+        SampleInto(frame, referenceRect, grid);
+        return grid;
+    }
+
+    /// <summary>
+    /// 采样到调用方提供的缓冲区，供识别热路径使用。
+    /// 每帧要算 20 个锚点，原来每次采样都 new 一个 double[627] + byte[576]（≈5.6KB），
+    /// 30fps 下 ≈3.4MB/s 的 Gen0 垃圾——识别本身只有 0.3ms，GC 反而成了主要开销。
+    /// 热路径改成 stackalloc 复用后，单帧额外分配接近 0。
+    /// </summary>
+    public static void SampleInto(FrameBuffer frame, RectI referenceRect, Span<byte> grid)
+    {
+        if (grid.Length < GridWidth * GridHeight) throw new ArgumentException("grid buffer too small", nameof(grid));
         var meta = frame.Meta;
         var span = frame.Span;
         var bpp = meta.BytesPerPixel;
         var stride = meta.Stride;
-        var grid = new byte[GridWidth * GridHeight];
 
         var sx = meta.Width / (double)ReferenceWidth;
         var sy = meta.Height / (double)ReferenceHeight;
@@ -139,7 +163,7 @@ public sealed class SceneAnchorSet
         // 先取 (32+1)×(18+1) 个格点亮度，再在相邻格点间求差，得到 32×18 的梯度幅度。
         var cw = fw / GridWidth;
         var ch = fh / GridHeight;
-        var points = new double[(GridWidth + 1) * (GridHeight + 1)];
+        Span<double> points = stackalloc double[(GridWidth + 1) * (GridHeight + 1)];
         for (var py = 0; py <= GridHeight; py++)
         {
             var y = (int)Math.Round(fy + py * ch);
@@ -178,15 +202,13 @@ public sealed class SceneAnchorSet
                 grid[gy * GridWidth + gx] = (byte)Math.Clamp(magnitude, 0, 255);
             }
         }
-
-        return grid;
     }
 
     /// <summary>
     /// 零均值归一化互相关。对亮度、对比度、HUD 半透明都不敏感——
     /// 野外从白天到夜晚整屏变暗，直接逐像素比差会全错，ZNCC 不会。
     /// </summary>
-    public static double Similarity(byte[] sample, byte[] anchor, double anchorMean, double anchorStd)
+    public static double Similarity(ReadOnlySpan<byte> sample, ReadOnlySpan<byte> anchor, double anchorMean, double anchorStd)
     {
         if (sample.Length != anchor.Length) return 0;
         if (anchorStd < 1e-6) return 0; // 纯色锚点没有可区分性
@@ -214,7 +236,8 @@ public sealed class SceneAnchorSet
 
     public double Score(FrameBuffer frame, SceneAnchor anchor)
     {
-        var sample = SampleGrid(frame, anchor.ReferenceRect);
+        Span<byte> sample = stackalloc byte[GridWidth * GridHeight];
+        SampleInto(frame, anchor.ReferenceRect, sample);
         return Similarity(sample, anchor.Gray, anchor.Mean, anchor.Std);
     }
 
@@ -230,7 +253,8 @@ public sealed class SceneAnchorSet
         var h = (int)Math.Round(rect.Height * scale);
         if (w < 8 || h < 8) return 0;
         var shifted = new RectI(rect.X + dx + (rect.Width - w) / 2, rect.Y + dy + (rect.Height - h) / 2, w, h);
-        var sample = SampleGrid(frame, shifted);
+        Span<byte> sample = stackalloc byte[GridWidth * GridHeight];
+        SampleInto(frame, shifted, sample);
         return Similarity(sample, anchor.Gray, anchor.Mean, anchor.Std);
     }
 

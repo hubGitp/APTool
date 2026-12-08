@@ -41,6 +41,20 @@ if (evalIndex >= 0 && evalIndex + 1 < args.Length)
     return EvalScenes(args[evalIndex + 1], anchorsArg, args.Contains("--verbose"));
 }
 
+// 识别热路径的分配测量：判定“每帧还有多少垃圾”，供评审看资源占用。
+var benchIndex = Array.FindIndex(args, a => a == "--bench-scenes");
+if (benchIndex >= 0 && benchIndex + 1 < args.Length)
+{
+    var anchorsArg = args.FirstOrDefault(a => a.StartsWith("--anchors=", StringComparison.Ordinal))?.Split('=')[1];
+    if (anchorsArg is null)
+    {
+        Console.WriteLine("--bench-scenes 需要 --anchors=<path>");
+        return 2;
+    }
+
+    return BenchScenes(args[benchIndex + 1], anchorsArg);
+}
+
 var failures = new List<string>();
 
 void Check(bool condition, string name)
@@ -818,8 +832,7 @@ return 1;
 /// 引导集回放：把离线导出的 Gray8 裸帧塞进真实分类器，输出每类准确率与错判样例。
 /// 这是“锚点选得对不对”的唯一客观证据；合成帧断言只证明算法链路没坏。
 /// </summary>
-static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false)
-{
+static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false){
     var set = SceneAnchorSet.Load(anchorsPath);
     var classifier = new SceneClassifier(set);
     var expected = new Dictionary<string, SceneId>
@@ -894,6 +907,51 @@ static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false)
     var rate = total == 0 ? 0 : hits * 100.0 / total;
     Console.WriteLine($"  合计 {hits}/{total} = {rate:F1}%（门槛 85%）");
     return rate >= 85 ? 0 : 1;
+}
+
+
+/// <summary>
+/// 识别热路径的分配与耗时测量。评审要看的是“每帧还分配多少字节”，
+/// 光看毫秒看不出 GC 抖动，所以两个数字都打出来。
+/// </summary>
+static int BenchScenes(string grayDir, string anchorsPath, int iters = 2000)
+{
+    var set = SceneAnchorSet.Load(anchorsPath);
+    var classifier = new SceneClassifier(set);
+    var file = Directory.GetFiles(grayDir, "*.gray").OrderBy(f => f).First();
+
+    using var fs = File.OpenRead(file);
+    var header = new byte[8];
+    fs.ReadExactly(header);
+    var width = BitConverter.ToInt32(header, 0);
+    var height = BitConverter.ToInt32(header, 4);
+    var raw = new byte[width * height];
+    fs.ReadExactly(raw);
+
+    var pool = new FramePool(2);
+    var buffer = pool.Rent(raw.Length)!;
+    Buffer.BlockCopy(raw, 0, buffer.Pixels, 0, raw.Length);
+    pool.Publish(buffer, new FrameMeta(1, Clock.NowTicks(), new RectI(0, 0, width, height), width, height, width, PixelFormat.Gray8));
+    pool.TryGetLatest(out var lease);
+
+    var warmup = 50;
+    for (var i = 0; i < warmup; i++) classifier.Classify(lease.Buffer);
+
+    var gc0Before = GC.CollectionCount(0);
+    var allocBefore = GC.GetTotalAllocatedBytes(precise: true);
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    for (var i = 0; i < iters; i++) classifier.Classify(lease.Buffer);
+    watch.Stop();
+
+    var allocAfter = GC.GetTotalAllocatedBytes(precise: true);
+    var perFrameBytes = (allocAfter - allocBefore) / iters;
+    lease.Dispose();
+
+    Console.WriteLine($"---- 识别热路径 ----");
+    Console.WriteLine($"  帧 {width}x{height}，{set.AnchorCount} 锚点，{iters} 次");
+    Console.WriteLine($"  平均 {watch.Elapsed.TotalMilliseconds / iters:F3} ms/帧（30fps 预算 33.3ms）");
+    Console.WriteLine($"  每帧分配 {perFrameBytes} B；期间 Gen0 GC {GC.CollectionCount(0) - gc0Before} 次");
+    return perFrameBytes <= 2048 ? 0 : 1;
 }
 
 
