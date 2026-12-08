@@ -27,6 +27,9 @@ public sealed record DiagnosticsRequest
     /// <summary>缩略图对应的采集帧号；进文件名，方便和 frames.csv 对齐。</summary>
     public long FrameSequence { get; init; } = -1;
 
+    /// <summary>缩略图是"整客户区"还是"ROI 裁剪"。ROI 模式下画面只是局部，不标出来会被误当成全屏。</summary>
+    public string FrameLabel { get; init; } = "full";
+
     /// <summary>日志尾部字节上限。挂机一天的日志可能几十 MB，整包带走没有意义。</summary>
     public int LogTailBytes { get; init; } = 5 * 1024 * 1024;
 
@@ -49,7 +52,7 @@ public static class DiagnosticsBundle
     public static DiagnosticsResult Create(DiagnosticsRequest request)
     {
         Directory.CreateDirectory(request.OutputDirectory);
-        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
         var finalPath = Path.Combine(request.OutputDirectory, $"diag-{stamp}.zip");
         var tempPath = finalPath + ".tmp";
 
@@ -63,7 +66,10 @@ public static class DiagnosticsBundle
             ["workerVersion"] = request.WorkerVersion,
             ["pid"] = Environment.ProcessId,
             ["os"] = Environment.OSVersion.VersionString,
-            ["note"] = request.Note,
+            // note 来自 IPC 客户端，理论上能带 4MB；不截断就会把 manifest 撑成"日志"。
+            // 200 字符足够写清复现步骤，超出部分丢弃并显式标记。
+            ["note"] = Truncate(request.Note, 200),
+            ["noteTruncated"] = request.Note.Length > 200,
             ["frameSamples"] = frames.Count,
             ["stepSamples"] = steps.Count,
             ["includesFrameImage"] = false,
@@ -79,15 +85,19 @@ public static class DiagnosticsBundle
                 // 帧时间线：首列 seq 是采集侧全会递增的帧号，和 state.json 的 totalFrames 同域，
                 // 所以"日志里说第 12345 帧"能直接在这张表里对上时间与耗时。
                 var framesCsv = new StringBuilder();
-                framesCsv.AppendLine("seq,wall,atMs,ageMs,width,height,format,copyMs,readbackMs,packMs,totalFrames,dropped");
+                framesCsv.AppendLine("seq,wall,atMs,ageMs,x,y,w,h,format,copyMs,readbackMs,packMs,totalFrames,dropped");
                 foreach (var f in frames)
                 {
+                    // x/y/w/h 是当时的客户区屏幕矩形：窗口拖动、改分辨率、DPI 变化都会在这里留痕，
+                    // 这正是"点击偏了"最常见的根因，光有宽高不够。
                     framesCsv.Append(f.Sequence).Append(',')
                         .Append(Wall(f.Wall)).Append(',')
                         .Append(Time(f.AtTicks)).Append(',')
                         .Append(Num(f.AgeMs)).Append(',')
-                        .Append(f.Width).Append(',')
-                        .Append(f.Height).Append(',')
+                        .Append(f.Rect.X).Append(',')
+                        .Append(f.Rect.Y).Append(',')
+                        .Append(f.Rect.Width).Append(',')
+                        .Append(f.Rect.Height).Append(',')
                         .Append(f.Format).Append(',')
                         .Append(Num(f.CopyMs)).Append(',')
                         .Append(Num(f.ReadbackMs)).Append(',')
@@ -99,10 +109,13 @@ public static class DiagnosticsBundle
                 WriteText(archive, names, "metrics/frames.csv", framesCsv.ToString());
 
                 var stepsCsv = new StringBuilder();
-                stepsCsv.AppendLine("wall,atMs,runId,stepId,status,detail,elapsedMs");
+                stepsCsv.AppendLine("wall,atMs,frameSeq,runId,stepId,status,detail,elapsedMs");
                 foreach (var s in steps)
                 {
+                    // frameSeq 把"步骤"钉到"某一帧"上：排查"第 3 步点歪了"可以直接跳到那一步的画面，
+                    // 不用靠墙钟在 30fps 里猜（墙钟对齐本身就有 ±1 帧误差）。
                     stepsCsv.Append(Wall(s.Wall)).Append(',').Append(Time(s.AtTicks)).Append(',')
+                        .Append(s.FrameSequence).Append(',')
                         .Append(Csv(s.RunId)).Append(',')
                         .Append(Csv(s.StepId)).Append(',')
                         .Append(s.Status).Append(',')
@@ -144,9 +157,10 @@ public static class DiagnosticsBundle
 
                 if (request.FrameImage is { Length: > 0 } image)
                 {
-                    WriteBytes(archive, names, $"frame/latest-{request.FrameSequence}.bmp", image);
+                    WriteBytes(archive, names, $"frame/latest-{request.FrameSequence}-{request.FrameLabel}.bmp", image);
                     manifest["includesFrameImage"] = true;
                     manifest["frameSequence"] = request.FrameSequence;
+                    manifest["frameLabel"] = request.FrameLabel;
                 }
 
                 // 自身也要算进清单：读包的人不该发现"manifest 说 7 条、实际 8 条"
@@ -169,6 +183,10 @@ public static class DiagnosticsBundle
     }
 
     private static string Wall(DateTimeOffset at) => at.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+
+    /// <summary>按字符截断；不按字节，免得把中文切一半变成乱码。</summary>
+    internal static string Truncate(string value, int limit)
+        => value.Length <= limit ? value : value[..limit];
 
     private static string Time(long ticks) => Clock.TicksToMs(ticks).ToString("F1", CultureInfo.InvariantCulture);
 

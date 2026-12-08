@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Text.Json.Nodes;
 using System.Threading;
+using XingYuan.Core;
 using XingYuan.Core.Capture;
 using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Frames;
@@ -27,11 +28,17 @@ internal sealed class WorkerHost
     private readonly DiagnosticsCollector _diagnostics = new();
     private readonly string _dataDirectory;
     private readonly TaskRunner _runner;
-    private IFrameSource _frames;
+    /// <summary>
+    /// 采集源会被换掉（SetConfig 换模式 / 回放 / 停止 / 关机），全部发生在管道线程；
+    /// 采样线程在另一条线程上读它，所以必须 volatile —— 否则它可能一直盯着已经释放的旧实现，
+    /// 表现就是"换了模式之后帧时间线静默断掉"。
+    /// </summary>
+    private volatile IFrameSource _frames;
     private readonly InputArbiter _input;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly PauseToken _pause = new();
     private Thread? _telemetryThread;
+    private RectI _lastLoggedRect;
 
     private readonly object _stateGate = new();
     private readonly HeldKeyStore? _heldKeys;
@@ -52,7 +59,7 @@ internal sealed class WorkerHost
         if (pruned > 0) log.Info($"已清理 {pruned} 段旧录制");
         _rawStore = new JsonlRunStore(Path.Combine(dataDirectory, "runs"));
         // 0-7：运行台账外面包一层遥测，步骤一落盘就同时进时间线（运行器完全不用改）
-        _store = new TelemetryRunStore(_rawStore, _diagnostics, log);
+        _store = new TelemetryRunStore(_rawStore, _diagnostics);
         _runner = new TaskRunner(log);
         _frames = new BitBltFrameSource();
         _heldKeys = heldKeys;
@@ -78,6 +85,14 @@ internal sealed class WorkerHost
             if (!GameWindowFinder.TryGetClientRect(_gameHandle, out var rect) || rect != _frames.ClientRect)
             {
                 _input.ReleaseAllInputs();
+                // 几何变化是"点击莫名偏了"的头号原因，但这条以前一句日志都不留，
+                // 出事时只能靠猜。只在"变化"那一刻记一条（同一个矩形不会重复刷屏）。
+                if (rect != _lastLoggedRect)
+                {
+                    _log.Warn($"geometry changed: {_lastLoggedRect} → {rect}（按下全部抬起，输入被拦）");
+                    _lastLoggedRect = rect;
+                }
+
                 return (false, "geometry-changed");
             }
 
@@ -93,32 +108,44 @@ internal sealed class WorkerHost
     private void SampleTelemetryLoop()
     {
         long lastSequence = -1;
+        long lastTotal = -1;
+        var failures = 0;
+        var warned = false;
         while (!_shutdown.IsCancellationRequested)
         {
             try
             {
-                if (_frames.IsRunning && _frames.TryGetLatest(out var lease))
+                // 每轮只读一次字段：换源发生在管道线程，两次读可能拿到两个不同实现。
+                // 这个字段已声明 volatile，配合 DNS 顺序，采样线程能看到最新的采集源。
+                var frames = _frames;
+                if (frames.IsRunning)
                 {
-                    using (lease)
+                    // 用"总帧数有没有变"做门闩，避免 100Hz 空转去租一帧：
+                    // FramePool.TryGetLatest 每次都会 new FrameLease 并 Pin/Unpin，
+                    // 30fps 下常驻 100 次/秒的分配与引用计数纯属浪费。
+                    var stats = frames.Snapshot();
+                    if (stats.TotalFrames != lastTotal && frames.TryGetLatest(out var lease))
                     {
-                        var meta = lease.Meta;
-                        if (meta.Sequence != lastSequence)
+                        using (lease)
                         {
-                            lastSequence = meta.Sequence;
-                            var stats = _frames.Snapshot();
-                            _diagnostics.AddFrame(new FrameSample(
-                                meta.Sequence,
-                                Clock.NowTicks(),
-                                DateTimeOffset.Now,
-                                Clock.AgeMs(meta.TimestampTicks),
-                                meta.Width,
-                                meta.Height,
-                                meta.Format,
-                                stats.CopyMs,
-                                stats.ReadbackMs,
-                                stats.PackMs,
-                                stats.TotalFrames,
-                                stats.DroppedFrames));
+                            var meta = lease.Meta;
+                            lastTotal = stats.TotalFrames;
+                            if (meta.Sequence != lastSequence)
+                            {
+                                lastSequence = meta.Sequence;
+                                _diagnostics.AddFrame(new FrameSample(
+                                    meta.Sequence,
+                                    Clock.NowTicks(),
+                                    DateTimeOffset.Now,
+                                    Clock.AgeMs(meta.TimestampTicks),
+                                    meta.ClientRect,
+                                    meta.Format,
+                                    stats.CopyMs,
+                                    stats.ReadbackMs,
+                                    stats.PackMs,
+                                    stats.TotalFrames,
+                                    stats.DroppedFrames));
+                            }
                         }
                     }
                 }
@@ -130,8 +157,18 @@ internal sealed class WorkerHost
             }
             catch (Exception ex)
             {
-                // 采集源正被换掉（Dispose 后取帧会抛）：采样线程不能因此退出
-                _log.Debug($"telemetry sample skipped: {ex.GetType().Name}");
+                // 采集源正被换掉（Dispose 后取帧会抛）时不应该退出，但**也不能静默**：
+                // 排障时"帧时间线为什么突然断了"必须能在日志里找到答案。
+                failures++;
+                if (!warned)
+                {
+                    warned = true;
+                    _log.Warn($"telemetry 采样异常，时间线可能中断：{ex.GetType().Name}: {ex.Message}");
+                }
+                else if (failures % 100 == 0)
+                {
+                    _log.Warn($"telemetry 采样连续异常 {failures} 次（最近：{ex.GetType().Name}）");
+                }
             }
 
             Thread.Sleep(10);
@@ -187,10 +224,15 @@ internal sealed class WorkerHost
                     Environment.ProcessId,
                     "AzurPromilia.exe"), _shutdown.Token).ConfigureAwait(false);
 
+                // 管道是“长度前缀 + JSON”的帧格式，两个写者同时写会把长度头和载荷叉开，
+                // 对端读到的就是一段乱码（实测报 '0x91' is an invalid start of a value）。
+                // 心跳线程和回包线程共用这条管道，必须串行化写。
+                using var writeLock = new SemaphoreSlim(1, 1);
+
                 // 心跳用独立 CTS 收尾：对运行中的 Task 调 Dispose 会抛
                 // “A task may only be disposed if it is in a completion state”（日志里真实出现过）。
                 using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-                var heartbeat = Task.Run(() => HeartbeatLoopAsync(stream, heartbeatCts.Token));
+                var heartbeat = Task.Run(() => HeartbeatLoopAsync(stream, writeLock, heartbeatCts.Token));
 
                 while (!_shutdown.IsCancellationRequested && stream.IsConnected)
                 {
@@ -199,7 +241,7 @@ internal sealed class WorkerHost
                     if (message.Kind != Kinds.Command) continue;
 
                     var reply = HandleCommand(message);
-                    await PipeFraming.WriteAsync(stream, reply, _shutdown.Token).ConfigureAwait(false);
+                    await WriteLockedAsync(stream, writeLock, reply, _shutdown.Token).ConfigureAwait(false);
                 }
 
                 heartbeatCts.Cancel();
@@ -225,14 +267,14 @@ internal sealed class WorkerHost
         _log.Info("app disconnected");
     }
 
-    private async Task HeartbeatLoopAsync(NamedPipeServerStream stream, CancellationToken ct)
+    private async Task HeartbeatLoopAsync(NamedPipeServerStream stream, SemaphoreSlim writeLock, CancellationToken ct)
     {
         while (stream.IsConnected && !ct.IsCancellationRequested)
         {
             try
             {
                 var stats = _frames.Snapshot();
-                await PipeFraming.WriteAsync(stream,
+                await WriteLockedAsync(stream, writeLock,
                     WireMessage.Heartbeat(stats.Fps, stats.DroppedFrames, stats.Mode.ToString(), State),
                     ct).ConfigureAwait(false);
             }
@@ -249,6 +291,23 @@ internal sealed class WorkerHost
             {
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// 串行写一条消息。心跳和回包是两条独立的 Task，直接并发写会把帧头/载荷叉开；
+    /// 持锁时间只有一次序列化 + 两次写，小消息在管道缓冲区里基本不阻塞。
+    /// </summary>
+    private static async Task WriteLockedAsync(NamedPipeServerStream stream, SemaphoreSlim writeLock, WireMessage message, CancellationToken ct)
+    {
+        await writeLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await PipeFraming.WriteAsync(stream, message, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            writeLock.Release();
         }
     }
 
@@ -839,6 +898,8 @@ internal sealed class WorkerHost
                 Note = note,
                 FrameImage = image,
                 FrameSequence = frameSequence,
+                // ROI 模式下这一帧只是客户区的一块，文件名标出来，免得被当成全屏画面
+                FrameLabel = _frames.Options.Region is null ? "full" : "roi",
             });
 
             _log.Info($"diagnostics exported: {result.Path} bytes={result.Bytes} entries={result.Entries}");
@@ -1041,6 +1102,7 @@ internal sealed class WorkerHost
         // Phase 0 先明确告警并把结论放进状态（不拦任务，因为采集冒烟不需要 ROI）；
         // 带 ROI 的业务任务上线时必须改成硬拒绝。
         var started = _frames.ClientRect;
+        _lastLoggedRect = started;
         if (!XingYuan.Core.Vision.Coordinates.IsStandardAspect(started.Width, started.Height))
         {
             _log.Warn($"客户端非 16:9（{started.Width}x{started.Height}），按 1080p 写死的 ROI 会失准，请切 1920x1080/2560x1440 全屏或窗口化 16:9");

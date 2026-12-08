@@ -331,8 +331,9 @@ public partial class MainWindow : Window
                     ? $"指令完成 #{message.RequestId}{(tracked ? "" : "（未在途，可能是迟到的回包）")}"
                     : $"指令失败 #{message.RequestId}：{message.Error}");
 
-                // 诊断包回包带 path：直接把结果亮出来并选中文件，省得用户自己去翻目录
-                if (message.Data?["path"]?.GetValue<string>() is { Length: > 0 } path)
+                // 只认"这次诊断请求"的回包再弹资源管理器：其它命令将来也可能回 path，
+                // 按字段名判断会让用户莫名其妙看到窗口被抢焦点。
+                if (message.RequestId == _diagnosticsRequestId && message.Data?["path"]?.GetValue<string>() is { Length: > 0 } path)
                 {
                     var bytes = message.Data?["bytes"]?.GetValue<long>() ?? 0;
                     var entries = message.Data?["entries"]?.GetValue<int>() ?? 0;
@@ -379,6 +380,8 @@ public partial class MainWindow : Window
         WorkerStateText.Text = "已停止";
     }
 
+    private long _diagnosticsRequestId;
+
     private async void OnDiagnosticsClicked(object sender, RoutedEventArgs e)
     {
         if (!_started)
@@ -388,18 +391,18 @@ public partial class MainWindow : Window
         }
 
         // 打 zip + 抓一帧 + 读日志尾部：比普通指令慢，给足超时（几十 MB 日志时尤其明显）
-        await SendCommandAsync(Methods.ExportDiagnostics, new System.Text.Json.Nodes.JsonObject
+        _diagnosticsRequestId = await SendCommandAsync(Methods.ExportDiagnostics, new System.Text.Json.Nodes.JsonObject
         {
             ["note"] = "app-ui",
         }, TimeSpan.FromSeconds(30));
     }
 
-    private async Task SendCommandAsync(string method, System.Text.Json.Nodes.JsonNode? args = null, TimeSpan? timeoutOverride = null)
+    private async Task<long> SendCommandAsync(string method, System.Text.Json.Nodes.JsonNode? args = null, TimeSpan? timeoutOverride = null)
     {
         if (_pipe is null || !_pipe.IsConnected)
         {
             Append("管道未连接");
-            return;
+            return 0;
         }
 
         var id = Interlocked.Increment(ref _requestId);
@@ -409,11 +412,13 @@ public partial class MainWindow : Window
             _requests.Track(id, method, Clock.NowTicks(), timeout);
             await PipeFraming.WriteAsync(_pipe, WireMessage.Command(id, method, args));
             Append($"→ {method} #{id}");
+            return id;
         }
         catch (Exception ex)
         {
             _requests.Complete(id);
             Append($"发送失败：{ex.Message}");
+            return 0;
         }
     }
 

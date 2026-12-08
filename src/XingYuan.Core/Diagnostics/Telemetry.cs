@@ -1,6 +1,5 @@
 using XingYuan.Core.Capture;
 using XingYuan.Core.Frames;
-using XingYuan.Core.Logging;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
 
@@ -8,15 +7,16 @@ namespace XingYuan.Core.Diagnostics;
 
 /// <summary>
 /// 一帧的遥测样本。只存元数据，**不存像素**：300 帧 1080p BGR24 是 1.8GB，
-/// 进内存就是灾难；诊断包真正需要回答的是"这一帧是什么时候、多大、走完哪些阶段用了多久"。
+/// 进内存就是灾难；诊断包真正需要回答的是"这一帧是什么时候、在哪、多大、走完哪些阶段用了多久"。
 /// </summary>
+/// <param name="Rect">当时的客户区屏幕矩形（含 ROI 偏移）。窗口被拖动/缩放/DPI 变化是
+/// "点击莫名偏了"的头号原因，没有这一维就只能知道"偏了"、不知道"什么时候开始偏"。</param>
 public readonly record struct FrameSample(
     long Sequence,
     long AtTicks,
     DateTimeOffset Wall,
     double AgeMs,
-    int Width,
-    int Height,
+    RectI Rect,
     PixelFormat Format,
     double CopyMs,
     double ReadbackMs,
@@ -24,10 +24,12 @@ public readonly record struct FrameSample(
     long TotalFrames,
     long DroppedFrames);
 
-/// <summary>一步的遥测样本。`ElapsedMs` 由 RunStore 装饰器按"同一 stepId 上一次开始"算。</summary>
+/// <summary>一步的遥测样本。`ElapsedMs` 由 RunStore 装饰器按"同一 stepId 上一次开始"算；
+/// `FrameSequence` 是记账那一刻采集侧的最新帧号——有了它，"第 3 步点歪了"能直接跳到那一步看到的画面。</summary>
 public readonly record struct StepSample(
     long AtTicks,
     DateTimeOffset Wall,
+    long FrameSequence,
     string RunId,
     string StepId,
     TaskRunStatus Status,
@@ -109,14 +111,19 @@ public sealed class DiagnosticsCollector
 
     private readonly RingBuffer<FrameSample> _frames = new(FrameCapacity);
     private readonly RingBuffer<StepSample> _steps = new(StepCapacity);
+    private long _lastSequence = -1;
 
     public IReadOnlyList<FrameSample> Frames => _frames.Snapshot();
 
     public IReadOnlyList<StepSample> Steps => _steps.Snapshot();
 
+    /// <summary>最近一次采到的帧号。步骤记账时带上它，帧与步就有了确定对应，不用靠墙钟猜。</summary>
+    public long LastSequence => Interlocked.Read(ref _lastSequence);
+
     public void AddFrame(FrameSample sample)
     {
         _frames.Add(sample);
+        Interlocked.Exchange(ref _lastSequence, sample.Sequence);
     }
 
     public void AddStep(StepSample sample)
@@ -129,6 +136,7 @@ public sealed class DiagnosticsCollector
     {
         _frames.Clear();
         _steps.Clear();
+        Interlocked.Exchange(ref _lastSequence, -1);
     }
 }
 
@@ -141,14 +149,12 @@ public sealed class TelemetryRunStore : IRunStore
 {
     private readonly IRunStore _inner;
     private readonly DiagnosticsCollector _collector;
-    private readonly AgentLog _log;
     private readonly Dictionary<string, long> _stepStartedTicks = new(StringComparer.Ordinal);
 
-    public TelemetryRunStore(IRunStore inner, DiagnosticsCollector collector, AgentLog log)
+    public TelemetryRunStore(IRunStore inner, DiagnosticsCollector collector)
     {
         _inner = inner;
         _collector = collector;
-        _log = log;
     }
 
     public void RunStarted(string taskId, string runId)
@@ -176,7 +182,7 @@ public sealed class TelemetryRunStore : IRunStore
             }
         }
 
-        _collector.AddStep(new StepSample(now, DateTimeOffset.Now, runId, stepId, status, detail, Math.Round(elapsedMs, 1)));
+        _collector.AddStep(new StepSample(now, DateTimeOffset.Now, _collector.LastSequence, runId, stepId, status, detail, Math.Round(elapsedMs, 1)));
     }
 
     public void RunFinished(string runId, TaskRunStatus status, string? error = null)

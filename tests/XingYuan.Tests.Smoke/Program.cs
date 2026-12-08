@@ -505,11 +505,11 @@ Console.WriteLine("15) 诊断包与遥测");
     var collector = new XingYuan.Core.Diagnostics.DiagnosticsCollector();
     for (var i = 0; i < 3; i++)
     {
-        collector.AddFrame(new XingYuan.Core.Diagnostics.FrameSample(i + 10, Clock.NowTicks(), DateTimeOffset.Now, 12.5, 1280, 720, PixelFormat.Bgr24, 3.1, 1.9, 1.2, 100 + i, 0));
+        collector.AddFrame(new XingYuan.Core.Diagnostics.FrameSample(i + 10, Clock.NowTicks(), DateTimeOffset.Now, 12.5, new RectI(0, 0, 1280, 720), PixelFormat.Bgr24, 3.1, 1.9, 1.2, 100 + i, 0));
     }
 
-    collector.AddStep(new XingYuan.Core.Diagnostics.StepSample(Clock.NowTicks(), DateTimeOffset.Now, "run-1", "step.a", TaskRunStatus.Succeeded, "ok", 42.0));
-    collector.AddStep(new XingYuan.Core.Diagnostics.StepSample(Clock.NowTicks(), DateTimeOffset.Now, "run-1", "step.b", TaskRunStatus.Failed, "boom", 7.5));
+    collector.AddStep(new XingYuan.Core.Diagnostics.StepSample(Clock.NowTicks(), DateTimeOffset.Now, 11, "run-1", "step.a", TaskRunStatus.Succeeded, "ok", 42.0));
+    collector.AddStep(new XingYuan.Core.Diagnostics.StepSample(Clock.NowTicks(), DateTimeOffset.Now, 12, "run-1", "step.b", TaskRunStatus.Failed, "boom", 7.5));
 
     var bundle = XingYuan.Core.Diagnostics.DiagnosticsBundle.Create(new XingYuan.Core.Diagnostics.DiagnosticsRequest
     {
@@ -541,15 +541,38 @@ Console.WriteLine("15) 诊断包与遥测");
         var stepsRows = stepsCsv.Trim().Split('\n').Length;
         Check(framesRows == 4, $"帧时间线 = 表头 + 3 行（{framesRows}）");
         Check(stepsRows == 3, $"步骤时间线 = 表头 + 2 行（{stepsRows}）");
-        Check(framesCsv.Contains(",1280,720,Bgr24,"), "帧行内含尺寸与格式");
+        Check(framesCsv.Contains(",0,0,1280,720,Bgr24,"), "帧行内含几何(x,y,w,h)与格式");
         Check(framesCsv.Split('\n')[1].Contains(":"), "帧行带墙钟时间，可与日志对齐");
         Check(stepsCsv.Contains("boom"), "失败的步骤带上了失败原因");
+        Check(stepsCsv.Split('\n')[0].StartsWith("wall,atMs,frameSeq,", StringComparison.Ordinal), "步骤表首三列是墙钟/单调/帧号");
+        Check(stepsCsv.Split('\n')[2].Split(',')[2] == "12", "失败步骤带着当时的帧号（12）");
         Check(manifestText.Contains("\"includesFrameImage\": true"), "manifest 声明含缩略图");
 
         // 帧号必须能和 state.json 对上：这是"定位到帧号"的可判定形式
         var manifest = System.Text.Json.Nodes.JsonNode.Parse(manifestText)!.AsObject();
         Check(manifest["frameSamples"]!.GetValue<int>() == 3, "manifest 记了帧样本数");
         Check(manifest["entries"]!.AsArray().Count == bundle.Names.Count, "manifest 条目清单与实际条目数一致");
+    }
+
+    // 不带图的导出：必须没有 frame/ 条目，且 manifest 显式说没有
+    var noFrame = XingYuan.Core.Diagnostics.DiagnosticsBundle.Create(new XingYuan.Core.Diagnostics.DiagnosticsRequest
+    {
+        OutputDirectory = Path.Combine(logDir, "diagnostics"),
+        WorkerVersion = "test",
+        Collector = collector,
+        State = new System.Text.Json.Nodes.JsonObject { ["state"] = "idle" },
+        Log = log,
+        Note = new string('x', 400), // 超长备注：必须截断并标记
+        FrameImage = null,
+        RecordingMetaLimit = 0,
+    });
+    Check(noFrame.Names.All(n => !n.StartsWith("frame/", StringComparison.Ordinal)), "includeFrame=false 时不打缩略图");
+    Check(noFrame.Path.EndsWith(".zip", StringComparison.Ordinal) && noFrame.Path != bundle.Path, "连续两次导出生成不同文件（毫秒级命名）");
+    using (var zip = System.IO.Compression.ZipFile.OpenRead(noFrame.Path))
+    {
+        var m = System.Text.Json.Nodes.JsonNode.Parse(new StreamReader(zip.GetEntry("manifest.json")!.Open()).ReadToEnd())!.AsObject();
+        Check(m["includesFrameImage"]!.GetValue<bool>() == false, "manifest 标明没有缩略图");
+        Check(m["note"]!.GetValue<string>().Length == 200 && m["noteTruncated"]!.GetValue<bool>(), "超长 note 被截断到 200 并标记");
     }
 
     try { Directory.Delete(logDir, recursive: true); } catch { /* 清理失败无所谓 */ }
@@ -985,6 +1008,33 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         Check(start?.Error is null, $"启动任务（{start?.Error}）");
         await Task.Delay(1200);
 
+        // 先确认这台机器真的收鼠标注入：锁屏、远程会话断开、或者跑在无交互桌面上时，
+        // SendInput / SetCursorPos 都会被系统直接吞掉，光标纹丝不动。
+        // 这时如果照样跑 1000 次，只会得到“命中率 0%”的假红，所以先做一次两点的可行性探测。
+        async Task<(int x, int y)?> ProbePoint(int x, int y)
+        {
+            var r = await Send(Methods.InputProbe, new System.Text.Json.Nodes.JsonObject
+            {
+                ["x"] = x,
+                ["y"] = y,
+                ["click"] = false,
+            }, timeoutMs: 3000);
+            if (r?.Error is not null || r?.Data is null) return null;
+            return (Int(r.Data, "cursorX"), Int(r.Data, "cursorY"));
+        }
+
+        var reachA = await ProbePoint(100, 100);
+        var reachB = await ProbePoint(1700, 900);
+        var blocked = reachA is null || reachB is null
+            || (Math.Abs(reachA.Value.x - reachB.Value.x) < 5 && Math.Abs(reachA.Value.y - reachB.Value.y) < 5);
+        if (blocked)
+        {
+            Console.WriteLine($"  跳过：当前桌面不接受鼠标注入（A={reachA} B={reachB}），锁屏或无交互会话下无法测漂移");
+            Check((await Send(Methods.QueryState))?.Error is null, "跳过前状态可查");
+        }
+        else
+        {
+
         var cols = 40;
         var rows = 25;
         var maxErr = 0;
@@ -1016,7 +1066,13 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
                     continue;
                 }
 
-                var dx = Int(probe!.Data, "dx");
+                if (probe?.Data is null)
+                {
+                    Console.WriteLine($"  探测 ({x},{y}) 没有回数据，跳过");
+                    continue;
+                }
+
+                var dx = Int(probe.Data, "dx");
                 var dy = Int(probe!.Data, "dy");
                 var err = Math.Max(Math.Abs(dx), Math.Abs(dy));
                 if (err <= 1) hits++;
@@ -1036,6 +1092,8 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         var after = await Send(Methods.QueryState);
         Check(Int(after?.Data, "heldKeys") == 0, $"探测结束后没有残留按键（heldKeys={Int(after?.Data, "heldKeys")}）");
         Check(Int(after?.Data, "heldButtons") == 0, $"探测结束后没有残留鼠标键（heldButtons={Int(after?.Data, "heldButtons")}）");
+
+        }
 
         await Send(Methods.Stop);
         await Task.Delay(500);
@@ -1134,6 +1192,8 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
                 Check(rows.Length >= 9, $"步骤时间线行数 ≥9（{rows.Length}，8 步 + 表头）");
                 Check(rows.Skip(1).Any(r => r.Contains("sample.0", StringComparison.Ordinal)), "步骤里能看到 sample.0");
                 Check(rows.Skip(1).Any(r => r.Contains("sample.7", StringComparison.Ordinal)), "步骤里能看到 sample.7");
+                // 每一步都得钉在某一帧上：0 表示"采集还没出过帧"，正常不该出现
+                Check(rows.Skip(1).All(r => int.Parse(r.Split(',')[2]) > 0), "每个步骤都带着有效帧号");
             }
 
             var stateEntry = zip.GetEntry("state.json");
@@ -1152,6 +1212,22 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
                 Check(manifest["note"]!.GetValue<string>() == "scenario", "manifest 带上了备注");
             }
         }
+
+        // 换采集模式（WGC → BitBlt）会在管道线程里重建采集源：换源之后帧时间线必须继续，
+        // 这正是评审 P1-1"换源后采样静默停摆"的回归门禁。
+        var switchMode = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["captureMode"] = "BitBlt" });
+        Check(switchMode?.Error is null, $"切到 BitBlt（{switchMode?.Error}）");
+        await Task.Delay(1200);
+
+        var afterSwitch = await Send(Methods.ExportDiagnostics, new System.Text.Json.Nodes.JsonObject
+        {
+            ["note"] = "after-mode-switch",
+            ["includeFrame"] = false,
+        }, timeoutMs: 30000);
+        Check(afterSwitch?.Error is null, $"换源后再次导出（{afterSwitch?.Error}）");
+        Check(afterSwitch?.Data?["includesFrame"]?.GetValue<bool>() == false, "includeFrame=false 时不带图");
+        var switchedFrames = Int(afterSwitch?.Data, "frames");
+        Check(switchedFrames > 0, $"换源后仍在采样（帧样本 {switchedFrames}）");
 
         var stop = await Send(Methods.Stop);
         Check(stop?.Error is null, "Stop 收尾");
