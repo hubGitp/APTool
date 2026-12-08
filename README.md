@@ -13,13 +13,13 @@
 | 采集 | BitBlt 已实现，`CreateDIBSection` + 缓存 DC，2560×1392 实测约 21fps、1080p 约 26–30fps；WGC 待接入 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 43 项断言全过；含 IPC 集成模式与 Job 回收实测 |
+| 冒烟测试 | 72 项断言全过；含 IPC 集成场景（config-pause / pause-task）与 Job 回收实测 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 43 项断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 72 项断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -40,7 +40,11 @@ IPC 闭环自检（不需要游戏在跑也能验证指令/心跳）：
 ```powershell
 $pipe = "XingYuan.Worker." + $env:USERNAME + "." + (Get-Content "$env:LOCALAPPDATA\XingYuan\pipe.token" -Raw).Trim()
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=config-pause  # 热更新 + 暂停/恢复
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pause-task    # 任务级暂停接续
 ```
+
+App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无人值守场景，也用于看门狗实测）。
 
 ## 目录
 
@@ -48,7 +52,7 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows：GDI 采集、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   43 项断言 + IPC 集成模式
+tests/XingYuan.Tests.Smoke   72 项断言 + 两个 IPC 集成场景
 scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
 docs/功能清单.csv            可编辑的功能待办表
@@ -65,8 +69,12 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 6. **坐标只有一个换算入口**：`Coordinates.FrameToScreen`。帧内像素 = 客户区坐标，屏幕坐标 = 客户区原点 + 像素，禁止各处自己加偏移。
 7. **时间只有一个刻度**：`Clock.NowTicks()`（Stopwatch）。帧时间戳、帧龄、任务计时全部用它，不许混 `TickCount64`。
 8. 采集帧当前为 `Bgra32`（DIB 原生排列，单次 memcpy）；需要 BGR24/Gray8 的消费方在 ROI 处自行转换，不要指望采集层做格式转换。
+9. **暂停是两件事**：采集停出帧（`fps=0`）、任务停在节点边界；`Resume` 后必须先等到一帧新鲜的再动作，不许拿暂停前那帧做判断。
+10. **配置改动一律可拒绝**：`SetConfig` 非法值/未知键/越界区域必须回明确错误名，禁止“看起来成功其实没生效”。
+11. **Worker 失联判定是两段**：2.0s 疑似 → 探活 0.5s → 判死；判死前先判进程是否还活着（活着才值得走优雅 Stop），5 分钟内自动重启 3 次即停手。
 
 ## 许可
 
 自有代码建议 MIT；参考过的项目均为 GPLv3 / AGPLv3 / 无许可，**只借鉴机制、实现全部重写**。游戏画面、地图与图标版权归权利人所有，第三方素材不进发布包。
+
 

@@ -35,7 +35,8 @@ public sealed class TaskContext
         InputArbiter input,
         IRunStore store,
         AgentLog log,
-        Func<PositionSnapshot> positionProvider)
+        Func<PositionSnapshot> positionProvider,
+        PauseToken? pause = null)
     {
         RunId = runId;
         Frames = frames;
@@ -43,6 +44,7 @@ public sealed class TaskContext
         Store = store;
         Log = log;
         PositionProvider = positionProvider;
+        Pause = pause ?? new PauseToken();
     }
 
     public string RunId { get; }
@@ -51,6 +53,9 @@ public sealed class TaskContext
     public IRunStore Store { get; }
     public AgentLog Log { get; }
     public Func<PositionSnapshot> PositionProvider { get; }
+
+    /// <summary>任务级暂停闸门：Pause 后节点不再开新的一步，Resume 从当前节点继续。</summary>
+    public PauseToken Pause { get; }
 
     public PositionSnapshot Position => PositionProvider();
 
@@ -147,13 +152,34 @@ public sealed class TaskRunner
                 return new TaskOutcome(ctx.RunId, graph.Id, TaskRunStatus.Failed, "resume-not-implemented", TimeSpan.Zero);
             }
 
-            if (!ctx.Frames.TryGetLatest(out var lease))
+            // 原来这里只写一句“先等一帧再执行”的日志，实际没有等——任务开跑瞬间帧池还是空的，
+            // 第一步的 TryFrame 必然返回 null，整个任务 0.0s 就判失败（长跑任务实测踩到）。
+            var firstFrameDeadline = Clock.NowTicks() + Clock.MsToTicks(3000);
+            var gotFirstFrame = false;
+            while (Clock.NowTicks() < firstFrameDeadline)
             {
-                ctx.Log.Warn("no frame at task start，先等一帧再执行");
+                if (ctx.Frames.TryGetLatest(out var firstLease))
+                {
+                    // 必须要求“新鲜”：上一轮采集停掉后池里那帧还在，只看存在就会立刻通过，
+                    // 接着第一步的 400ms 帧龄校验又把它拒掉——任务 0.0s 失败（二次连接实测踩到）。
+                    var fresh = firstLease.Meta.IsFresh(Clock.NowTicks());
+                    firstLease.Dispose();
+                    if (fresh)
+                    {
+                        gotFirstFrame = true;
+                        break;
+                    }
+                }
+
+                await Task.Delay(50, ct).ConfigureAwait(false);
             }
-            else
+
+            if (!gotFirstFrame)
             {
-                lease.Dispose();
+                // 3 秒都没首帧：采集有问题，早失败比让第一步莫名其妙地失败更好排查。
+                ctx.Store.RunFinished(ctx.RunId, TaskRunStatus.Failed, "no-first-frame");
+                ctx.Log.Error($"task {graph.Id} 3s 内没有首帧，判定采集不可用");
+                return new TaskOutcome(ctx.RunId, graph.Id, TaskRunStatus.Failed, "no-first-frame", DateTime.UtcNow - started);
             }
 
             var result = await ExecuteAsync(graph.Root, ctx, options, ct).ConfigureAwait(false);
@@ -185,6 +211,28 @@ public sealed class TaskRunner
     private async Task<ActionResult> ExecuteAsync(TaskNode node, TaskContext ctx, TaskOptions options, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+
+        // 暂停只在节点边界生效：半个动作被打断会让输入状态不可知（按下的键谁负责抬？）。
+        if (ctx.Pause.IsPaused)
+        {
+            ctx.Log.Info($"step {node.Id} 暂停中，等待 Resume");
+            await ctx.Pause.WaitIfPausedAsync(ct).ConfigureAwait(false);
+
+            // 暂停期间采集也停了，池里那帧已经过期。恢复后必须等一帧新的再动，
+            // 否则第一步就是用旧画面做判断（实测就是“resume 后立刻 no-frame 失败”）。
+            var freshDeadline = Clock.NowTicks() + Clock.MsToTicks(1500);
+            while (Clock.NowTicks() < freshDeadline)
+            {
+                if (ctx.Frames.TryGetLatest(out var probe))
+                {
+                    var fresh = probe.Meta.IsFresh(Clock.NowTicks());
+                    probe.Dispose();
+                    if (fresh) break;
+                }
+
+                await Task.Delay(50, ct).ConfigureAwait(false);
+            }
+        }
 
         switch (node)
         {

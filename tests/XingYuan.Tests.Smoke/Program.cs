@@ -17,7 +17,8 @@ Console.OutputEncoding = Encoding.UTF8;
 var pipeArgIndex = Array.FindIndex(args, a => a == "--pipe");
 if (pipeArgIndex >= 0 && pipeArgIndex + 1 < args.Length)
 {
-    return await RunClientAsync(args[pipeArgIndex + 1]);
+    var scenario = args.FirstOrDefault(a => a.StartsWith("--scenario=", StringComparison.Ordinal))?.Split('=')[1];
+    return await RunClientAsync(args[pipeArgIndex + 1], scenario);
 }
 
 var failures = new List<string>();
@@ -116,6 +117,7 @@ Console.WriteLine("7) 任务图");
     var log = new AgentLog(Path.Combine(Path.GetTempPath(), "xingyuan-test-logs"), "test", recentLimit: 100, toConsole: false);
     var store = new JsonlRunStore(Path.Combine(Path.GetTempPath(), "xingyuan-test-runs"));
     using var frames = new FakeFrameSource();
+    frames.PushFrame(1920, 1080, 100); // 运行器现在会等首帧，没帧的任务直接 no-first-frame 失败
     var input = new InputArbiter(new FakeInput());
     var ctx = new TaskContext("run-test", frames, input, store, log, () => PositionSnapshot.Unknown);
     var runner = new TaskRunner(log);
@@ -244,6 +246,7 @@ Console.WriteLine("10) 并行节点输入围栏 / 续跑策略拒绝");
     var input = new InputArbiter(new FakeInput());
     var runner = new TaskRunner(log);
 
+    frames.PushFrame(1920, 1080, 90);
     // 并行分支里发键必须被拒（否则两个分支的交错按键会让游戏收到乱序输入）。
     var ctx = new TaskContext($"run-par-{Guid.NewGuid():N}", frames, input, store, log, () => PositionSnapshot.Unknown);
     var graph = new TaskGraph("t.parallel", "并行", TaskCategory.Utility, new ParallelNode("par", new TaskNode[]
@@ -268,6 +271,90 @@ Console.WriteLine("10) 并行节点输入围栏 / 续跑策略拒绝");
     Check(outcome2.Status == TaskRunStatus.Failed && outcome2.Reason == "resume-not-implemented", "未实现的续跑策略被拒绝");
 }
 
+Console.WriteLine("11) 暂停闸门 / 配置补丁 / 在途请求表");
+{
+    var pause = new PauseToken();
+    Check(!pause.IsPaused, "初始未暂停");
+    pause.Pause();
+    Check(pause.IsPaused, "Pause 后标记为真");
+    var waiting = pause.WaitIfPausedAsync(CancellationToken.None);
+    Check(!waiting.IsCompleted, "暂停中任务挂起");
+    pause.Resume();
+    Check(await Task.WhenAny(waiting, Task.Delay(1000)) == waiting, "Resume 后挂起被唤醒");
+    Check(!pause.IsPaused, "Resume 后标记清除");
+    // 取消不能污染闸门：下次还要能用。
+    pause.Pause();
+    using var cts = new CancellationTokenSource();
+    var canceled = pause.WaitIfPausedAsync(cts.Token);
+    cts.Cancel();
+    var threw = false;
+    try { await canceled; } catch (OperationCanceledException) { threw = true; }
+    Check(threw, "取消会打断等待");
+    pause.Resume();
+    await pause.WaitIfPausedAsync(CancellationToken.None);
+    Check(!pause.IsPaused, "取消后闸门仍可复用");
+
+    var current = new CaptureOptions { TargetFps = 30, Mode = CaptureMode.BitBlt };
+    Check(CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["targetFps"] = 15 }, current, out var next15, out _)
+          && next15.TargetFps == 15, "合法 fps 补丁生效");
+    Check(!CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["targetFps"] = 500 }, current, out _, out var errFps)
+          && errFps == "targetFps-out-of-range", "非法 fps 被拒绝");
+    Check(!CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["fps"] = 30 }, current, out _, out var errKey)
+          && errKey == "unknown-key:fps", "未知键被拒绝");
+    Check(CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject
+          {
+              ["region"] = new System.Text.Json.Nodes.JsonObject { ["x"] = 10, ["y"] = 20, ["w"] = 100, ["h"] = 50 },
+          }, current, out var nextRegion, out _) && nextRegion.Region == new RectI(10, 20, 100, 50), "region 补丁生效");
+    Check(CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["region"] = null }, current, out var nextFull, out _)
+          && nextFull.Region is null, "region=null 恢复全屏");
+
+    var tracker = new RequestTracker();
+    var now = Clock.NowTicks();
+    tracker.Track(1, Methods.QueryState, now, TimeSpan.FromSeconds(1));
+    tracker.Track(2, Methods.Stop, now, TimeSpan.FromSeconds(1));
+    Check(tracker.Complete(1), "回包摘除在途记录");
+    Check(!tracker.Complete(1), "重复回包不重复摘除");
+    Check(tracker.TakeExpired(now) is null, "未到期不算超时");
+    var expired = tracker.TakeExpired(now + Clock.MsToTicks(1100));
+    Check(expired is { Id: 2 }, "到期请求被取出");
+    Check(tracker.Count == 0, "超时后表为空");
+}
+
+Console.WriteLine("12) 看门狗两段判定与退避");
+{
+    var wd = new WorkerWatchdog(suspectAfterSeconds: 2.0, probeTimeoutSeconds: 0.6, maxRestarts: 3, windowSeconds: 300);
+    var t = 0.0;
+
+    // 心跳新鲜：不动作
+    Check(wd.Observe(0.5, t) == WatchdogVerdict.Healthy, "心跳新鲜时 Healthy");
+    // 2.6s 无心跳：只探活，不判死
+    t = 2.6;
+    Check(wd.Observe(2.6, t) == WatchdogVerdict.Probe, "2.6s 触发 Probe");
+    Check(wd.IsSuspect, "进入疑似状态");
+    // 探活还没超时：继续等
+    t = 3.0;
+    Check(wd.Observe(3.0, t) == WatchdogVerdict.Healthy, "探活等待期内不判死");
+    // 探活超时：确认失联
+    t = 3.5;
+    Check(wd.Observe(3.5, t) == WatchdogVerdict.ConfirmLost, "探活超时判 ConfirmLost");
+    Check(!wd.IsSuspect, "判定后疑似状态清除");
+
+    // 心跳回来则撤销疑似（不会误杀）
+    var wd2 = new WorkerWatchdog();
+    Check(wd2.Observe(3.0, 3.0) == WatchdogVerdict.Probe, "心跳中断触发探活");
+    wd2.OnHeartbeat();
+    Check(wd2.Observe(0.2, 3.2) == WatchdogVerdict.Healthy && !wd2.IsSuspect, "心跳恢复撤销疑似");
+
+    // 退避：窗口内第 4 次不再自动重启
+    var wd3 = new WorkerWatchdog();
+    for (var i = 0; i < 3; i++) wd3.OnRestarted(i * 10.0);
+    Check(wd3.RestartsInWindow(30) == 3, "窗口内记 3 次重启");
+    Check(wd3.Observe(3.0, 30.0) == WatchdogVerdict.Probe, "仍先探活");
+    Check(wd3.Observe(4.0, 31.0) == WatchdogVerdict.Backoff, "超限改判 Backoff");
+    // 窗口滑过之后重新允许
+    Check(wd3.RestartsInWindow(400) == 0, "滑出窗口后计数清零");
+}
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -280,42 +367,162 @@ return 1;
 
 // ── 测试替身 ──
 
-static async Task<int> RunClientAsync(string pipeName)
+static async Task<int> RunClientAsync(string pipeName, string? scenario)
 {
     using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
     await pipe.ConnectAsync(5000);
     Console.WriteLine($"connected to {pipeName}");
 
     using var cts = new CancellationTokenSource();
-    _ = Task.Run(async () =>
+    var pending = new Dictionary<long, TaskCompletionSource<WireMessage>>();
+    var gate = new object();
+    long seq = 0;
+    var failures = new List<string>();
+    var lastHeartbeat = new System.Text.Json.Nodes.JsonObject();
+
+    var pump = Task.Run(async () =>
     {
-        await PipeFraming.WriteAsync(pipe, WireMessage.Command(1, Methods.StartTask, new System.Text.Json.Nodes.JsonObject { ["taskId"] = "capture.smoke" }));
-        await Task.Delay(2500);
-        await PipeFraming.WriteAsync(pipe, WireMessage.Command(2, Methods.QueryState));
-        await Task.Delay(500);
-        await PipeFraming.WriteAsync(pipe, WireMessage.Command(3, Methods.Stop));
-        await Task.Delay(500);
-        cts.Cancel();
+        try
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                var message = await PipeFraming.ReadAsync(pipe, cts.Token);
+                if (message is null) break;
+
+                switch (message.Kind)
+                {
+                    case Kinds.Reply:
+                        TaskCompletionSource<WireMessage>? tcs = null;
+                        lock (gate)
+                        {
+                            if (pending.Remove(message.RequestId, out var found)) tcs = found;
+                        }
+
+                        tcs?.TrySetResult(message);
+                        break;
+
+                    case Kinds.Heartbeat:
+                        if (message.Data is System.Text.Json.Nodes.JsonObject hb) lastHeartbeat = hb;
+                        break;
+                }
+
+                if (scenario is null)
+                {
+                    Console.WriteLine($"{message.Kind,-10} req={message.RequestId,-3} method={message.Method,-12} err={message.Error} data={message.Data}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"read ended: {ex.Message}");
+        }
     });
 
-    try
+    async Task<WireMessage?> Send(string method, System.Text.Json.Nodes.JsonNode? data = null, int timeoutMs = 5000)
     {
-        while (!cts.IsCancellationRequested)
-        {
-            var message = await PipeFraming.ReadAsync(pipe, cts.Token);
-            if (message is null) break;
-            Console.WriteLine($"{message.Kind,-10} req={message.RequestId,-3} method={message.Method,-12} err={message.Error} data={message.Data}");
-        }
-    }
-    catch (OperationCanceledException)
-    {
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"read ended: {ex.Message}");
+        long id;
+        lock (gate) id = ++seq;
+        var tcs = new TaskCompletionSource<WireMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (gate) pending[id] = tcs;
+        await PipeFraming.WriteAsync(pipe, WireMessage.Command(id, method, data));
+        var winner = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
+        return winner == tcs.Task ? tcs.Task.Result : null;
     }
 
-    Console.WriteLine("client done");
+    void Check(bool ok, string name) { Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {name}"); if (!ok) failures.Add(name); }
+
+    if (string.IsNullOrEmpty(scenario))
+    {
+        await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject { ["taskId"] = "capture.smoke" });
+        await Task.Delay(2500);
+        await Send(Methods.QueryState);
+        await Task.Delay(500);
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+    else if (scenario == "config-pause")
+    {
+        // 0-2 完整版验收：热改帧率立即生效、Pause 后 fps 归零、Resume 能恢复。
+        Console.WriteLine("scenario: config-pause");
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject { ["taskId"] = "capture.smoke" });
+        Check(start?.Error is null, "启动任务");
+        await Task.Delay(1500);
+
+        var before = await Send(Methods.QueryState);
+        var fpsBefore = before?.Data?["fps"]?.GetValue<double>() ?? 0;
+        Check(fpsBefore > 0, $"采集在跑（fps={fpsBefore:F1}）");
+
+        var config = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["targetFps"] = 10 });
+        Check(config?.Error is null, "SetConfig 被接受");
+        Check(config?.Data?["targetFps"]?.GetValue<int>() == 10, "回包确认 targetFps=10");
+
+        await Task.Delay(2000);
+        var afterConfig = await Send(Methods.QueryState);
+        var fpsCapped = afterConfig?.Data?["fps"]?.GetValue<double>() ?? -1;
+        var target = afterConfig?.Data?["targetFps"]?.GetValue<int>() ?? -1;
+        Check(target == 10, "热更新后 targetFps=10 生效");
+        Check(fpsCapped is > 0 and <= 13, $"帧率被压到 10 附近（fps={fpsCapped:F1}）");
+
+        var badConfig = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["targetFps"] = 500 });
+        Check(badConfig?.Error?.StartsWith("config-invalid", StringComparison.Ordinal) == true, "非法配置被拒绝");
+
+        var pause = await Send(Methods.Pause);
+        Check(pause?.Error is null, "Pause 被接受");
+        await Task.Delay(1500);
+        var paused = await Send(Methods.QueryState);
+        Check(paused?.Data?["state"]?.GetValue<string>() == "paused", "状态为 paused");
+        Check(paused?.Data?["paused"]?.GetValue<bool>() == true, "paused 标志为真");
+        Check((paused?.Data?["fps"]?.GetValue<double>() ?? 1) == 0, "暂停后 fps=0");
+
+        var resume = await Send(Methods.Resume);
+        Check(resume?.Error is null, "Resume 被接受");
+        await Task.Delay(2000);
+        var resumed = await Send(Methods.QueryState);
+        var fpsAfterResume = resumed?.Data?["fps"]?.GetValue<double>() ?? 0;
+        Check(resumed?.Data?["paused"]?.GetValue<bool>() == false, "paused 标志已清除");
+        Check(fpsAfterResume > 0, $"恢复后重新出帧（fps={fpsAfterResume:F1}）");
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+    else if (scenario == "pause-task")
+    {
+        // 任务级暂停：长跑任务在节点边界停住，Resume 后继续并跑完。
+        Console.WriteLine("scenario: pause-task");
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject { ["taskId"] = "capture.longrun" });
+        Check(start?.Error is null, "启动长跑任务");
+        await Task.Delay(1200);
+
+        var pause = await Send(Methods.Pause);
+        Check(pause?.Error is null, "Pause 被接受");
+        await Task.Delay(1500);
+
+        var mid = await Send(Methods.QueryState);
+        Check(mid?.Data?["state"]?.GetValue<string>() == "paused", "暂停中状态为 paused");
+        Check(mid?.Data?["runningTask"]?.GetValue<string>() == "capture.longrun", "任务未结束（停在节点边界）");
+
+        var resume = await Send(Methods.Resume);
+        Check(resume?.Error is null, "Resume 被接受");
+        await Task.Delay(4000);
+
+        var done = await Send(Methods.QueryState);
+        Check(done?.Data?["lastStatus"]?.GetValue<string>() == "Succeeded", "恢复后任务跑完");
+        Check(done?.Data?["state"]?.GetValue<string>() == "idle", "任务结束后回到 idle");
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+
+    cts.Cancel();
+    try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
+
+    Console.WriteLine($"client done, lastHeartbeat={lastHeartbeat.ToJsonString()}");
+    if (failures.Count > 0)
+    {
+        Console.WriteLine($"{failures.Count} 项失败：{string.Join(" / ", failures)}");
+        return 1;
+    }
+
     return 0;
 }
 
@@ -325,16 +532,28 @@ internal sealed class FakeFrameSource : IFrameSource
 
     public CaptureMode Mode => CaptureMode.BitBlt;
     public RectI ClientRect { get; private set; } = new(0, 0, 1920, 1080);
+    public bool IsRunning { get; private set; }
+    public CaptureOptions Options { get; private set; } = new();
+    public bool Paused { get; private set; }
 
     public bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure)
     {
+        Options = options;
+        IsRunning = true;
         failure = CaptureFailure.None;
         return true;
     }
 
-    public void Stop()
+    public bool ApplyOptions(CaptureOptions options)
     {
+        if (!IsRunning) return false;
+        Options = options;
+        return true;
     }
+
+    public void SetPaused(bool paused) => Paused = paused;
+
+    public void Stop() => IsRunning = false;
 
     public void PushFrame(int width, int height, byte brightness)
     {
@@ -365,5 +584,7 @@ internal sealed class FakeInput : IInputBackend
     public void ReleaseAll() { }
     public void Dispose() { }
 }
+
+
 
 

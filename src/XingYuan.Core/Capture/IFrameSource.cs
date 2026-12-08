@@ -56,6 +56,21 @@ public interface IFrameSource : IDisposable
 
     bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure);
 
+    /// <summary>
+    /// 运行期热更新配置（SetConfig）。实现方必须自己保证线程安全，且只改变“之后的行为”，
+    /// 不做重启采集线程这种重动作——否则一次调参就要丢一段采集。返回 false 表示采集未在运行。
+    /// </summary>
+    bool ApplyOptions(CaptureOptions options);
+
+    /// <summary>当前生效的配置（SetConfig 要在此基础上叠加补丁）。</summary>
+    CaptureOptions Options { get; }
+
+    /// <summary>是否正在采集（未 Start 或已 Stop 为 false）。</summary>
+    bool IsRunning { get; }
+
+    /// <summary>暂停采集：停掉出帧（fps 归零、帧不再变新），Resume 后继续。与任务暂停配套使用。</summary>
+    void SetPaused(bool paused);
+
     void Stop();
 
     bool TryGetLatest(out FrameLease frame);

@@ -24,12 +24,14 @@ internal sealed class WorkerHost
     private readonly IFrameSource _frames;
     private readonly InputArbiter _input;
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly PauseToken _pause = new();
 
     private readonly object _stateGate = new();
     private string _state = "idle";
     private nint _gameHandle;
     private CancellationTokenSource? _runCts;
     private TaskOutcome? _lastOutcome;
+    private string? _currentTask;
 
     public WorkerHost(AgentLog log, string dataDirectory)
     {
@@ -189,8 +191,14 @@ internal sealed class WorkerHost
                 case Methods.QueryState:
                     return WireMessage.Reply(command.RequestId, true, null, StateJson());
                 case Methods.SetConfig:
-                    _log.Info("config update accepted (phase0 keeps defaults)");
-                    return WireMessage.Reply(command.RequestId, true);
+                    return SetConfig(command);
+                case Methods.Pause:
+                    return SetPaused(true, command);
+                case Methods.Resume:
+                    return SetPaused(false, command);
+                case Methods.CapturePreview:
+                    // 预览帧是二进制大对象，塞进 4MB JSON 管道会顶掉心跳（后续走独立二进制定长通道）。
+                    return WireMessage.Reply(command.RequestId, false, "capture-preview-not-implemented");
                 default:
                     return WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}");
             }
@@ -200,6 +208,76 @@ internal sealed class WorkerHost
             _log.Error($"command {command.Method} failed: {ex.Message}");
             return WireMessage.Reply(command.RequestId, false, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 配置热更新：只做校验与下发，非法值必须拒绝（回明确错误名），不能“看起来成功其实没生效”。
+    /// 采集模式只有 BitBlt 实现，请求 Wgc 时如实拒绝，别静默降级。
+    /// </summary>
+    private WireMessage SetConfig(WireMessage command)
+    {
+        var current = _frames.Options;
+        if (!CaptureConfig.TryApply(command.Data, current, out var next, out var error))
+        {
+            _log.Warn($"SetConfig rejected: {error}");
+            return WireMessage.Reply(command.RequestId, false, $"config-invalid:{error}");
+        }
+
+        if (next.Mode != CaptureMode.BitBlt)
+        {
+            return WireMessage.Reply(command.RequestId, false, $"capture-mode-unsupported:{next.Mode}");
+        }
+
+        // 区域必须和当前客户区真的有交集：否则采集每帧都是空的，任务只会看到“无帧”，
+        // 现场很难判断是配置错了还是采集坏了。这里直接拒绝。
+        if (next.Region is { } region)
+        {
+            var client = _frames.ClientRect;
+            var visible = region.Intersect(new XingYuan.Core.RectI(0, 0, client.Width, client.Height));
+            if (visible.IsEmpty)
+            {
+                _log.Warn($"SetConfig rejected: region {region} 与客户区 {client} 没有交集");
+                return WireMessage.Reply(command.RequestId, false, "config-invalid:region-out-of-client");
+            }
+        }
+
+        var applied = _frames.ApplyOptions(next);
+        if (!applied)
+        {
+            return WireMessage.Reply(command.RequestId, false, "config-apply-failed:capture-not-running");
+        }
+
+        _log.Info($"config applied: fps={next.TargetFps} mode={next.Mode} region={(next.Region is null ? "full" : next.Region.ToString())}");
+        return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+        {
+            ["targetFps"] = next.TargetFps,
+            ["captureMode"] = next.Mode.ToString(),
+            ["region"] = next.Region is null ? null : $"{next.Region.Value.X},{next.Region.Value.Y},{next.Region.Value.Width},{next.Region.Value.Height}",
+        });
+    }
+
+    private WireMessage SetPaused(bool paused, WireMessage command)
+    {
+        if (!_frames.IsRunning)
+        {
+            return WireMessage.Reply(command.RequestId, false, "capture-not-running");
+        }
+
+        if (paused)
+        {
+            _pause.Pause();
+            _frames.SetPaused(true);
+            State = "paused";
+        }
+        else
+        {
+            _pause.Resume();
+            _frames.SetPaused(false);
+            State = _pause.IsPaused ? "paused" : "running";
+        }
+
+        _log.Info($"{(paused ? "paused" : "resumed")} by request");
+        return WireMessage.Reply(command.RequestId, true, null, new JsonObject { ["state"] = State });
     }
 
     private WireMessage StartTask(WireMessage command)
@@ -254,6 +332,7 @@ internal sealed class WorkerHost
         }
 
         State = "running";
+        _currentTask = taskId;
         _runCts = new CancellationTokenSource();
         var ct = _runCts.Token;
 
@@ -266,13 +345,27 @@ internal sealed class WorkerHost
                 _input,
                 _store,
                 _log,
-                () => PositionSnapshot.Unknown);
+                () => PositionSnapshot.Unknown,
+                _pause);
 
-            var graph = CaptureSmokeTask(taskId);
-            var outcome = await _runner.RunAsync(graph, ctx, ct).ConfigureAwait(false);
-            _lastOutcome = outcome;
-            State = "idle";
-            _log.Info($"run finished: {outcome.Status} {outcome.Reason}");
+            try
+            {
+                var graph = taskId == "capture.longrun" ? CaptureLongRunTask() : CaptureSmokeTask(taskId);
+                var outcome = await _runner.RunAsync(graph, ctx, ct).ConfigureAwait(false);
+                _lastOutcome = outcome;
+                _log.Info($"run finished: {outcome.Status} {outcome.Reason}");
+            }
+            catch (Exception ex)
+            {
+                // 运行器自身抛异常（例如内存耗尽）时，如果不在这里兜底，
+                // _currentTask 会永远挂着、State 卡在 running，后续 StartTask 全部 busy。
+                _log.Error($"任务线程异常：{ex}");
+            }
+            finally
+            {
+                _currentTask = null;
+                State = _pause.IsPaused ? "paused" : "idle";
+            }
         }, ct);
 
         return WireMessage.Reply(command.RequestId, true, null, new JsonObject { ["taskId"] = taskId });
@@ -317,6 +410,29 @@ internal sealed class WorkerHost
             }),
         }));
 
+    /// <summary>
+    /// 长跑取样任务：8 步 × 250ms，专门用来验收“Pause 后任务停在原步骤、Resume 能接上”。
+    /// 冒烟任务太快（0.1s），没法观察节点边界暂停。
+    /// </summary>
+    private TaskGraph CaptureLongRunTask()
+    {
+        var nodes = new List<TaskNode>();
+        for (var i = 0; i < 8; i++)
+        {
+            var index = i;
+            nodes.Add(new ActionNode($"sample.{index}", async (ctx, ct) =>
+            {
+                using var frame = ctx.TryFrame();
+                if (frame is null) return ActionResult.Fail("no-frame", needsRecovery: false);
+                ctx.Log.Info($"longrun {index} {frame.Lease.Meta.Width}x{frame.Lease.Meta.Height}");
+                await Task.Delay(250, ct).ConfigureAwait(false);
+                return ActionResult.Success;
+            }));
+        }
+
+        return new TaskGraph("capture.longrun", "长跑取样", TaskCategory.Utility, new SequenceNode("root", nodes));
+    }
+
     private JsonObject StateJson()
     {
         var stats = _frames.Snapshot();
@@ -328,8 +444,12 @@ internal sealed class WorkerHost
             ["captureMode"] = stats.Mode.ToString(),
             ["copyMs"] = Math.Round(stats.CopyMs, 2),
             ["aspectOk"] = XingYuan.Core.Vision.Coordinates.IsStandardAspect(_frames.ClientRect.Width, _frames.ClientRect.Height),
+            ["paused"] = _pause.IsPaused,
+            ["targetFps"] = _frames.Options.TargetFps,
+            ["region"] = _frames.Options.Region is null ? null : _frames.Options.Region.Value.ToString(),
             ["gameHandle"] = $"0x{_gameHandle:X}",
             ["lastTask"] = _lastOutcome?.TaskId,
+            ["runningTask"] = _currentTask,
             ["lastStatus"] = _lastOutcome?.Status.ToString(),
             ["lastReason"] = _lastOutcome?.Reason,
         };
@@ -338,6 +458,10 @@ internal sealed class WorkerHost
     private void StopAll()
     {
         _runCts?.Cancel();
+        // 停止必须同时解开暂停闸门：否则挂起在 WaitIfPausedAsync 的任务只能靠取消解围，
+        // 而下次 StartTask 复用的是同一个闸门，会一直停在“暂停中”。
+        _pause.Resume();
+        _frames.SetPaused(false);
         _frames.Stop();
         _input.ReleaseAllInputs();
         State = "idle";
@@ -349,7 +473,9 @@ internal sealed class WorkerHost
     {
         _log.Warn("emergency stop (F10)");
         _runCts?.Cancel();
+        _pause.Resume();
         _input.ReleaseAllInputs();
+        _frames.SetPaused(false);
         _frames.Stop();
         State = "idle";
     }

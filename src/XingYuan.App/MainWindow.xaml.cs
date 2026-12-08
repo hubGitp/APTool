@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Windows;
@@ -28,31 +28,120 @@ public partial class MainWindow : Window
     private bool _recovering;
     private System.Windows.Threading.DispatcherTimer? _watchdog;
 
+    // 两段判定：2.5s 只算“疑似”，发一条 QueryState 探活；0.8s 内没回包才判死。
+    // 判定链在 Core.WorkerWatchdog 里（纯状态机、有单测），这里只负责收发与重启。
+    private readonly RequestTracker _requests = new();
+    private readonly WorkerWatchdog _watchdogState = new();
+    private const double ProbeTimeoutSeconds = 0.5;
+
     public MainWindow()
     {
         InitializeComponent();
         PipeText.Text = $"pipe: {_pipeName}";
-        Loaded += (_, _) => Append("App 启动。点「启动 Worker」拉起执行进程。");
+        Loaded += async (_, _) =>
+        {
+            Append("App 启动。点「启动 Worker」拉起执行进程。");
+            // --autostart：开机自启/无人值守场景直接拉起 Worker；也是看门狗恢复路径的实测入口。
+            if (Environment.GetCommandLineArgs().Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase)))
+            {
+                await StartWorkerAsync();
+            }
+        };
         Closed += (_, _) => Shutdown();
         NavList.SelectionChanged += OnNavChanged;
 
         // 心跳看门狗：Worker 卡死/被杀时管道仍然“已连接”，只有心跳会停（评审 P2-6）。
-        _watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _watchdog.Tick += async (_, _) => await CheckHeartbeatAsync();
+        _watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _watchdog.Tick += async (_, _) => await WatchdogTickAsync();
         _watchdog.Start();
     }
 
-    private async Task CheckHeartbeatAsync()
+    private async Task WatchdogTickAsync()
     {
         if (!_started || _recovering) return;
-        var age = (DateTime.UtcNow - _lastHeartbeat).TotalSeconds;
-        if (age < 6) return;
+        var now = Environment.TickCount64 / 1000.0;
 
+        // 在途命令超时：发了没回（不是断线）也要报出来，否则界面永远“指令已发出”。
+        var expired = _requests.TakeExpired(Clock.NowTicks());
+        if (expired is { } timeout)
+        {
+            Append($"指令超时 #{timeout.Id} {timeout.Method}（>3s 未回包）");
+        }
+
+        var age = (DateTime.UtcNow - _lastHeartbeat).TotalSeconds;
+        switch (_watchdogState.Observe(age, now))
+        {
+            case WatchdogVerdict.Probe:
+                Append($"心跳中断 {age:F1}s，疑似失联，发探活请求");
+                WorkerStateText.Text = "疑似失联（探活中）";
+                var probeId = Interlocked.Increment(ref _requestId);
+                _requests.Track(probeId, Methods.QueryState, Clock.NowTicks(), TimeSpan.FromSeconds(ProbeTimeoutSeconds));
+                try
+                {
+                    await PipeFraming.WriteAsync(_pipe!, WireMessage.Command(probeId, Methods.QueryState));
+                }
+                catch (Exception ex)
+                {
+                    Append($"探活发送失败：{ex.Message}");
+                }
+
+                break;
+
+            case WatchdogVerdict.ConfirmLost:
+                Append($"{ProbeTimeoutSeconds:F1}s 探活无回包，判定 Worker 失联");
+                await RecoverAsync(now);
+                break;
+
+            case WatchdogVerdict.Backoff:
+                Append("5 分钟内已自动重启 3 次，停止自动恢复；请手动点「启动 Worker」并检查日志");
+                WorkerStateText.Text = "失联（已停止自动恢复）";
+                _started = false;
+                // 放弃恢复时也要把连接收掉，否则读线程仍挂在半死的管道上（句柄泄漏 + 迟到回包干扰界面）。
+                try
+                {
+                    _readCts?.Cancel();
+                    _pipe?.Dispose();
+                }
+                catch
+                {
+                    // 退出路径不抛异常
+                }
+
+                _pipe = null;
+                break;
+        }
+    }
+
+    private async Task RecoverAsync(double nowSeconds)
+    {
         _recovering = true;
         try
         {
-            Append($"Worker 心跳中断 {age:F0}s，判定失联，尝试恢复");
             WorkerStateText.Text = "失联";
+            _requests.Clear();
+            _watchdogState.OnHeartbeat();
+
+            // 优雅收尾优先：先 Stop（Worker 会 ReleaseAll 按键），等 500ms 再 Kill。
+            // 直接 Kill 会让按住的键留在系统里（这正是 P0-4 修过的坑）。
+            // 但进程已经死了就别白等那 500ms——它是 3 秒口径里最贵的一段。
+            var workerAlive = _worker is { HasExited: false };
+            if (workerAlive)
+            {
+                try
+                {
+                    if (_pipe is { IsConnected: true })
+                    {
+                        var stopId = Interlocked.Increment(ref _requestId);
+                        await PipeFraming.WriteAsync(_pipe, WireMessage.Command(stopId, Methods.Stop))
+                            .WaitAsync(TimeSpan.FromMilliseconds(500));
+                    }
+                }
+                catch
+                {
+                    // 卡死的 Worker 收不到也正常
+                }
+            }
+
             try
             {
                 _readCts?.Cancel();
@@ -65,12 +154,19 @@ public partial class MainWindow : Window
 
             _pipe = null;
             _started = false;
-            if (_worker is { HasExited: false }) _worker.Kill(); // 卡死的 Worker 只能重启
+            _lastHeartbeat = DateTime.UtcNow;
+
+            if (_worker is { HasExited: false })
+            {
+                if (!_worker.WaitForExit(500)) _worker.Kill();
+                // 等旧进程真正退出：不等待就重启，新 Worker 会撞单实例互斥、直接退出码 2。
+                _worker.WaitForExit(2000);
+            }
 
             EnsureWorker();
             await ConnectAsync();
             _started = true;
-            _lastHeartbeat = DateTime.UtcNow;
+            _watchdogState.OnRestarted(nowSeconds);
             WorkerStateText.Text = "已连接（已重启 Worker）";
             Append("Worker 已重启并重新连接");
         }
@@ -93,7 +189,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnStartClicked(object sender, RoutedEventArgs e)
+    private async void OnStartClicked(object sender, RoutedEventArgs e) => await StartWorkerAsync();
+
+    /// <summary>启动并连接 Worker。按钮、--autostart、看门狗恢复都走这一条路径，避免三份逻辑各写一遍。</summary>
+    private async Task StartWorkerAsync()
     {
         if (_started) return;
         try
@@ -163,6 +262,11 @@ public partial class MainWindow : Window
 
         if (!_pipe.IsConnected) throw new TimeoutException("10 秒内没有连上 Worker 管道");
 
+        // 连上就重置心跳基准：否则基准还是窗口构造时的老时间，第一拍就直接误判“失联”。
+        _lastHeartbeat = DateTime.UtcNow;
+        _watchdogState.OnHeartbeat();
+        _requests.Clear();
+
         _readCts = new CancellationTokenSource();
         _ = Task.Run(() => ReadLoopAsync(_pipe, _readCts.Token));
     }
@@ -199,7 +303,14 @@ public partial class MainWindow : Window
                 break;
 
             case Kinds.Heartbeat:
+                // 心跳回来即撤销“疑似失联”；探活只是判定手段，它的回包同样作废。
                 _lastHeartbeat = DateTime.UtcNow;
+                if (_watchdogState.IsSuspect)
+                {
+                    _watchdogState.OnHeartbeat();
+                    Append("心跳恢复，疑似失联已撤销");
+                }
+
                 var fps = message.Data?["fps"]?.GetValue<double>() ?? 0;
                 var dropped = message.Data?["dropped"]?.GetValue<long>() ?? 0;
                 FpsText.Text = fps > 0 ? $"{fps:F1}" : "--";
@@ -215,7 +326,10 @@ public partial class MainWindow : Window
                 break;
 
             case Kinds.Reply:
-                Append(message.Error is null ? $"指令完成 #{message.RequestId}" : $"指令失败 #{message.RequestId}：{message.Error}");
+                var tracked = _requests.Complete(message.RequestId);
+                Append(message.Error is null
+                    ? $"指令完成 #{message.RequestId}{(tracked ? "" : "（未在途，可能是迟到的回包）")}"
+                    : $"指令失败 #{message.RequestId}：{message.Error}");
                 break;
 
             case Kinds.Event:
@@ -254,19 +368,36 @@ public partial class MainWindow : Window
         }
 
         var id = Interlocked.Increment(ref _requestId);
+        var timeout = TimeSpan.FromSeconds(method is Methods.StartTask or Methods.Stop ? 8 : 3);
         try
         {
+            _requests.Track(id, method, Clock.NowTicks(), timeout);
             await PipeFraming.WriteAsync(_pipe, WireMessage.Command(id, method, args));
             Append($"→ {method} #{id}");
         }
         catch (Exception ex)
         {
+            _requests.Complete(id);
             Append($"发送失败：{ex.Message}");
         }
     }
 
     private void Append(string line)
-        => LogBox.AppendText($"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+    {
+        // 长时间挂机时日志会一直加，TextBox 里几十万行不仅吃内存，滚动也变卡。
+        // 只保留最近 1500 行，超出就整块裁掉前 500 行（裁一次的成本远小于每行都判断）。
+        if (LogBox.LineCount > MaxLogLines)
+        {
+            var lines = LogBox.Text.Split('\n');
+            LogBox.Text = string.Join('\n', lines.Skip(MaxLogLines - KeepLogLines));
+            LogBox.CaretIndex = LogBox.Text.Length;
+        }
+
+        LogBox.AppendText($"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+    }
+
+    private const int MaxLogLines = 1500;
+    private const int KeepLogLines = 1000;
 
     private void Shutdown()
     {
@@ -311,3 +442,6 @@ public partial class MainWindow : Window
         _job.Dispose();
     }
 }
+
+
+

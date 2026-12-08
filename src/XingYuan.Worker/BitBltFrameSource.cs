@@ -22,7 +22,8 @@ internal sealed class BitBltFrameSource : IFrameSource
     private Thread? _thread;
     private volatile bool _running;
     private nint _hwnd;
-    private CaptureOptions _options = new();
+    private CaptureOptions _optionsRef = new();
+    private volatile bool _paused;
     private RectI _clientRect = RectI.Empty;
 
     // GDI 缓存：尺寸不变就复用
@@ -47,7 +48,7 @@ internal sealed class BitBltFrameSource : IFrameSource
     public bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure)
     {
         _hwnd = windowHandle;
-        _options = options;
+        Volatile.Write(ref _optionsRef, options);
         if (!Win32.IsWindow(windowHandle))
         {
             failure = CaptureFailure.WindowNotFound;
@@ -83,6 +84,37 @@ internal sealed class BitBltFrameSource : IFrameSource
 
     public bool TryGetLatest(out FrameLease frame) => _pool.TryGetLatest(out frame);
 
+    /// <summary>
+    /// 热更新：只换配置引用，采集线程每轮重新读取，不重启线程（否则一次调参丢一段采集）。
+    /// </summary>
+    public bool ApplyOptions(CaptureOptions options)
+    {
+        if (!_running) return false;
+
+        // record 引用赋值是原子的；采集线程每轮从字段重新读，不会读到半新半旧的组合。
+        Volatile.Write(ref _optionsRef, options);
+        return true;
+    }
+
+    public CaptureOptions Options => Volatile.Read(ref _optionsRef);
+
+    public bool IsRunning => _running;
+
+    public void SetPaused(bool paused)
+    {
+        _paused = paused;
+        if (paused)
+        {
+            // 暂停期间不 publish，帧池里最后一帧会越来越“旧”，任务消费方据此停下来。
+            Volatile.Write(ref _fps, 0);
+        }
+        else
+        {
+            _fpsFrames = 0;
+            _lastFpsAt = Environment.TickCount64;
+        }
+    }
+
     public CaptureStats Snapshot() => new(
         _fps,
         Interlocked.Read(ref _frames),
@@ -96,11 +128,19 @@ internal sealed class BitBltFrameSource : IFrameSource
 
     private void CaptureLoop()
     {
-        var intervalMs = 1000.0 / Math.Clamp(_options.TargetFps, 1, 120);
         _lastFpsAt = Environment.TickCount64;
 
         while (_running)
         {
+            if (_paused)
+            {
+                // 暂停期间不出帧；短暂 sleep 让出 CPU（忙等会在游戏侧造成可见卡顿）。
+                Thread.Sleep(20);
+                _lastFpsAt = Environment.TickCount64;
+                _fpsFrames = 0;
+                continue;
+            }
+
             var started = Stopwatch.GetTimestamp();
             try
             {
@@ -124,6 +164,8 @@ internal sealed class BitBltFrameSource : IFrameSource
                 _lastFpsAt = now;
             }
 
+            // 每轮读最新配置：TargetFps 热更新立即生效。
+            var intervalMs = 1000.0 / Math.Clamp(Volatile.Read(ref _optionsRef).TargetFps, 1, 120);
             var wait = intervalMs - elapsed;
             if (wait > 1)
             {
@@ -148,7 +190,8 @@ internal sealed class BitBltFrameSource : IFrameSource
             ReleaseGdi();
         }
 
-        var region = _options.Region ?? new RectI(0, 0, _clientRect.Width, _clientRect.Height);
+        var options = Volatile.Read(ref _optionsRef);
+        var region = options.Region ?? new RectI(0, 0, _clientRect.Width, _clientRect.Height);
         var bounds = region.Intersect(new RectI(0, 0, _clientRect.Width, _clientRect.Height));
         if (bounds.IsEmpty)
         {
@@ -299,3 +342,4 @@ internal sealed class BitBltFrameSource : IFrameSource
         _pool.Dispose();
     }
 }
+
