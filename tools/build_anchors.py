@@ -128,6 +128,11 @@ def main():
             "threshold": item.get("threshold", 0.72),
             "anchors": [],
         })
+        # 阈值是场景级的：后出现的显式阈值覆盖前面的。
+        # 早先只在第一次创建时取默认值，导致“后加的锚点写了 0.6 但场景还用 0.72”，
+        # 明明有 0.65 的命中却被阈值挡掉。
+        if item.get("threshold") is not None:
+            scene["threshold"] = item["threshold"]
         scene["anchors"].append({
             "name": item["name"],
             "rect": list(rect),
