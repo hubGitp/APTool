@@ -86,9 +86,11 @@ public sealed class SceneAnchorSet
 
     public SceneAnchorSet Add(SceneId scene, SceneAnchor anchor, double threshold = DefaultThreshold)
     {
-        if (scene is SceneId.Unknown or SceneId.Loading)
+        // Loading 可以配锚点：黑屏/纯色靠健康检查，但“带账号横幅的水晶加载页”这类
+        // 有结构的加载页健康检查判不出来（亮度方差都正常），只能靠锚点认。
+        if (scene is SceneId.Unknown)
         {
-            throw new ArgumentException("Unknown/Loading 由健康检查判定，不能配锚点", nameof(scene));
+            throw new ArgumentException("Unknown 由“没有锚点命中”推出，不能配锚点", nameof(scene));
         }
 
         if (!_anchors.TryGetValue(scene, out var list))
@@ -323,6 +325,15 @@ public static class SceneHealth
             return false;
         }
 
+        // 白闪过场：整帧接近纯白（均值 >230、标准差 <40，即方差 <1600）。
+        // 这不是“纯色页”但同样不能当游戏画面用，之前这类帧被放进匹配流程，
+        // 白底上没有锚点 → Unknown，任务会以为画面正常。
+        if (stats.Mean > 230 && stats.Variance < 1600)
+        {
+            reason = "frame-white";
+            return false;
+        }
+
         reason = "ok";
         return true;
     }
@@ -448,7 +459,8 @@ public sealed class SceneClassifier : IVisionUnit
     /// <summary>数字越小越具体。World 是兜底档，同档内比分数。</summary>
     private static int Specificity(SceneId scene) => scene switch
     {
-        // 战斗界面复用野外那排 HUD，只有 boss 血条/锁定框是它独有的，必须先判。
+        // 加载页/战斗界面必须压过兜底的 World：加载页常常还留着上一帧的半透明 HUD。
+        SceneId.Loading => 0,
         SceneId.Combat => 0,
         SceneId.Home => 1,
         SceneId.Dialog => 1,
@@ -535,6 +547,23 @@ public sealed class SceneTracker
         }
 
         var match = Classifier.Classify(frame);
+
+        // 有结构的加载页（带账号横幅的水晶页）走锚点判定，但语义和黑屏一样：立即停手，不等迟滞。
+        if (match.Scene == SceneId.Loading)
+        {
+            if (_current != SceneId.Loading)
+            {
+                _current = SceneId.Loading;
+                _changedAt = sequence;
+            }
+
+            _candidate = SceneId.Unknown;
+            _candidateCount = 0;
+            _missCount = 0;
+            _confidence = match.Score;
+            _anchor = match.Anchor;
+            return Snapshot(_current, sequence, stable: true);
+        }
 
         if (match.Scene == SceneId.Unknown)
         {
