@@ -4,12 +4,21 @@
     <ProjectReference Include="..\XingYuan.Core\XingYuan.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 只把 Vortice 的 D3D11/DXGI 薄封装引入 Worker：设备、纹理、context、Map 用强类型 API，
+         不再手写 COM vtable 索引（索引写错不会编译报错，只会运行时崩）。MIT 许可。 -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.2" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.2" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- Windows TFM 才能拿到 WinRT 投影（Windows.Graphics.Capture / Direct3D11）；
+         最低系统随之为 10.0.19041，低于它的机器由 WorkerHost 自动降级 BitBlt。 -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- 像素打包直接读 DIB 指针，避免每帧一次 Marshal.Copy -->
+    <!-- 像素打包直接读 DIB 指针与 D3D Map 指针，避免每帧一次 Marshal.Copy -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 

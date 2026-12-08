@@ -98,7 +98,31 @@ internal static class Win32
     [DllImport("user32.dll")] internal static extern nint GetDC(nint hWnd);
     [DllImport("user32.dll")] internal static extern int ReleaseDC(nint hWnd, nint hDC);
     [DllImport("user32.dll")] internal static extern bool GetClientRect(nint hWnd, out RECT rect);
+    [DllImport("user32.dll")] internal static extern bool GetWindowRect(nint hWnd, out RECT rect);
     [DllImport("user32.dll")] internal static extern bool ClientToScreen(nint hWnd, ref POINT point);
+
+    /// <summary>
+    /// Per-monitor DPI aware v2。不设这一条，WGC 的 `item.Size` 与 SendInput 用的坐标会被系统
+    /// 按缩放虚拟化，DPI≠100% 时帧是 1920 宽、点击却按 1536 算。
+    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool SetProcessDpiAwarenessContext(nint context);
+
+    internal static readonly nint DpiAwarenessContextPerMonitorAwareV2 = -4;
+
+    /// <summary>DWM 的“可见窗口边界”（不含不可见的拖拽阴影），WGC 的抓取尺寸与它一致。</summary>
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out RECT value, int size);
+
+    internal const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+    /// <summary>
+    /// 把系统定时器精度提到 1ms。默认 15.6ms 的粒度会让 `Thread.Sleep(33-耗时)` 实际睡到 ~31ms，
+    /// 30fps 目标只能跑到 21fps（本轮实测：WGC 与 BitBlt 都被压到 21fps，原因就是它）。
+    /// 代价是整机深度睡眠变浅，所以只在 Worker 运行期间提高，退出时立刻恢复。
+    /// </summary>
+    [DllImport("winmm.dll")] internal static extern uint timeBeginPeriod(uint milliseconds);
+    [DllImport("winmm.dll")] internal static extern uint timeEndPeriod(uint milliseconds);
     [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(nint hWnd);
     [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] internal static extern bool IsWindow(nint hWnd);

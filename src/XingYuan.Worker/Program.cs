@@ -6,9 +6,23 @@ using XingYuan.Worker.Native;
 
 Console.OutputEncoding = Encoding.UTF8;
 
+// DPI 感知必须在任何窗口/采集调用之前设置：晚一步，拿到的 item.Size 与 SendInput 坐标
+// 就会被系统按缩放虚拟化，缩放≠100% 时表现为“帧是 1920 宽、点击按 1536 算”。
+try
+{
+    Win32.SetProcessDpiAwarenessContext(Win32.DpiAwarenessContextPerMonitorAwareV2);
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine($"dpi awareness failed: {ex.Message}");
+}
+
 // 退出码约定（写进 README，供脚本/集成测试判定）：
 // 0 正常退出 | 2 已有实例在跑 | 3 启动参数或环境异常 | 4 管道绑定失败 | 5 运行时致命异常
 const int ExitOk = 0, ExitAlreadyRunning = 2, ExitBadStartup = 3, ExitPipeFailed = 4, ExitFatal = 5;
+
+// 1ms 定时器精度：不设的话 Sleep(33-耗时) 实际会睡到 ~31ms，30fps 目标只能跑到 21fps。
+Win32.timeBeginPeriod(1);
 
 var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan");
 var dataDirectory = Path.Combine(appData, "worker");
@@ -93,6 +107,7 @@ catch (Exception ex)
 finally
 {
     await host.ShutdownAsync().ConfigureAwait(false);
+    Win32.timeEndPeriod(1); // 恢复系统定时器精度：常驻高精度会显著增加整机功耗
     log.Info($"worker exited code={exitCode}");
     Environment.ExitCode = exitCode;
 }

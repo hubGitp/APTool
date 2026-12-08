@@ -8,6 +8,8 @@ public enum CaptureMode
     Wgc = 0,
     /// <summary>GDI BitBlt：独占全屏、WGC 不支持、老系统兜底。</summary>
     BitBlt = 1,
+    /// <summary>先试 WGC，平台/窗口不满足时自动回 BitBlt 并把原因写进状态（默认）。</summary>
+    Auto = 2,
 }
 
 public enum CaptureFailure
@@ -23,7 +25,7 @@ public enum CaptureFailure
 
 public sealed record CaptureOptions
 {
-    public CaptureMode Mode { get; init; } = CaptureMode.Wgc;
+    public CaptureMode Mode { get; init; } = CaptureMode.Auto;
     /// <summary>采集目标帧率。30fps 是识别需求的上限，高于它不会提升成功率。</summary>
     public int TargetFps { get; init; } = 30;
     /// <summary>只抓客户区里的这一块（null = 全客户区）。地图/家园任务可只抓局部，省 60% 带宽。</summary>
@@ -41,7 +43,11 @@ public sealed record CaptureStats(
     double LastFrameAgeMs,
     double CopyMs,
     CaptureMode Mode,
-    CaptureFailure LastFailure)
+    CaptureFailure LastFailure,
+    /// <summary>GPU→CPU 回读耗时（WGC 专用：CopySubresourceRegion + Map）。</summary>
+    double ReadbackMs = 0,
+    /// <summary>像素打包耗时（WGC 专用：BGRA→BGR24）。</summary>
+    double PackMs = 0)
 {
     public static readonly CaptureStats Empty =
         new(0, 0, 0, 0, 0, CaptureMode.Wgc, CaptureFailure.None);

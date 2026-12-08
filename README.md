@@ -10,16 +10,16 @@
 | --- | --- |
 | 解决方案与 Core（几何/帧池/采集契约/输入租约+守门/任务图/寻路/路线/IPC/台账/日志/时钟/Job 对象） | 完成 |
 | Worker 独立进程（命名管道、心跳、指令分发、F10 紧急停止、单实例） | 完成 |
-| 采集 | BitBlt 已实现，`CreateDIBSection` + 缓存 DC，2560×1392 实测约 21fps、1080p 约 26–30fps；WGC 待接入 |
+| 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 72 项断言全过；含 IPC 集成场景（config-pause / pause-task）与 Job 回收实测 |
+| 冒烟测试 | 84 项 Core 断言 + 4 个集成场景（config-pause / pause-task / capture.wgc / capture.perf）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 72 项断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 84 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -27,8 +27,8 @@ pwsh scripts/publish-selfcontained.ps1                            # 自包含 + 
 Worker 也可单独启动（App 会自动拉起它）：
 
 ```powershell
-src\XingYuan.Worker\bin\Release\net10.0\XingYuan.Worker.exe            # 自行按 %LocalAppData%\XingYuan\pipe.token 生成管道名
-src\XingYuan.Worker\bin\Release\net10.0\XingYuan.Worker.exe --pipe XingYuan.Worker.<用户名>.<令牌>
+src\XingYuan.Worker\bin\Release\net10.0-windows10.0.19041.0\XingYuan.Worker.exe            # 自行按 %LocalAppData%\XingYuan\pipe.token 生成管道名
+src\XingYuan.Worker\bin\Release\net10.0-windows10.0.19041.0\XingYuan.Worker.exe --pipe XingYuan.Worker.<用户名>.<令牌>
 ```
 
 管道名默认带 16 字节随机令牌（`%LocalAppData%\XingYuan\pipe.token`），目的是让同机其它进程猜不到名字——`NamedPipeServerStream` 默认安全描述符允许本机任意用户连接，令牌是最低成本的第一道防线。
@@ -42,6 +42,8 @@ $pipe = "XingYuan.Worker." + $env:USERNAME + "." + (Get-Content "$env:LOCALAPPDA
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=config-pause  # 热更新 + 暂停/恢复
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pause-task    # 任务级暂停接续
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.wgc   # WGC 出帧/ROI/格式热更/降级往返
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.perf  # WGC vs BitBlt 性能对比（需前台可见窗口）
 ```
 
 App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无人值守场景，也用于看门狗实测）。
@@ -50,9 +52,9 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 
 ```
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
-src/XingYuan.Worker    net10.0-windows：GDI 采集、SendInput、窗口查找、管道服务
+src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   72 项断言 + 两个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   84 项 Core 断言 + 4 个 IPC 集成场景
 scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
 docs/功能清单.csv            可编辑的功能待办表
@@ -68,10 +70,10 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 5. **发键/点击前一律过 `InputArbiter.Preflight`**：目标窗口不在前台或客户区几何变化就抛 `InputBlockedException`，任务按“需要恢复”结束。
 6. **坐标只有一个换算入口**：`Coordinates.FrameToScreen`。帧内像素 = 客户区坐标，屏幕坐标 = 客户区原点 + 像素，禁止各处自己加偏移。
 7. **时间只有一个刻度**：`Clock.NowTicks()`（Stopwatch）。帧时间戳、帧龄、任务计时全部用它，不许混 `TickCount64`。
-8. 采集帧当前为 `Bgra32`（DIB 原生排列，单次 memcpy）；需要 BGR24/Gray8 的消费方在 ROI 处自行转换，不要指望采集层做格式转换。
+8. **采集帧格式由 `capture.outputFormat` 决定**（`bgr24` 默认 / `bgra32`），不再固定：BGR24 在采集线程一次打包完成（1080p 约 1.2ms），下游直接按 3 字节步进读；需要灰度仍由 ROI 消费方自己转。
 9. **暂停是两件事**：采集停出帧（`fps=0`）、任务停在节点边界；`Resume` 后必须先等到一帧新鲜的再动作，不许拿暂停前那帧做判断。
 10. **配置改动一律可拒绝**：`SetConfig` 非法值/未知键/越界区域必须回明确错误名，禁止“看起来成功其实没生效”。
-11. **Worker 失联判定是两段**：2.0s 疑似 → 探活 0.5s → 判死；判死前先判进程是否还活着（活着才值得走优雅 Stop），5 分钟内自动重启 3 次即停手。
+11. **Worker 失联判定是两段**：2.0s 疑似 → 探活 0.5s → 判死；判死前先判进程是否还活着（活着才值得走优雅 Stop），5 分钟内自动重启 3 次即停手。`n12. **`FrameMeta.ClientRect` 必须含 ROI 偏移**：WGC/BitBlt 两个实现都要把「客户区原点 + region 起点」写进 ClientRect，`Coordinates.FrameToScreen` 才在任何 ROI 下成立。`n13. **降级必须留痕**：WGC 起不来就退 BitBlt，但 `state` 里要带 `captureFallback` 原因；显式指定 `captureMode=Wgc` 时，降级原因要回给调用方，不许静默降级。`n14. **定时器精度只在 Worker 生命周期内提高**：`timeBeginPeriod(1)` 在启动时设、退出时必然恢复（`timeEndPeriod`），否则 30fps 会被 Sleep 粒度压到 21fps，而常驻高精度会显著费电。
 
 ## 许可
 

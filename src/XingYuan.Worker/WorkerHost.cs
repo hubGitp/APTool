@@ -2,6 +2,8 @@ using System.IO.Pipes;
 using System.Text.Json.Nodes;
 using System.Threading;
 using XingYuan.Core.Capture;
+using XingYuan.Core.Diagnostics;
+using XingYuan.Core.Frames;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
@@ -21,7 +23,7 @@ internal sealed class WorkerHost
     private readonly AgentLog _log;
     private readonly JsonlRunStore _store;
     private readonly TaskRunner _runner;
-    private readonly IFrameSource _frames;
+    private IFrameSource _frames;
     private readonly InputArbiter _input;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly PauseToken _pause = new();
@@ -32,6 +34,8 @@ internal sealed class WorkerHost
     private CancellationTokenSource? _runCts;
     private TaskOutcome? _lastOutcome;
     private string? _currentTask;
+    private string _captureFallback = string.Empty;
+    private bool _usingWarp;
 
     public WorkerHost(AgentLog log, string dataDirectory)
     {
@@ -197,8 +201,9 @@ internal sealed class WorkerHost
                 case Methods.Resume:
                     return SetPaused(false, command);
                 case Methods.CapturePreview:
-                    // 预览帧是二进制大对象，塞进 4MB JSON 管道会顶掉心跳（后续走独立二进制定长通道）。
-                    return WireMessage.Reply(command.RequestId, false, "capture-preview-not-implemented");
+                    // 只回“尺寸/格式/帧龄 + ROI 通道均值”，不回原图字节：
+                    // 4MB 的 JSON 管道塞不下整帧，而验收真正需要的是“颜色与几何对不对”。
+                    return CapturePreview(command);
                 default:
                     return WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}");
             }
@@ -211,8 +216,9 @@ internal sealed class WorkerHost
     }
 
     /// <summary>
-    /// 配置热更新：只做校验与下发，非法值必须拒绝（回明确错误名），不能“看起来成功其实没生效”。
-    /// 采集模式只有 BitBlt 实现，请求 Wgc 时如实拒绝，别静默降级。
+    /// 配置热更新：校验 → （模式变了就重启采集）→ 否则原地热更。
+    /// 非法值必须拒绝（回明确错误名），不能“看起来成功其实没生效”。
+    /// 显式要求 WGC 而平台不支持时，采集层会降级 BitBlt，并把原因回在回包里（不静默）。
     /// </summary>
     private WireMessage SetConfig(WireMessage command)
     {
@@ -223,9 +229,9 @@ internal sealed class WorkerHost
             return WireMessage.Reply(command.RequestId, false, $"config-invalid:{error}");
         }
 
-        if (next.Mode != CaptureMode.BitBlt)
+        if (!_frames.IsRunning)
         {
-            return WireMessage.Reply(command.RequestId, false, $"capture-mode-unsupported:{next.Mode}");
+            return WireMessage.Reply(command.RequestId, false, "config-apply-failed:capture-not-running");
         }
 
         // 区域必须和当前客户区真的有交集：否则采集每帧都是空的，任务只会看到“无帧”，
@@ -241,19 +247,178 @@ internal sealed class WorkerHost
             }
         }
 
-        var applied = _frames.ApplyOptions(next);
-        if (!applied)
+        // Auto 是“让采集层自己挑”，它和任何已运行的具体实现都等价；否则每次带 Auto 的
+        // SetConfig 都会白拆一次采集（掉帧 + 重建 GPU 池）。
+        if (next.Mode != CaptureMode.Auto && next.Mode != _frames.Mode)
         {
-            return WireMessage.Reply(command.RequestId, false, "config-apply-failed:capture-not-running");
+            // 采集模式是“实现级”的：换模式必须重建采集源，不是改个字段就行。
+            if (!StartCapture(_gameHandle, next, out var restartReason))
+            {
+                return WireMessage.Reply(command.RequestId, false, $"config-apply-failed:{restartReason}");
+            }
+        }
+        else if (!_frames.ApplyOptions(next with { Mode = _frames.Mode }))
+        {
+            if (!StartCapture(_gameHandle, next, out var restartReason))
+            {
+                return WireMessage.Reply(command.RequestId, false, $"config-apply-failed:{restartReason}");
+            }
         }
 
-        _log.Info($"config applied: fps={next.TargetFps} mode={next.Mode} region={(next.Region is null ? "full" : next.Region.ToString())}");
+        var applied = _frames.Options;
+        _log.Info($"config applied: fps={applied.TargetFps} mode={_frames.Mode} format={applied.OutputFormat} pool={applied.FramePoolSize} region={(applied.Region is null ? "full" : applied.Region.ToString())}");
         return WireMessage.Reply(command.RequestId, true, null, new JsonObject
         {
-            ["targetFps"] = next.TargetFps,
-            ["captureMode"] = next.Mode.ToString(),
-            ["region"] = next.Region is null ? null : $"{next.Region.Value.X},{next.Region.Value.Y},{next.Region.Value.Width},{next.Region.Value.Height}",
+            ["targetFps"] = applied.TargetFps,
+            ["captureMode"] = _frames.Mode.ToString(),
+            ["captureFallback"] = _captureFallback,
+            ["outputFormat"] = applied.OutputFormat.ToString(),
+            ["framePoolSize"] = applied.FramePoolSize,
+            ["region"] = applied.Region is null ? null : $"{applied.Region.Value.X},{applied.Region.Value.Y},{applied.Region.Value.Width},{applied.Region.Value.Height}",
         });
+    }
+
+    /// <summary>当前帧的“体检回执”：几何、格式、帧龄与 ROI 通道均值。像素级验收靠它，不靠截图。</summary>
+    private WireMessage CapturePreview(WireMessage command)
+    {
+        if (!_frames.TryGetLatest(out var lease))
+        {
+            return WireMessage.Reply(command.RequestId, false, "no-frame");
+        }
+
+        using (lease)
+        {
+            var meta = lease.Meta;
+            var (b, g, r) = PixelPacker.AverageBgr(lease.Span, meta.Width, meta.Height, meta.Stride, meta.BytesPerPixel);
+            return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+            {
+                ["width"] = meta.Width,
+                ["height"] = meta.Height,
+                ["format"] = meta.Format.ToString(),
+                ["seq"] = meta.Sequence,
+                ["ageMs"] = Math.Round(Clock.AgeMs(meta.TimestampTicks), 1),
+                ["b"] = Math.Round(b, 1),
+                ["g"] = Math.Round(g, 1),
+                ["r"] = Math.Round(r, 1),
+                ["clientRect"] = meta.ClientRect.ToString(),
+                ["captureMode"] = _frames.Mode.ToString(),
+            });
+        }
+    }
+
+    /// <summary>解析目标窗口：优先命令里给的 hwnd（自测与现场排查靠它），否则按进程名/标题找。</summary>
+    private static nint ResolveWindow(WireMessage command)
+    {
+        var raw = command.Data?["hwnd"]?.ToString();
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            // 十六进制必须带 0x；不带前缀的先按十进制解析，失败再按十六进制兜一层，
+            // 免得有人贴了十进制句柄被当成 hex 用（那会指向别的窗口）。
+            var text = raw.Trim();
+            nint parsed = 0;
+            var ok = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                ? nint.TryParse(text[2..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                : nint.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                  || nint.TryParse(text, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out parsed);
+            if (ok && parsed != 0 && Win32.IsWindow(parsed))
+            {
+                return parsed;
+            }
+        }
+
+        var (handle, _) = GameWindowFinder.Find();
+        return handle;
+    }
+
+    /// <summary>
+    /// 按“当前配置 + 命令里的补丁”算出采集配置。复用 CaptureConfig 校验，
+    /// 这样 StartTask 和 SetConfig 对非法值的行为完全一致。
+    /// </summary>
+    private bool TryBuildOptions(WireMessage command, out CaptureOptions options, out string error)
+    {
+        var patch = new JsonObject();
+        foreach (var key in new[] { "targetFps", "captureMode", "outputFormat", "framePoolSize" })
+        {
+            if (command.Data?[key] is { } node) patch[key] = node.DeepClone();
+        }
+
+        return CaptureConfig.TryApply(patch, _frames.Options, out options, out error);
+    }
+
+    /// <summary>
+    /// 建采集源：WGC 优先，失败自动降级 BitBlt（原因存 `captureFallback` 并回给调用方）。
+    /// 任何一步失败都不会留下半个采集线程——先 Dispose 再换实现。
+    /// </summary>
+    private bool StartCapture(nint handle, CaptureOptions desired, out string reason)
+    {
+        TeardownFrameSource();
+        reason = "ok";
+        _captureFallback = string.Empty;
+        _usingWarp = false;
+
+        if (desired.Mode is CaptureMode.Wgc or CaptureMode.Auto)
+        {
+            var wgc = new WgcFrameSource();
+            try
+            {
+                if (wgc.TryStart(handle, desired with { Mode = CaptureMode.Wgc }, out var wgcFailure))
+                {
+                    _frames = wgc;
+                    _usingWarp = wgc.UsingWarp;
+                    _log.Info($"capture started: WGC fps={desired.TargetFps}{(wgc.UsingWarp ? " (WARP 软件设备)" : string.Empty)}");
+                    return true;
+                }
+
+                _captureFallback = $"wgc-failed:{wgcFailure}:{wgc.LastError}";
+            }
+            catch (Exception ex)
+            {
+                // WinRT 投影（FromAbi/激活）可能抛异常：这属于“WGC 不可用”，不是 Worker 致命错误，
+                // 捕获在这里才不会把整条管道服务带走。
+                _captureFallback = $"wgc-threw:{ex.GetType().Name}:{ex.Message}";
+            }
+
+            _log.Warn($"WGC 不可用（{_captureFallback}），回退 BitBlt");
+            wgc.Dispose();
+            if (desired.Mode == CaptureMode.Wgc)
+            {
+                reason = _captureFallback; // 显式要求 WGC 却降级了：调用方必须知道原因
+            }
+        }
+
+        var bitblt = new BitBltFrameSource();
+        try
+        {
+            if (bitblt.TryStart(handle, desired with { Mode = CaptureMode.BitBlt }, out var fallbackFailure))
+            {
+                _frames = bitblt;
+                _log.Info($"capture started: BitBlt fps={desired.TargetFps}");
+                return true;
+            }
+
+            reason = $"capture-failed:{fallbackFailure}";
+        }
+        catch (Exception ex)
+        {
+            reason = $"capture-threw:{ex.GetType().Name}:{ex.Message}";
+        }
+
+        bitblt.Dispose();
+        _frames = new BitBltFrameSource(); // 留一个可查询的空实现，免得后续 QueryState 碰到已释放对象
+        return false;
+    }
+
+    private void TeardownFrameSource()
+    {
+        try
+        {
+            _frames.Stop();
+        }
+        finally
+        {
+            _frames.Dispose();
+            _frames = new BitBltFrameSource();
+        }
     }
 
     private WireMessage SetPaused(bool paused, WireMessage command)
@@ -293,33 +458,29 @@ internal sealed class WorkerHost
             _state = "starting";
         }
 
-        var (handle, reason) = GameWindowFinder.Find();
+        var handle = ResolveWindow(command);
         if (handle == 0)
         {
             State = "idle";
-            _log.Warn($"start failed: {reason}");
-            return WireMessage.Reply(command.RequestId, false, reason);
+            _log.Warn("start failed: window-not-found");
+            return WireMessage.Reply(command.RequestId, false, "window-not-found");
         }
 
         _gameHandle = handle;
         _log.Info($"game window 0x{handle:X} title='{GameWindowFinder.Title(handle)}'");
 
-        // 采集模式目前只实现了 BitBlt；WGC 需要打包 Microsoft.Windows.SDK.NET.Ref，Phase 1 再做。
-        // 显式拒绝而不是静默忽略，避免上层以为切到了 WGC。
-        var requested = command.Data?["captureMode"]?.GetValue<string>();
-        if (!string.IsNullOrEmpty(requested)
-            && !string.Equals(requested, nameof(CaptureMode.BitBlt), StringComparison.OrdinalIgnoreCase))
+        if (!TryBuildOptions(command, out var options, out var configError))
         {
             State = "idle";
-            _log.Warn($"capture mode '{requested}' 尚未实现，仅支持 BitBlt");
-            return WireMessage.Reply(command.RequestId, false, $"capture-mode-unsupported: {requested}");
+            _log.Warn($"start failed: config-invalid:{configError}");
+            return WireMessage.Reply(command.RequestId, false, $"config-invalid:{configError}");
         }
 
-        _frames.Stop(); // 上一轮可能残留采集线程
-        if (!_frames.TryStart(handle, new CaptureOptions { Mode = CaptureMode.BitBlt, TargetFps = 30 }, out var failure))
+        if (!StartCapture(handle, options, out var startReason))
         {
             State = "idle";
-            return WireMessage.Reply(command.RequestId, false, $"capture failed: {failure}");
+            _log.Warn($"capture start failed: {startReason}");
+            return WireMessage.Reply(command.RequestId, false, $"capture failed: {startReason}");
         }
 
         // 宽高比自检：所有 ROI 都按 16:9 参考系写死，非 16:9 时“识别框对、点击偏”。
@@ -441,11 +602,20 @@ internal sealed class WorkerHost
             ["state"] = State,
             ["fps"] = Math.Round(stats.Fps, 1),
             ["dropped"] = stats.DroppedFrames,
+            ["totalFrames"] = stats.TotalFrames,
             ["captureMode"] = stats.Mode.ToString(),
+            ["captureFallback"] = _captureFallback,
+            ["captureError"] = _frames is WgcFrameSource wgc ? wgc.LastError : string.Empty,
+            ["device"] = _usingWarp ? "warp" : "hardware",
             ["copyMs"] = Math.Round(stats.CopyMs, 2),
+            ["readbackMs"] = Math.Round(stats.ReadbackMs, 2),
+            ["packMs"] = Math.Round(stats.PackMs, 2),
             ["aspectOk"] = XingYuan.Core.Vision.Coordinates.IsStandardAspect(_frames.ClientRect.Width, _frames.ClientRect.Height),
+            ["frameSize"] = $"{_frames.ClientRect.Width}x{_frames.ClientRect.Height}",
             ["paused"] = _pause.IsPaused,
             ["targetFps"] = _frames.Options.TargetFps,
+            ["outputFormat"] = _frames.Options.OutputFormat.ToString(),
+            ["framePoolSize"] = _frames.Options.FramePoolSize,
             ["region"] = _frames.Options.Region is null ? null : _frames.Options.Region.Value.ToString(),
             ["gameHandle"] = $"0x{_gameHandle:X}",
             ["lastTask"] = _lastOutcome?.TaskId,
@@ -490,4 +660,5 @@ internal sealed class WorkerHost
         return Task.CompletedTask;
     }
 }
+
 

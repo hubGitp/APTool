@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using XingYuan.Core.Frames;
 
 namespace XingYuan.Core.Capture;
 
@@ -63,10 +64,36 @@ public static class CaptureConfig
             }
         }
 
-        // TargetFps 与 Region 之外没识别的键：明确报错，避免“以为改了其实没改”。
+        if (obj.ContainsKey("outputFormat"))
+        {
+            var formatNode = obj["outputFormat"];
+            var format = formatNode?.ToString();
+            if (format is null || !Enum.TryParse<PixelFormat>(format, ignoreCase: true, out var parsedFormat)
+                || parsedFormat == PixelFormat.Gray8)
+            {
+                error = $"outputFormat-invalid:{format}";
+                return false;
+            }
+
+            next = next with { OutputFormat = parsedFormat };
+        }
+
+        if (obj.TryGetPropertyValue("framePoolSize", out var poolNode) && poolNode is not null)
+        {
+            if (!int.TryParse(poolNode.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pool)
+                || pool is < 2 or > 4)
+            {
+                error = "framePoolSize-out-of-range";
+                return false;
+            }
+
+            next = next with { FramePoolSize = pool };
+        }
+
+        // TargetFps / Region / 输出格式 / 帧池之外没识别的键：明确报错，避免“以为改了其实没改”。
         foreach (var pair in obj)
         {
-            if (pair.Key is "targetFps" or "captureMode" or "region") continue;
+            if (pair.Key is "targetFps" or "captureMode" or "region" or "outputFormat" or "framePoolSize") continue;
             error = $"unknown-key:{pair.Key}";
             return false;
         }

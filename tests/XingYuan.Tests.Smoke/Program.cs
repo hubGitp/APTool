@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using XingYuan.Core;
 using XingYuan.Core.Capture;
@@ -12,6 +13,10 @@ using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
 
 Console.OutputEncoding = Encoding.UTF8;
+
+// 测试窗口与 Worker 必须在同一套 DPI 语义下：Worker 是 per-monitor v2，
+// 客户端不设的话 125% 缩放下“窗口客户区 1280x720”会变成 1600x900，尺寸断言全错。
+TestWindow.EnableDpiAwareness();
 
 // 集成模式：--pipe <name> 连真实 Worker，发指令、收心跳，用来验证 IPC 闭环（不需要游戏在跑）。
 var pipeArgIndex = Array.FindIndex(args, a => a == "--pipe");
@@ -355,6 +360,58 @@ Console.WriteLine("12) 看门狗两段判定与退避");
     Check(wd3.RestartsInWindow(400) == 0, "滑出窗口后计数清零");
 }
 
+Console.WriteLine("13) 像素打包 / 配置新键");
+{
+    // BGRA → BGR24：带 padding 的行必须按 stride 跳，否则第二行起全部错位（真机上表现为“下半屏串色”）。
+    const int width = 3, height = 2;
+    const int stride = width * 4 + 8; // 人为加 padding
+    var source = new byte[stride * height];
+    for (var y = 0; y < height; y++)
+    {
+        for (var x = 0; x < width; x++)
+        {
+            var o = y * stride + x * 4;
+            source[o] = (byte)(x + 1);
+            source[o + 1] = (byte)(y + 10);
+            source[o + 2] = 100;
+            source[o + 3] = 200;
+        }
+    }
+
+    var packed = new byte[width * height * 3];
+    Check(PixelPacker.TryPackBgr24(source, stride, width, height, packed), "打包参数合法");
+    Check(packed[0] == 1 && packed[1] == 10 && packed[2] == 100, "BGR 顺序正确且丢掉 alpha");
+    Check(packed[width * 3] == 1 && packed[width * 3 + 1] == 11, "第二行按 stride 取，没把 padding 当像素");
+    Check(!PixelPacker.TryPackBgr24(source, width * 4 - 4, width, height, packed), "stride 小于 width*4 被拒绝");
+    Check(!PixelPacker.TryPackBgr24(source, stride, width, height, new byte[3]), "目标缓冲不足被拒绝");
+
+    var bgra = new byte[width * height * 4];
+    Check(PixelPacker.TryCopyBgra32(source, stride, width, height, bgra), "Bgra32 整块复制通过");
+    Check(bgra[3] == 200 && bgra[stride - 8 + 3] == 200, "Bgra32 保留 alpha（padding 未被当成像素写出）");
+
+    var red = new byte[4 * 4];
+    for (var i = 0; i < 4; i++)
+    {
+        red[i * 4] = 0;
+        red[i * 4 + 1] = 0;
+        red[i * 4 + 2] = 255;
+        red[i * 4 + 3] = 255;
+    }
+
+    var (blue, green, r) = PixelPacker.AverageBgr(red, 2, 2, 8, 4);
+    Check(Math.Abs(r - 255) < 0.01 && green < 0.01 && blue < 0.01, "纯红帧的通道均值正确（r=255,b=g=0）");
+
+    var currentOpts = new CaptureOptions { TargetFps = 30, Mode = CaptureMode.Wgc };
+    Check(CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["outputFormat"] = "bgr24" }, currentOpts, out var nextFormat, out _)
+          && nextFormat.OutputFormat == PixelFormat.Bgr24, "outputFormat 补丁生效");
+    Check(!CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["outputFormat"] = "gray8" }, currentOpts, out _, out var errFormat)
+          && errFormat.StartsWith("outputFormat-invalid", StringComparison.Ordinal), "gray8 输出被拒绝");
+    Check(CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["framePoolSize"] = 3 }, currentOpts, out var nextPool, out _)
+          && nextPool.FramePoolSize == 3, "framePoolSize 补丁生效");
+    Check(!CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["framePoolSize"] = 9 }, currentOpts, out _, out var errPool)
+          && errPool == "framePoolSize-out-of-range", "framePoolSize 越界被拒绝");
+}
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -379,6 +436,7 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
     long seq = 0;
     var failures = new List<string>();
     var lastHeartbeat = new System.Text.Json.Nodes.JsonObject();
+    var workerPid = 0;
 
     var pump = Task.Run(async () =>
     {
@@ -403,6 +461,14 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
 
                     case Kinds.Heartbeat:
                         if (message.Data is System.Text.Json.Nodes.JsonObject hb) lastHeartbeat = hb;
+                        break;
+
+                    case Kinds.Hello:
+                        if (message.Data is System.Text.Json.Nodes.JsonObject hello && hello["pid"] is { } pidNode)
+                        {
+                            workerPid = pidNode.GetValue<int>();
+                        }
+
                         break;
                 }
 
@@ -430,6 +496,22 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
     }
 
     void Check(bool ok, string name) { Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {name}"); if (!ok) failures.Add(name); }
+    double Num(System.Text.Json.Nodes.JsonNode? data, string key) => data?[key]?.GetValue<double>() ?? 0;
+    int Int(System.Text.Json.Nodes.JsonNode? data, string key) => data?[key]?.GetValue<int>() ?? 0;
+    string Text(System.Text.Json.Nodes.JsonNode? data, string key) => data?[key]?.ToString() ?? "";
+
+    (double cpu, double wsMb, double privMb) SampleWorker(int pid, int ms)
+    {
+        if (pid == 0) return (0, 0, 0);
+        using var proc = System.Diagnostics.Process.GetProcessById(pid);
+        var cpu0 = proc.TotalProcessorTime;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Thread.Sleep(ms);
+        proc.Refresh();
+        var cpu1 = proc.TotalProcessorTime;
+        var percent = (cpu1 - cpu0).TotalMilliseconds / sw.Elapsed.TotalMilliseconds * 100.0;
+        return (percent, proc.WorkingSet64 / 1048576.0, proc.PrivateMemorySize64 / 1048576.0);
+    }
 
     if (string.IsNullOrEmpty(scenario))
     {
@@ -513,6 +595,147 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await Task.Delay(500);
     }
 
+    else if (scenario is "capture.wgc" or "capture.perf")
+    {
+        // 0-3/0-4 验收：用自建四色窗口当“游戏”，像素与几何都可判定，不依赖真游戏在跑。
+        var isPerf = scenario == "capture.perf";
+        using var window = new TestWindow(isPerf ? 1920 : 1280, isPerf ? 1080 : 720);
+        Console.WriteLine($"scenario: {scenario}  test window=0x{window.Handle:X} client={window.ClientWidth}x{window.ClientHeight}");
+
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            // 显式给帧率：否则沿用上一个场景留在 Worker 里的配置（比如 config-pause 留下的 10fps），
+            // 单跑绿、连跑红，很难判是不是真的退化。
+            ["targetFps"] = 30,
+        });
+        Check(start?.Error is null, $"启动采集（{start?.Error}）");
+        await Task.Delay(1500);
+
+        var state = await Send(Methods.QueryState);
+        var mode = Text(state?.Data, "captureMode");
+        var fallback = Text(state?.Data, "captureFallback");
+        Check(mode == "Wgc", $"实际模式 WGC（{mode}，fallback={fallback}）");
+        Check(fallback.Length == 0, "未发生降级");
+        Check(Num(state?.Data, "fps") >= 20, $"WGC 出帧 fps={Num(state?.Data, "fps"):F1}");
+
+        if (!isPerf)
+        {
+            Check(Text(state?.Data, "frameSize") == $"{window.ClientWidth}x{window.ClientHeight}",
+                $"帧尺寸等于客户区（{Text(state?.Data, "frameSize")}）");
+
+            var full = await Send(Methods.CapturePreview);
+            Check(full?.Error is null, $"取预览（{full?.Error}）");
+            Check(Int(full?.Data, "width") == window.ClientWidth && Int(full?.Data, "height") == window.ClientHeight,
+                $"预览尺寸 {Int(full?.Data, "width")}x{Int(full?.Data, "height")}");
+            Check(Text(full?.Data, "format") == "Bgr24", $"默认输出 Bgr24（{Text(full?.Data, "format")}）");
+            var b = Num(full?.Data, "b");
+            var g = Num(full?.Data, "g");
+            var rAvg = Num(full?.Data, "r");
+            Check(Math.Abs(b - 127) < 30 && Math.Abs(g - 127) < 30 && Math.Abs(rAvg - 127) < 30,
+                $"四象限均值平衡 b={b:F0} g={g:F0} r={rAvg:F0}");
+
+            // 左上 1/4 = 红：验证 ROI 裁剪的左上偏移
+            var q = window.ClientWidth / 2;
+            var h2 = window.ClientHeight / 2;
+            var setTl = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject
+            {
+                ["region"] = new System.Text.Json.Nodes.JsonObject { ["x"] = 0, ["y"] = 0, ["w"] = q, ["h"] = h2 },
+            });
+            Check(setTl?.Error is null, $"设置左上 ROI（{setTl?.Error}）");
+            await Task.Delay(700);
+            var tl = await Send(Methods.CapturePreview);
+            Check(Int(tl?.Data, "width") == q && Int(tl?.Data, "height") == h2, $"ROI 帧尺寸 = ROI（{Int(tl?.Data, "width")}x{Int(tl?.Data, "height")}）");
+            Check(Num(tl?.Data, "r") > 200 && Num(tl?.Data, "g") < 40 && Num(tl?.Data, "b") < 40,
+                $"左上 ROI 是红色 r={Num(tl?.Data, "r"):F0} g={Num(tl?.Data, "g"):F0} b={Num(tl?.Data, "b"):F0}");
+
+            // 右下 1/4 = 白：验证 ROI 裁剪的左上偏移同时作用于 x、y
+            var setBr = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject
+            {
+                ["region"] = new System.Text.Json.Nodes.JsonObject { ["x"] = q, ["y"] = h2, ["w"] = q, ["h"] = h2 },
+            });
+            Check(setBr?.Error is null, $"设置右下 ROI（{setBr?.Error}）");
+            await Task.Delay(700);
+            var br = await Send(Methods.CapturePreview);
+            Check(Num(br?.Data, "r") > 200 && Num(br?.Data, "g") > 200 && Num(br?.Data, "b") > 200,
+                $"右下 ROI 是白色 r={Num(br?.Data, "r"):F0} g={Num(br?.Data, "g"):F0} b={Num(br?.Data, "b"):F0}");
+            Check(Text(br?.Data, "clientRect").Contains($"{q}", StringComparison.Ordinal),
+                $"ClientRect 已随 ROI 偏移（{Text(br?.Data, "clientRect")}）");
+
+            // 输出格式热切换：Bgra32 也该得到同样的均值
+            var setFmt = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["outputFormat"] = "bgra32", ["framePoolSize"] = 3 });
+            Check(setFmt?.Error is null, $"热更 outputFormat/framePoolSize（{setFmt?.Error}）");
+            await Task.Delay(700);
+            var bgra = await Send(Methods.CapturePreview);
+            Check(Text(bgra?.Data, "format") == "Bgra32", $"输出格式已切 Bgra32（{Text(bgra?.Data, "format")}）");
+            Check(Num(bgra?.Data, "r") > 200 && Math.Abs(Num(bgra?.Data, "r") - Num(br?.Data, "r")) < 20, "切格式后像素值一致");
+
+            var badFmt = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["outputFormat"] = "gray8" });
+            Check(badFmt?.Error?.StartsWith("config-invalid", StringComparison.Ordinal) == true, "非法 outputFormat 被拒绝");
+        }
+
+        // WGC → BitBlt 切换：同一条链路必须两种实现都能跑
+        if (isPerf)
+        {
+            // 先在 WGC 下采 4 秒，再切 BitBlt 采 4 秒：同窗口、同帧率，才有可比性。
+            await Task.Delay(1500);
+            var wgcCpu = SampleWorker(workerPid, 4000);
+            var wgcAfter = await Send(Methods.QueryState);
+            var wgcCopy = Num(wgcAfter?.Data, "copyMs");
+            Console.WriteLine($"  WGC    fps={Num(wgcAfter?.Data, "fps"):F1} copyMs={wgcCopy:F2} " +
+                              $"readback={Num(wgcAfter?.Data, "readbackMs"):F2} pack={Num(wgcAfter?.Data, "packMs"):F2} " +
+                              $"cpu={wgcCpu.cpu:F1}% ws={wgcCpu.wsMb:F0}MB priv={wgcCpu.privMb:F0}MB dropped={Int(wgcAfter?.Data, "dropped")}");
+            Check(Num(wgcAfter?.Data, "readbackMs") + Num(wgcAfter?.Data, "packMs") < 6.0,
+                $"单帧回读+打包 < 6ms（{Num(wgcAfter?.Data, "readbackMs") + Num(wgcAfter?.Data, "packMs"):F2}ms）");
+            Check(Num(wgcAfter?.Data, "fps") >= 25, $"WGC 1080p fps={Num(wgcAfter?.Data, "fps"):F1}");
+
+            var totalFrames = Num(wgcAfter?.Data, "totalFrames") + Int(wgcAfter?.Data, "dropped");
+            var dropRate = totalFrames > 0 ? Int(wgcAfter?.Data, "dropped") / totalFrames : 0;
+            Check(dropRate < 0.05, $"WGC 丢帧率 {dropRate:P1}");
+
+            var toBit = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["captureMode"] = "BitBlt" });
+            Check(toBit?.Error is null && Text(toBit?.Data, "captureMode") == "BitBlt", $"切到 BitBlt（{toBit?.Error}）");
+            await Task.Delay(1500);
+            var bitCpu = SampleWorker(workerPid, 4000);
+            var bitAfter = await Send(Methods.QueryState);
+            Console.WriteLine($"  BitBlt fps={Num(bitAfter?.Data, "fps"):F1} copyMs={Num(bitAfter?.Data, "copyMs"):F2} " +
+                              $"cpu={bitCpu.cpu:F1}% ws={bitCpu.wsMb:F0}MB priv={bitCpu.privMb:F0}MB dropped={Int(bitAfter?.Data, "dropped")}");
+            Console.WriteLine($"  CPU 对比：WGC {wgcCpu.cpu:F1}% vs BitBlt {bitCpu.cpu:F1}%（单核占用）");
+            Check(wgcCpu.cpu < bitCpu.cpu, $"WGC CPU 低于 BitBlt（{wgcCpu.cpu:F1}% vs {bitCpu.cpu:F1}%）");
+        }
+        else
+        {
+            // WGC → BitBlt → WGC 往返：同一条链路两种实现都要能跑，且切回不留降级标记
+            var toBit = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["captureMode"] = "BitBlt" });
+            Check(toBit?.Error is null && Text(toBit?.Data, "captureMode") == "BitBlt", $"切到 BitBlt（{toBit?.Error}）");
+            await Task.Delay(1200);
+
+            var bitState = await Send(Methods.QueryState);
+            Check(Text(bitState?.Data, "captureMode") == "BitBlt" && Num(bitState?.Data, "fps") > 0,
+                $"BitBlt 在跑 fps={Num(bitState?.Data, "fps"):F1}");
+
+            // BitBlt 从屏幕 DC 取像素，窗口被别的窗口挡住时取到的是遮挡物——这是它的固有局限，
+            // 所以这里只判“能取到 ROI 尺寸的帧”，颜色只打印不断言（WGC 那边才判颜色）。
+            var bitPreview = await Send(Methods.CapturePreview);
+            Check(bitPreview?.Error is null
+                  && Int(bitPreview?.Data, "width") == window.ClientWidth / 2
+                  && Int(bitPreview?.Data, "height") == window.ClientHeight / 2,
+                $"BitBlt 也能取到帧（{Int(bitPreview?.Data, "width")}x{Int(bitPreview?.Data, "height")}）；r={Num(bitPreview?.Data, "r"):F0}（被遮挡时会偏暗）");
+
+            var back = await Send(Methods.SetConfig, new System.Text.Json.Nodes.JsonObject { ["captureMode"] = "Wgc", ["region"] = null });
+            Check(back?.Error is null && Text(back?.Data, "captureMode") == "Wgc", "切回 WGC 且 region 归零");
+            await Task.Delay(1000);
+            var backState = await Send(Methods.QueryState);
+            Check(Text(backState?.Data, "captureMode") == "Wgc", "切回后模式为 WGC");
+            Check(Text(backState?.Data, "captureFallback").Length == 0, "切回后无降级标记");
+        }
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+
     cts.Cancel();
     try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
 
@@ -584,6 +807,203 @@ internal sealed class FakeInput : IInputBackend
     public void ReleaseAll() { }
     public void Dispose() { }
 }
+
+/// <summary>
+/// 四色测试窗口：左上红、右上绿、左下蓝、右下白。
+/// 用它当“游戏”就能判定 WGC 的三件事——能不能抓到、坐标朝向对不对、ROI 裁剪偏没偏；
+/// 换成真游戏反而无法给出确定的像素答案。
+/// </summary>
+internal sealed class TestWindow : IDisposable
+{
+    private const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
+    private const uint WS_VISIBLE = 0x10000000;
+    private const uint WM_PAINT = 0x000F, WM_ERASEBKGND = 0x0014, WM_CLOSE = 0x0010, WM_DESTROY = 0x0002, WM_TIMER = 0x0113;
+    private const int SW_SHOW = 5;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; public int Width => Right - Left; public int Height => Bottom - Top; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PAINTSTRUCT
+    {
+        public nint hdc; public int fErase; public RECT rcPaint; public int fRestore; public int fIncUpdate;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] rgbReserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WNDCLASSEXW
+    {
+        public uint cbSize; public uint style; public nint lpfnWndProc; public int cbClsExtra; public int cbWndExtra;
+        public nint hInstance; public nint hIcon; public nint hCursor; public nint hbrBackground;
+        public string? lpszMenuName; public string lpszClassName; public nint hIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG { public nint hwnd; public uint message; public nint wParam; public nint lParam; public uint time; public int x, y; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetProcessDpiAwarenessContext(nint context);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern ushort RegisterClassExW(ref WNDCLASSEXW wc);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowExW(uint exStyle, string className, string windowName, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int cmd);
+    [DllImport("user32.dll")] private static extern bool UpdateWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool AdjustWindowRectEx(ref RECT rect, uint style, bool menu, uint exStyle);
+    [DllImport("user32.dll")] private static extern nint DefWindowProcW(nint hwnd, uint msg, nint w, nint l);
+    [DllImport("user32.dll")] private static extern int GetMessageW(out MSG msg, nint hwnd, uint min, uint max);
+    [DllImport("user32.dll")] private static extern bool TranslateMessage(ref MSG msg);
+    [DllImport("user32.dll")] private static extern nint DispatchMessageW(ref MSG msg);
+    [DllImport("user32.dll")] private static extern void PostQuitMessage(int code);
+    [DllImport("user32.dll")] private static extern nint BeginPaint(nint hwnd, out PAINTSTRUCT ps);
+    [DllImport("user32.dll")] private static extern bool EndPaint(nint hwnd, ref PAINTSTRUCT ps);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint hwnd, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool InvalidateRect(nint hwnd, nint rect, bool erase);
+    [DllImport("user32.dll")] private static extern nint SetTimer(nint hwnd, nint id, uint elapseMs, nint callback);
+    [DllImport("user32.dll")] private static extern bool KillTimer(nint hwnd, nint id);
+    [DllImport("kernel32.dll")] private static extern uint GetTickCount();
+    [DllImport("user32.dll")] private static extern int FillRect(nint hdc, ref RECT rect, nint brush);
+    [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(uint color);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint handle);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
+
+    private readonly nint _red, _green, _blue, _white;
+    private nint _hwnd;
+    private readonly Thread _thread;
+    private readonly string _className;
+    private readonly WndProc _wndProc; // 必须保住委托，否则 GC 回收后窗口过程地址失效
+
+    public TestWindow(int clientWidth, int clientHeight)
+    {
+        _className = $"XingYuanTestWindow{Guid.NewGuid():N}";
+        _wndProc = WndProcImpl;
+        _red = CreateSolidBrush(0x0000FF);
+        _green = CreateSolidBrush(0x00FF00);
+        _blue = CreateSolidBrush(0xFF0000);
+        _white = CreateSolidBrush(0xFFFFFF);
+
+        ClientWidth = clientWidth;
+        ClientHeight = clientHeight;
+
+        // 窗口必须在“跑消息循环的那个线程”上创建：窗口消息只会派给创建它的线程，
+        // 在主线程建窗口、另开线程 GetMessage，WM_PAINT/WM_TIMER 永远不会被处理，
+        // 表现就是“WGC 只出一帧”（这轮实测踩过）。
+        var ready = new ManualResetEventSlim(false);
+        _thread = new Thread(() =>
+        {
+            var wc = new WNDCLASSEXW
+            {
+                cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
+                style = 0x0003,
+                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
+                hInstance = GetModuleHandleW(null),
+                lpszClassName = _className,
+            };
+            RegisterClassExW(ref wc);
+
+            var rect = new RECT { Left = 0, Top = 0, Right = clientWidth, Bottom = clientHeight };
+            AdjustWindowRectEx(ref rect, WS_OVERLAPPEDWINDOW, false, 0);
+            _hwnd = CreateWindowExW(0, _className, "XingYuan 采集测试窗口", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                80, 80, rect.Width, rect.Height, 0, 0, wc.hInstance, 0);
+            ShowWindow(_hwnd, SW_SHOW);
+            UpdateWindow(_hwnd);
+
+            // WGC 只在“内容有变化”时才投递新帧：静止窗口只会给出一帧，
+            // 所以测试窗口必须自己动起来，否则 fps 永远是 0，ROI/格式热更也无从验证。
+            SetTimer(_hwnd, 1, 16, 0);
+            ready.Set();
+
+            while (GetMessageW(out var msg, 0, 0, 0) > 0)
+            {
+                TranslateMessage(ref msg);
+                DispatchMessageW(ref msg);
+            }
+        })
+        { IsBackground = true, Name = "test-window-pump" };
+        _thread.Start();
+        ready.Wait(TimeSpan.FromSeconds(3));
+    }
+
+    public nint Handle => _hwnd;
+    public int ClientWidth { get; }
+    public int ClientHeight { get; }
+
+    public static void EnableDpiAwareness()
+    {
+        try { SetProcessDpiAwarenessContext(-4); } catch { /* 老系统没有这个 API，忽略 */ }
+    }
+
+    private nint WndProcImpl(nint hwnd, uint msg, nint w, nint l)
+    {
+        switch (msg)
+        {
+            case WM_PAINT:
+            {
+                var hdc = BeginPaint(hwnd, out var ps);
+                if (GetClientRect(hwnd, out var rc))
+                {
+                    var midX = rc.Width / 2;
+                    var midY = rc.Height / 2;
+                    Fill(hdc, 0, 0, midX, midY, _red);
+                    Fill(hdc, midX, 0, rc.Width, midY, _green);
+                    Fill(hdc, 0, midY, midX, rc.Height, _blue);
+                    Fill(hdc, midX, midY, rc.Width, rc.Height, _white);
+
+                    // 沿对角线跑一个 8x8 方块：只为制造“内容变化”，面积占比 <0.01%，不影响通道均值判定。
+                    var tick = GetTickCount();
+                    var px = (int)(tick / 8 % (uint)rc.Width);
+                    var py = (int)(tick / 8 % (uint)rc.Height);
+                    Fill(hdc, px, py, px + 8, py + 8, _white);
+                }
+
+                EndPaint(hwnd, ref ps);
+                return 0;
+            }
+            case WM_TIMER:
+                InvalidateRect(hwnd, 0, false);
+                return 0;
+            case WM_ERASEBKGND:
+                return 1; // 自己画，避免闪烁
+            case WM_CLOSE:
+                DestroyWindow(hwnd);
+                return 0;
+            case WM_DESTROY:
+                KillTimer(hwnd, 1);
+                PostQuitMessage(0);
+                return 0;
+            default:
+                return DefWindowProcW(hwnd, msg, w, l);
+        }
+    }
+
+    private static void Fill(nint hdc, int left, int top, int right, int bottom, nint brush)
+    {
+        var rect = new RECT { Left = left, Top = top, Right = right, Bottom = bottom };
+        FillRect(hdc, ref rect, brush);
+    }
+
+    public void Dispose()
+    {
+        if (_hwnd != 0)
+        {
+            DestroyWindow(_hwnd);
+        }
+
+        _thread.Join(TimeSpan.FromSeconds(2));
+        DeleteObject(_red);
+        DeleteObject(_green);
+        DeleteObject(_blue);
+        DeleteObject(_white);
+    }
+
+    private delegate nint WndProc(nint hwnd, uint msg, nint w, nint l);
+}
+
 
 
 

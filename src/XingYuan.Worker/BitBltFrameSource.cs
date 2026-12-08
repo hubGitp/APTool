@@ -90,6 +90,7 @@ internal sealed class BitBltFrameSource : IFrameSource
     public bool ApplyOptions(CaptureOptions options)
     {
         if (!_running) return false;
+        if (options.Mode != CaptureMode.BitBlt) return false; // 模式变了要换实现，交给 WorkerHost
 
         // record 引用赋值是原子的；采集线程每轮从字段重新读，不会读到半新半旧的组合。
         Volatile.Write(ref _optionsRef, options);
@@ -248,10 +249,12 @@ internal sealed class BitBltFrameSource : IFrameSource
             }
         }
 
+        // 帧内像素 0,0 对应“客户区原点 + ROI 偏移”；ClientRect 一起偏移，Coordinates 才在 ROI 下也成立。
+        var frameRect = new RectI(_clientRect.X + bounds.X, _clientRect.Y + bounds.Y, width, height);
         _pool.Publish(target, new FrameMeta(
             0,
             Clock.NowTicks(),
-            _clientRect,
+            frameRect,
             width,
             height,
             width * 4,

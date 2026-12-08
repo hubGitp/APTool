@@ -30,7 +30,13 @@ try {
     $checks = @(
         "$Out\XingYuan.App.exe",
         "$Out\worker\XingYuan.Worker.exe",
-        "$Out\worker\XingYuan.Core.dll"
+        "$Out\worker\XingYuan.Core.dll",
+        # WGC 主路径的硬依赖：WinRT 投影运行时 + D3D11/DXGI 封装。缺任何一个，包在目标机上会
+        # “能启动、一开采集就 capture-failed”，所以发布即校验，不留到用户机器上才发现。
+        "$Out\worker\Microsoft.Windows.SDK.NET.dll",
+        "$Out\worker\WinRT.Runtime.dll",
+        "$Out\worker\Vortice.Direct3D11.dll",
+        "$Out\worker\Vortice.DXGI.dll"
     )
     foreach ($path in $checks) {
         if (-not (Test-Path $path)) { throw "产物缺失：$path" }
@@ -38,10 +44,13 @@ try {
 
     # 自包含校验：runtimeconfig.json 里不能出现 framework 依赖（出现就说明还是框架依赖发布）
     $runtimeConfig = Get-ChildItem $Out -Filter "XingYuan.App.runtimeconfig.json" | Select-Object -First 1
-    if ($runtimeConfig) {
-        $json = Get-Content $runtimeConfig.FullName -Raw | ConvertFrom-Json
+    $workerConfig = Get-ChildItem "$Out\worker" -Filter "XingYuan.Worker.runtimeconfig.json" | Select-Object -First 1
+    if (-not $workerConfig) { throw "缺少 Worker 的 runtimeconfig，worker 无法独立启动" }
+    foreach ($cfg in @($runtimeConfig, $workerConfig)) {
+        if (-not $cfg) { throw "缺少 runtimeconfig：$($cfg.Name)" }
+        $json = Get-Content $cfg.FullName -Raw | ConvertFrom-Json
         if ($json.runtimeOptions.frameworks) {
-            throw "仍是框架依赖发布（runtimeconfig 含 frameworks），目标机没装 .NET 10 会启动失败"
+            throw "仍是框架依赖发布（$($cfg.Name) 含 frameworks），目标机没装 .NET 10 会启动失败"
         }
     }
 
