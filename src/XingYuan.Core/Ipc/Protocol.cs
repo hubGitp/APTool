@@ -94,9 +94,16 @@ public static class Protocol
     /// <summary>单条消息上限。超过即断开，避免恶意/异常端把内存吃满。</summary>
     public const int MaxMessageBytes = 4 * 1024 * 1024;
 
-    /// <summary>管道名带用户名，避免同机多用户互相抢占。</summary>
-    public static string PipeName(string userName) =>
-        $"XingYuan.Worker.{Sanitize(userName)}";
+    /// <summary>
+    /// 管道名 = 固定前缀 + 用户名 + 随机令牌。令牌让名字不可猜（默认安全描述符允许同机用户连接，
+    /// 令牌是成本最低的第一道防线；真正的 ACL 收口见 docs 评审 P1-1 的后续项）。
+    /// </summary>
+    public const string PipePrefix = "XingYuan.Worker";
+
+    public static string PipeName(string userName, string token = "") =>
+        string.IsNullOrEmpty(token)
+            ? $"{PipePrefix}.{Sanitize(userName)}"
+            : $"{PipePrefix}.{Sanitize(userName)}.{Sanitize(token)}";
 
     private static string Sanitize(string value) =>
         new(value.Where(c => char.IsLetterOrDigit(c) || c is '.' or '_' or '-').ToArray());

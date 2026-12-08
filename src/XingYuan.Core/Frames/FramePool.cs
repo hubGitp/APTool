@@ -11,7 +11,8 @@ public enum PixelFormat
 }
 
 /// <summary>
-/// 一帧的元信息。时间戳用 Stopwatch/SystemRelativeTime 的 100ns 刻度，便于和采集统计对齐。
+/// 一帧的元信息。<see cref="TimestampTicks"/> 统一为 <see cref="Diagnostics.Clock.NowTicks"/> 的刻度（Stopwatch），
+/// 不允许再混用 TickCount64 / DateTime，否则帧龄会算错。
 /// </summary>
 public readonly record struct FrameMeta(
     int Sequence,
@@ -30,6 +31,10 @@ public readonly record struct FrameMeta(
     };
 
     public int RequiredBytes => Stride * Height;
+
+    /// <summary>帧龄判断，必须传 <see cref="Diagnostics.Clock.NowTicks"/> 的当前值。</summary>
+    public bool IsFresh(long nowTicks, double maxAgeMs = 300)
+        => TimestampTicks != 0 && Diagnostics.Clock.TicksToMs(nowTicks - TimestampTicks) <= maxAgeMs;
 }
 
 /// <summary>

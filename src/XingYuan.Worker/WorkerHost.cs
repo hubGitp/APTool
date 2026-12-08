@@ -8,6 +8,7 @@ using XingYuan.Core.Logging;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
+using XingYuan.Worker.Native;
 
 namespace XingYuan.Worker;
 
@@ -37,6 +38,27 @@ internal sealed class WorkerHost
         _runner = new TaskRunner(log);
         _frames = new BitBltFrameSource();
         _input = new InputArbiter(new SendInputBackend());
+        // 输入守门：每次发键/点击前确认目标窗口仍在前台且客户区几何没变。
+        // 不做这一步，游戏失焦时点击会落到桌面/别的窗口上（本机实测能点开开始菜单）。
+        _input.Preflight = () =>
+        {
+            if (_gameHandle == 0 || !Win32.IsWindow(_gameHandle))
+            {
+                return (false, "window-gone");
+            }
+
+            if (!GameWindowFinder.IsForeground(_gameHandle))
+            {
+                return (false, "not-foreground");
+            }
+
+            if (!GameWindowFinder.TryGetClientRect(_gameHandle, out var rect) || rect != _frames.ClientRect)
+            {
+                return (false, "geometry-changed");
+            }
+
+            return (true, "ok");
+        };
     }
 
     public string State
@@ -88,7 +110,10 @@ internal sealed class WorkerHost
                     Environment.ProcessId,
                     "AzurPromilia.exe"), _shutdown.Token).ConfigureAwait(false);
 
-                var heartbeat = Task.Run(() => HeartbeatLoopAsync(stream), _shutdown.Token);
+                // 心跳用独立 CTS 收尾：对运行中的 Task 调 Dispose 会抛
+                // “A task may only be disposed if it is in a completion state”（日志里真实出现过）。
+                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                var heartbeat = Task.Run(() => HeartbeatLoopAsync(stream, heartbeatCts.Token));
 
                 while (!_shutdown.IsCancellationRequested && stream.IsConnected)
                 {
@@ -100,7 +125,19 @@ internal sealed class WorkerHost
                     await PipeFraming.WriteAsync(stream, reply, _shutdown.Token).ConfigureAwait(false);
                 }
 
-                heartbeat.Dispose();
+                heartbeatCts.Cancel();
+                try
+                {
+                    await heartbeat.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // 正常收尾
+                }
+                catch (IOException)
+                {
+                    // 对端已断
+                }
             }
             catch (Exception ex)
             {
@@ -111,16 +148,16 @@ internal sealed class WorkerHost
         _log.Info("app disconnected");
     }
 
-    private async Task HeartbeatLoopAsync(NamedPipeServerStream stream)
+    private async Task HeartbeatLoopAsync(NamedPipeServerStream stream, CancellationToken ct)
     {
-        while (stream.IsConnected && !_shutdown.IsCancellationRequested)
+        while (stream.IsConnected && !ct.IsCancellationRequested)
         {
             try
             {
                 var stats = _frames.Snapshot();
                 await PipeFraming.WriteAsync(stream,
                     WireMessage.Heartbeat(stats.Fps, stats.DroppedFrames, stats.Mode.ToString(), State),
-                    _shutdown.Token).ConfigureAwait(false);
+                    ct).ConfigureAwait(false);
             }
             catch
             {
@@ -129,7 +166,7 @@ internal sealed class WorkerHost
 
             try
             {
-                await Task.Delay(1000, _shutdown.Token).ConfigureAwait(false);
+                await Task.Delay(1000, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -189,6 +226,18 @@ internal sealed class WorkerHost
         _gameHandle = handle;
         _log.Info($"game window 0x{handle:X} title='{GameWindowFinder.Title(handle)}'");
 
+        // 采集模式目前只实现了 BitBlt；WGC 需要打包 Microsoft.Windows.SDK.NET.Ref，Phase 1 再做。
+        // 显式拒绝而不是静默忽略，避免上层以为切到了 WGC。
+        var requested = command.Data?["captureMode"]?.GetValue<string>();
+        if (!string.IsNullOrEmpty(requested)
+            && !string.Equals(requested, nameof(CaptureMode.BitBlt), StringComparison.OrdinalIgnoreCase))
+        {
+            State = "idle";
+            _log.Warn($"capture mode '{requested}' 尚未实现，仅支持 BitBlt");
+            return WireMessage.Reply(command.RequestId, false, $"capture-mode-unsupported: {requested}");
+        }
+
+        _frames.Stop(); // 上一轮可能残留采集线程
         if (!_frames.TryStart(handle, new CaptureOptions { Mode = CaptureMode.BitBlt, TargetFps = 30 }, out var failure))
         {
             State = "idle";
@@ -268,6 +317,7 @@ internal sealed class WorkerHost
             ["fps"] = Math.Round(stats.Fps, 1),
             ["dropped"] = stats.DroppedFrames,
             ["captureMode"] = stats.Mode.ToString(),
+            ["copyMs"] = Math.Round(stats.CopyMs, 2),
             ["gameHandle"] = $"0x{_gameHandle:X}",
             ["lastTask"] = _lastOutcome?.TaskId,
             ["lastStatus"] = _lastOutcome?.Status.ToString(),

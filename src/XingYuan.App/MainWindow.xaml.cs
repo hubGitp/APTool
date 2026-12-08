@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Windows;
 using System.Windows.Controls;
+using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Ipc;
 
 namespace XingYuan.App;
@@ -13,7 +14,11 @@ namespace XingYuan.App;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private readonly string _pipeName = Protocol.PipeName(Environment.UserName);
+    private static readonly string AppData = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan");
+
+    private readonly string _pipeName = Protocol.PipeName(Environment.UserName, PipeToken.LoadOrCreate(AppData));
+    private readonly JobObject _job = new();
     private Process? _worker;
     private NamedPipeClientStream? _pipe;
     private CancellationTokenSource? _readCts;
@@ -59,10 +64,18 @@ public partial class MainWindow : Window
     {
         if (_worker is { HasExited: false }) return;
 
-        var exe = Path.Combine(AppContext.BaseDirectory, "XingYuan.Worker.exe");
-        if (!File.Exists(exe))
+        // 发布包里 Worker 单独放 worker\ 子目录（自包含，免和 App 的 runtime 文件打架）；
+        // 开发态则和 App 同目录。两处都找一遍。
+        var candidates = new[]
         {
-            throw new FileNotFoundException("找不到 XingYuan.Worker.exe，请先 dotnet build 或发布 Worker", exe);
+            Path.Combine(AppContext.BaseDirectory, "worker", "XingYuan.Worker.exe"),
+            Path.Combine(AppContext.BaseDirectory, "XingYuan.Worker.exe"),
+        };
+        var exe = candidates.FirstOrDefault(File.Exists);
+        if (exe is null)
+        {
+            throw new FileNotFoundException(
+                "找不到 XingYuan.Worker.exe（worker\\ 或同级目录）。请先 build，或运行 scripts\\publish.ps1", candidates[0]);
         }
 
         _worker = Process.Start(new ProcessStartInfo(exe)
@@ -71,6 +84,13 @@ public partial class MainWindow : Window
             CreateNoWindow = true,
             Arguments = $"--pipe {_pipeName}",
         }) ?? throw new InvalidOperationException("Worker 启动失败");
+
+        // 挂进 Job Object：App 异常退出/被杀时由内核收尸，避免 Worker 常驻。
+        if (!_job.TryAssign(_worker.Id))
+        {
+            Append("警告：Worker 未能加入 Job Object，App 崩溃时可能残留 Worker 进程");
+        }
+
         Append($"Worker 进程已拉起：{exe}");
     }
 
@@ -234,5 +254,7 @@ public partial class MainWindow : Window
         {
             // 忽略
         }
+
+        _job.Dispose();
     }
 }

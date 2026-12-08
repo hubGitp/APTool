@@ -79,6 +79,7 @@ public sealed class InputLease : IDisposable
 
     public void KeyPress(int virtualKey, int holdMs = 30)
     {
+        _owner.Guard();
         _backend.KeyDown(virtualKey);
         Thread.Sleep(Math.Max(1, holdMs));
         _backend.KeyUp(virtualKey);
@@ -86,6 +87,7 @@ public sealed class InputLease : IDisposable
 
     public void Click(int x, int y, InputButton button = InputButton.Left)
     {
+        _owner.Guard();
         _backend.MouseMove(x, y);
         Thread.Sleep(15);
         _backend.MouseDown(button);
@@ -117,6 +119,20 @@ public sealed class InputArbiter : IDisposable
         _backend = backend;
     }
 
+    /// <summary>
+    /// 每次发键/点击前的守门函数：目标窗口是否仍在前台、客户区几何是否没变。
+    /// Worker 负责注入具体实现；返回 false 时抛 <see cref="InputBlockedException"/>，
+    /// 任务按“需要恢复”失败，而不是把点击打到别的窗口。
+    /// </summary>
+    public Func<(bool Ok, string Reason)>? Preflight { get; set; }
+
+    internal void Guard()
+    {
+        if (Preflight is null) return;
+        var (ok, reason) = Preflight();
+        if (!ok) throw new InputBlockedException(reason);
+    }
+
     /// <summary>等租约；超时返回 null，调用方不得重试空转（应该报告“被其他任务占用”）。</summary>
     public InputLease? Acquire(string taskId, TimeSpan timeout)
     {
@@ -136,4 +152,12 @@ public sealed class InputArbiter : IDisposable
         _backend.ReleaseAll();
         _semaphore.Dispose();
     }
+}
+
+/// <summary>输入被守门拦截（目标窗口不在前台 / 客户区变化）。任务应视为“需要恢复”。</summary>
+public sealed class InputBlockedException : Exception
+{
+    public InputBlockedException(string reason) : base($"input blocked: {reason}") => Reason = reason;
+
+    public string Reason { get; }
 }

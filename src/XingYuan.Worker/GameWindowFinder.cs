@@ -78,5 +78,21 @@ internal static class GameWindowFinder
 
     public static bool IsForeground(nint hWnd) => Win32.GetForegroundWindow() == hWnd;
 
+    /// <summary>客户区的屏幕坐标与尺寸。输入前用它比对，几何变了就不能再按旧坐标点。</summary>
+    public static bool TryGetClientRect(nint hWnd, out Core.RectI rect)
+    {
+        rect = Core.RectI.Empty;
+        if (!Win32.IsWindow(hWnd)) return false;
+
+        var native = default(Win32.RECT);
+        if (!Win32.GetClientRect(hWnd, out native) || native.Width <= 0 || native.Height <= 0) return false;
+
+        var origin = new Win32.POINT { X = 0, Y = 0 };
+        if (!Win32.ClientToScreen(hWnd, ref origin)) return false;
+
+        rect = new Core.RectI(origin.X, origin.Y, native.Width, native.Height);
+        return true;
+    }
+
     public static bool Activate(nint hWnd) => Win32.SetForegroundWindow(hWnd);
 }

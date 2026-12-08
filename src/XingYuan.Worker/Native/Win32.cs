@@ -87,6 +87,7 @@ internal static class Win32
     internal const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
     internal const uint MOUSEEVENTF_WHEEL = 0x0800;
     internal const uint BI_RGB = 0;
+    internal const uint DIB_RGB_COLORS = 0;
     internal const uint SRCCOPY = 0x00CC0020;
     internal const int SM_XVIRTUALSCREEN = 76;
     internal const int SM_YVIRTUALSCREEN = 77;
@@ -135,6 +136,9 @@ internal static class Win32
     [DllImport("gdi32.dll")] internal static extern nint CreateCompatibleDC(nint hdc);
     [DllImport("gdi32.dll")] internal static extern nint CreateCompatibleBitmap(nint hdc, int width, int height);
     [DllImport("gdi32.dll")] internal static extern bool DeleteObject(nint handle);
+    [DllImport("gdi32.dll")] internal static extern bool DeleteDC(nint hdc);
+    [DllImport("gdi32.dll")]
+    internal static extern nint CreateDIBSection(nint hdc, ref BITMAPINFO info, uint usage, out nint bits, nint section, uint offset);
     [DllImport("gdi32.dll")] internal static extern nint SelectObject(nint hdc, nint handle);
     [DllImport("gdi32.dll")] internal static extern bool BitBlt(nint dest, int x, int y, int width, int height, nint src, int srcX, int srcY, uint rop);
     [DllImport("gdi32.dll")] internal static extern int GetDIBits(nint hdc, nint hBitmap, uint start, uint lines, byte[] bits, ref BITMAPINFO info, uint usage);

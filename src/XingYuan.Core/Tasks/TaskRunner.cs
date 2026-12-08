@@ -1,4 +1,5 @@
 using XingYuan.Core.Capture;
+using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Input;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Storage;
@@ -18,7 +19,7 @@ public readonly record struct PositionSnapshot(
     public static readonly PositionSnapshot Unknown = new(0, 0, 0, "unknown", 0, 0);
 
     public bool IsFresh(long nowTicks, double maxAgeMs = 300)
-        => TimestampTicks != 0 && (nowTicks - TimestampTicks) / 10_000.0 <= maxAgeMs;
+        => TimestampTicks != 0 && Clock.TicksToMs(nowTicks - TimestampTicks) <= maxAgeMs;
 
     public bool IsReliable => Confidence >= 0.6 && Scene != "unknown";
 }
@@ -62,7 +63,7 @@ public sealed class TaskContext
     public FrameContext? TryFrame(long staleMs = 400)
     {
         if (!Frames.TryGetLatest(out var lease)) return null;
-        var age = (Environment.TickCount64 - lease.Meta.TimestampTicks / 10_000.0);
+        var age = Clock.AgeMs(lease.Meta.TimestampTicks);
         if (age > staleMs)
         {
             lease.Dispose();
@@ -70,6 +71,20 @@ public sealed class TaskContext
         }
 
         return new FrameContext(lease);
+    }
+
+    /// <summary>
+    /// 在“帧内像素坐标”上点一下。内部统一走 Coordinates 换算成屏幕坐标，
+    /// 任务代码不允许自己拿客户区坐标直接 Click（否则窗口不在 (0,0) 就偏）。
+    /// </summary>
+    public bool ClickFramePixel(double px, double py, InputButton button = InputButton.Left)
+    {
+        using var frame = TryFrame();
+        if (frame is null || InputLease is null) return false;
+
+        var screen = Coordinates.FrameToScreen(frame.Lease.Meta.ClientRect, px, py);
+        InputLease.Click((int)Math.Round(screen.X), (int)Math.Round(screen.Y), button);
+        return true;
     }
 
     public void ReportStep(string stepId, TaskRunStatus status, string? detail = null)
@@ -241,3 +256,4 @@ public sealed class TaskRunner
         }
     }
 }
+

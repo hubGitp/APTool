@@ -6,14 +6,33 @@ using XingYuan.Worker.Native;
 
 Console.OutputEncoding = Encoding.UTF8;
 
-var dataDirectory = Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan", "worker");
+// 退出码约定（写进 README，供脚本/集成测试判定）：
+// 0 正常退出 | 2 已有实例在跑 | 3 启动参数或环境异常 | 4 管道绑定失败 | 5 运行时致命异常
+const int ExitOk = 0, ExitAlreadyRunning = 2, ExitBadStartup = 3, ExitPipeFailed = 4, ExitFatal = 5;
+
+var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan");
+var dataDirectory = Path.Combine(appData, "worker");
 Directory.CreateDirectory(dataDirectory);
 
 var log = new AgentLog(Path.Combine(dataDirectory, "logs"), "worker");
 log.Info($"worker starting pid={Environment.ProcessId} data={dataDirectory}");
 
-var pipeName = ArgValue("--pipe") ?? Protocol.PipeName(Environment.UserName);
+// 单实例：双开会让两个 Worker 抢同一个管道和同一套 SendInput，F10 也会互相顶掉。
+using var singleInstance = new Mutex(true, $@"Local\XingYuan.Worker.{Environment.UserName}", out var isFirst);
+if (!isFirst)
+{
+    log.Warn("已有 Worker 实例在运行，本进程退出");
+    Environment.Exit(ExitAlreadyRunning);
+}
+
+var token = PipeToken.LoadOrCreate(appData);
+var pipeName = ArgValue("--pipe") ?? Protocol.PipeName(Environment.UserName, token);
+if (string.IsNullOrWhiteSpace(pipeName))
+{
+    log.Error("管道名为空，退出");
+    Environment.Exit(ExitBadStartup);
+}
+
 var host = new WorkerHost(log, dataDirectory);
 
 // F10 紧急停止：独立线程装消息循环，避免和采集/任务线程抢锁。
@@ -47,10 +66,36 @@ Console.CancelKeyPress += (_, e) =>
     shutdown.Cancel();
 };
 
-var serve = host.ServeAsync(pipeName);
-await Task.WhenAny(serve, Task.Delay(Timeout.Infinite, shutdown.Token)).ConfigureAwait(false);
-await host.ShutdownAsync().ConfigureAwait(false);
-log.Info("worker exited");
+int exitCode = ExitOk;
+try
+{
+    var serve = host.ServeAsync(pipeName);
+    var stop = Task.Delay(Timeout.Infinite, shutdown.Token);
+    var finished = await Task.WhenAny(serve, stop).ConfigureAwait(false);
+
+    if (finished == serve)
+    {
+        // 必须 await 一次，否则异常被吞：管道绑定失败会被当成“正常退出”，App 端只能看到连接被拒。
+        await serve.ConfigureAwait(false);
+        log.Info("serve 循环结束（对端断开或已请求退出）");
+    }
+}
+catch (IOException ex)
+{
+    log.Error($"管道绑定/读写失败：{ex.Message}");
+    exitCode = ExitPipeFailed;
+}
+catch (Exception ex)
+{
+    log.Error($"worker 致命异常：{ex}");
+    exitCode = ExitFatal;
+}
+finally
+{
+    await host.ShutdownAsync().ConfigureAwait(false);
+    log.Info($"worker exited code={exitCode}");
+    Environment.ExitCode = exitCode;
+}
 
 string? ArgValue(string name)
 {

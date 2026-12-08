@@ -23,11 +23,12 @@
     <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
 
-  <Target Name="CopyWorkerToPublishOutput" AfterTargets="Publish">
+  <Target Name="CopyWorkerToPublishOutput" AfterTargets="Publish"
+          Condition="!Exists('$(PublishDir)worker\XingYuan.Worker.exe')">
     <ItemGroup>
       <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0\XingYuan.Worker.*" />
     </ItemGroup>
-    <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(PublishDir)worker" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

@@ -1,6 +1,7 @@
-﻿using System.Text;
+using System.Text;
 using XingYuan.Core;
 using XingYuan.Core.Capture;
+using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Frames;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
@@ -45,7 +46,7 @@ using (var pool = new FramePool(3))
 {
     var frame = pool.Rent(1920 * 1080 * 3);
     Check(frame is not null, "租到可写槽位");
-    pool.Publish(frame!, new FrameMeta(0, Environment.TickCount64 * 10_000, new RectI(0, 0, 1920, 1080), 1920, 1080, 1920 * 3, PixelFormat.Bgr24));
+    pool.Publish(frame!, new FrameMeta(0, Clock.NowTicks(), new RectI(0, 0, 1920, 1080), 1920, 1080, 1920 * 3, PixelFormat.Bgr24));
     Check(pool.TryGetLatest(out var lease1), "拿到最新帧");
     Check(lease1.Meta.Width == 1920, "帧宽正确");
     Check(pool.TryGetLatest(out var lease2), "可被第二个消费方共享");
@@ -150,6 +151,91 @@ Console.WriteLine("8) 帧健康检查");
     lease.Dispose();
 }
 
+Console.WriteLine("9) 时钟统一 / 坐标换算 / 输入守门 / 令牌");
+{
+    // 时间戳必须是同一套刻度：混用 TickCount64 会让帧龄算成负数或巨大数。
+    var meta = new FrameMeta(1, Clock.NowTicks(), new RectI(0, 0, 1920, 1080), 1920, 1080, 1920 * 3, PixelFormat.Bgr24);
+    Check(meta.IsFresh(Clock.NowTicks()), "新帧在 Clock 刻度下是新鲜的");
+    Check(!meta.IsFresh(Clock.NowTicks() + Clock.MsToTicks(10_000)), "10 秒前的帧不新鲜");
+
+    // 客户区不在 (0,0) 时，帧内像素要加上客户区原点才是屏幕坐标。
+    var client = new RectI(100, 200, 1920, 1080);
+    var screen = Coordinates.FrameToScreen(client, 300, 400);
+    Check(Math.Abs(screen.X - 400) < 0.01 && Math.Abs(screen.Y - 600) < 0.01, "帧像素→屏幕坐标");
+    var back = Coordinates.ScreenToFrame(client, 400, 600);
+    Check(Math.Abs(back.X - 300) < 0.01, "屏幕坐标→帧像素可逆");
+    Check(Coordinates.IsStandardAspect(1920, 1080), "16:9 判定通过");
+    Check(!Coordinates.IsStandardAspect(1920, 1200), "16:10 判定为非标准");
+    Check(Coordinates.ClampRoi(new RectI(1900, 1000, 100, 100), 1920, 1080) == new RectI(1900, 1000, 20, 80), "越界 ROI 被裁");
+
+    // 输入守门：目标窗口失焦时必须拒绝，而不是把点击打出去。
+    var arbiter = new InputArbiter(new FakeInput());
+    arbiter.Preflight = () => (false, "not-foreground");
+    using var lease = arbiter.Acquire("t-guard", TimeSpan.FromMilliseconds(200));
+    Check(lease is not null, "守门场景下仍能拿到租约");
+    var blocked = false;
+    try
+    {
+        lease!.KeyPress(0x57);
+    }
+    catch (InputBlockedException ex)
+    {
+        blocked = ex.Reason == "not-foreground";
+    }
+
+    Check(blocked, "失焦时输入被拦截");
+    arbiter.Preflight = () => (true, "ok");
+    lease!.KeyPress(0x57); // 不抛即通过
+    Check(true, "前台时输入放行");
+
+    // 管道令牌：同一目录两次读到同一个值，且长度固定，用于让管道名不可猜。
+    var tokenDir = Path.Combine(Path.GetTempPath(), "xingyuan-token-test");
+    var tokenA = PipeToken.LoadOrCreate(tokenDir);
+    var tokenB = PipeToken.LoadOrCreate(tokenDir);
+    Check(tokenA == tokenB && tokenA.Length == 32, "令牌稳定且为 32 位十六进制");
+    Check(Protocol.PipeName("u", tokenA) != Protocol.PipeName("u", tokenB + "x"), "令牌参与管道名");
+
+    // 台账批量化：连续写多步后文件里应有全部行，且 run.end 后句柄已关闭（可被独占打开）。
+    var runDir = Path.Combine(Path.GetTempPath(), "xingyuan-runstore-test");
+    var store = new JsonlRunStore(runDir);
+    var runId = $"r{Guid.NewGuid():N}";
+    store.RunStarted("t.ledger", runId);
+    for (var i = 0; i < 64; i++) store.Step(runId, $"s{i}", TaskRunStatus.Succeeded);
+    store.RunFinished(runId, TaskRunStatus.Succeeded);
+    var lines = File.ReadAllLines(store.RunFile(runId));
+    Check(lines.Length == 66, "台账 64 步 + 起止共 66 行");
+    var exclusive = false;
+    try
+    {
+        using var _ = new FileStream(store.RunFile(runId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        exclusive = true;
+    }
+    catch (IOException)
+    {
+        exclusive = false;
+    }
+
+    Check(exclusive, "run 结束后文件句柄已释放");
+
+    // Job Object：挂在带 KILL_ON_JOB_CLOSE 的作业上的子进程，作业句柄一关必须死。
+    // 这条是“App 崩溃后 Worker 不能常驻”的唯一真实验证点。
+    var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+    {
+        FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+        Arguments = "/c ping -n 30 127.0.0.1 > nul",
+        UseShellExecute = false,
+        CreateNoWindow = true,
+    });
+    using (var job = new JobObject())
+    {
+        Check(child is not null && job.TryAssign(child.Id), "子进程加入 Job Object");
+        Check(!child!.HasExited, "关闭前子进程存活");
+    }
+
+    Check(child!.WaitForExit(2000), "Job 句柄关闭后子进程被内核回收");
+}
+
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -224,7 +310,7 @@ internal sealed class FakeFrameSource : IFrameSource
         if (buffer is null) return;
         Array.Fill(buffer.Pixels, brightness, 0, width * height * 3);
         ClientRect = new RectI(0, 0, width, height);
-        _pool.Publish(buffer, new FrameMeta(0, Environment.TickCount64 * 10_000, ClientRect, width, height, width * 3, PixelFormat.Bgr24));
+        _pool.Publish(buffer, new FrameMeta(0, Clock.NowTicks(), ClientRect, width, height, width * 3, PixelFormat.Bgr24));
     }
 
     public bool TryGetLatest(out FrameLease frame) => _pool.TryGetLatest(out frame);
@@ -247,3 +333,5 @@ internal sealed class FakeInput : IInputBackend
     public void ReleaseAll() { }
     public void Dispose() { }
 }
+
+

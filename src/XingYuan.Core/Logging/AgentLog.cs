@@ -66,9 +66,21 @@ public sealed class AgentLog : IDisposable
         lock (_fileGate)
         {
             Roll();
-            _writer ??= new StreamWriter(new FileStream(CurrentFile, FileMode.Append, FileAccess.Write, FileShare.Read), System.Text.Encoding.UTF8);
-            _writer.WriteLine(line);
-            _writer.Flush();
+            try
+            {
+                // FileShare.ReadWrite：双开时两个进程写同一个日志文件不能把对方写崩。
+                // 日志失败一律吞掉——日志坏了不能让 Worker 起不来（实测过这条）。
+                _writer ??= new StreamWriter(
+                    new FileStream(CurrentFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite),
+                    System.Text.Encoding.UTF8);
+                _writer.WriteLine(line);
+                _writer.Flush();
+            }
+            catch (IOException)
+            {
+                _writer?.Dispose();
+                _writer = null;
+            }
         }
     }
 

@@ -35,6 +35,11 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
     private readonly string _directory;
     private readonly Dictionary<string, List<StepCheckpoint>> _checkpoints = new(StringComparer.Ordinal);
 
+    // 每个 run 复用一个流：之前每一步都 open/close + Flush(true)（fsync），
+    // 一条龙任务每秒几十步会把磁盘拖成瓶颈（评审 P1-7）。
+    private readonly Dictionary<string, RunWriter> _writers = new(StringComparer.Ordinal);
+    private const int FsyncEveryLines = 32;
+
     public JsonlRunStore(string directory)
     {
         _directory = directory;
@@ -68,7 +73,14 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
     }
 
     public void RunFinished(string runId, TaskRunStatus status, string? error = null)
-        => Append(runId, new RunEvent("run.end", string.Empty, runId, status, error));
+    {
+        Append(runId, new RunEvent("run.end", string.Empty, runId, status, error));
+        // run 结束就收盘：文件句柄不跨任务堆着，也顺便把最后几行 fsync 落稳。
+        lock (_gate)
+        {
+            if (_writers.Remove(runId, out var writer)) writer.Dispose();
+        }
+    }
 
     public IReadOnlyList<StepCheckpoint> LoadCheckpoints(string runId)
     {
@@ -85,11 +97,46 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
         var line = JsonSerializer.Serialize(evt, JsonOptions) + Environment.NewLine;
         lock (_gate)
         {
-            using var stream = new FileStream(RunFile(runId), FileMode.Append, FileAccess.Write, FileShare.Read, 4096);
-            using var writer = new StreamWriter(stream);
-            writer.Write(line);
-            writer.Flush();
-            stream.Flush(true);
+            if (!_writers.TryGetValue(runId, out var writer))
+            {
+                _writers[runId] = writer = new RunWriter(RunFile(runId));
+            }
+
+            writer.WriteLine(line, forceFsync: evt.Kind == "run.end");
+        }
+    }
+
+    /// <summary>单个 run 的追加写入器：缓冲写 + 每 N 行一次 fsync。</summary>
+    private sealed class RunWriter : IDisposable
+    {
+        private readonly FileStream _stream;
+        private readonly StreamWriter _writer;
+        private int _pending;
+
+        public RunWriter(string path)
+        {
+            _stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite, 8192);
+            _writer = new StreamWriter(_stream) { AutoFlush = false };
+        }
+
+        public void WriteLine(string line, bool forceFsync)
+        {
+            _writer.Write(line);
+            // NewLine 之后内核缓冲已拿到数据；fsync 只是保证掉电不丢，按批次做。
+            if (forceFsync || ++_pending >= FsyncEveryLines)
+            {
+                _writer.Flush();
+                _stream.Flush(true);
+                _pending = 0;
+            }
+        }
+
+        public void Dispose()
+        {
+            _writer.Flush();
+            _stream.Flush(true);
+            _writer.Dispose();
+            _stream.Dispose();
         }
     }
 
@@ -98,6 +145,11 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
 
     public void Dispose()
     {
+        lock (_gate)
+        {
+            foreach (var writer in _writers.Values) writer.Dispose();
+            _writers.Clear();
+        }
     }
 
     public sealed record RunEvent(string Kind, string StepId, string RunId, TaskRunStatus Status, string? Detail)
