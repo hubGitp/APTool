@@ -1,0 +1,139 @@
+namespace XingYuan.Core.Input;
+
+public enum InputButton
+{
+    Left = 0,
+    Right = 1,
+    Middle = 2,
+}
+
+/// <summary>输入后端能力声明：后台模式做不到的东西必须显式说出来，不能静默失败。</summary>
+[Flags]
+public enum InputCapabilities
+{
+    None = 0,
+    KeyPress = 1,
+    AbsoluteMove = 2,
+    RelativeMove = 4,
+    Click = 8,
+    Scroll = 16,
+    /// <summary>能在游戏不前台时输入（PostMessage 类后端）。</summary>
+    Background = 32,
+}
+
+public interface IInputBackend : IDisposable
+{
+    string Name { get; }
+    InputCapabilities Capabilities { get; }
+
+    /// <summary>按下/抬起成对操作，异常路径必须能靠 ReleaseAll 兜住。</summary>
+    void KeyDown(int virtualKey);
+    void KeyUp(int virtualKey);
+    void MouseMove(int x, int y);
+    void MouseDown(InputButton button);
+    void MouseUp(InputButton button);
+    void Scroll(int clicks);
+    /// <summary>释放所有按下的键与鼠标键。Worker 退出、任务取消、崩溃兜底都会调用。</summary>
+    void ReleaseAll();
+}
+
+/// <summary>虚拟键码常量（只列框架用到的）。</summary>
+public static class Keys
+{
+    public const int F9 = 0x78;
+    public const int F10 = 0x79;
+    public const int Escape = 0x1B;
+    public const int Space = 0x20;
+    public const int Enter = 0x0D;
+    public const int W = 0x57;
+    public const int A = 0x41;
+    public const int S = 0x53;
+    public const int D = 0x44;
+    public const int F = 0x46;
+    public const int Q = 0x51;
+    public const int E = 0x45;
+    public const int R = 0x52;
+    public const int M = 0x4D;
+    public const int Tab = 0x09;
+}
+
+/// <summary>
+/// 输入租约：同一时刻只允许一个任务驱动键鼠。任务异常退出时宿主负责 ReleaseAll。
+/// </summary>
+public sealed class InputLease : IDisposable
+{
+    private readonly InputArbiter _owner;
+    private readonly IInputBackend _backend;
+    private int _disposed;
+
+    internal InputLease(InputArbiter owner, IInputBackend backend, string taskId)
+    {
+        _owner = owner;
+        _backend = backend;
+        TaskId = taskId;
+    }
+
+    public string TaskId { get; }
+
+    public IInputBackend Backend => _backend;
+
+    public void KeyPress(int virtualKey, int holdMs = 30)
+    {
+        _backend.KeyDown(virtualKey);
+        Thread.Sleep(Math.Max(1, holdMs));
+        _backend.KeyUp(virtualKey);
+    }
+
+    public void Click(int x, int y, InputButton button = InputButton.Left)
+    {
+        _backend.MouseMove(x, y);
+        Thread.Sleep(15);
+        _backend.MouseDown(button);
+        Thread.Sleep(25);
+        _backend.MouseUp(button);
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        try
+        {
+            _backend.ReleaseAll();
+        }
+        finally
+        {
+            _owner.Return();
+        }
+    }
+}
+
+public sealed class InputArbiter : IDisposable
+{
+    private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly IInputBackend _backend;
+
+    public InputArbiter(IInputBackend backend)
+    {
+        _backend = backend;
+    }
+
+    /// <summary>等租约；超时返回 null，调用方不得重试空转（应该报告“被其他任务占用”）。</summary>
+    public InputLease? Acquire(string taskId, TimeSpan timeout)
+    {
+        if (!_semaphore.Wait(timeout)) return null;
+        return new InputLease(this, _backend, taskId);
+    }
+
+    internal void Return() => _semaphore.Release();
+
+    public bool IsBusy => _semaphore.CurrentCount == 0;
+
+    /// <summary>不销毁后端，只把当前按下的键与鼠标全部抬起（停止任务时用）。</summary>
+    public void ReleaseAllInputs() => _backend.ReleaseAll();
+
+    public void Dispose()
+    {
+        _backend.ReleaseAll();
+        _semaphore.Dispose();
+    }
+}

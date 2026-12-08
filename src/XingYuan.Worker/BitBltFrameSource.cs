@@ -1,115 +1,232 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
-using XingYuan.Core.Framework;
-using XingYuan.Worker.Capture;
+using XingYuan.Core;
+using XingYuan.Core.Capture;
+using XingYuan.Core.Frames;
+using XingYuan.Worker.Native;
+
 namespace XingYuan.Worker;
-internal static class Native
+
+/// <summary>
+/// GDI BitBlt 采集：兜底路径。
+/// 优点：独占全屏、老系统、WGC 不支持时仍能抓；缺点：被遮挡时抓到的是遮挡物，且必须走 CPU 回读。
+/// 内部只做“抓一帧 → 转 BGR24 → 发布最新帧”，不做任何识别。
+/// </summary>
+internal sealed class BitBltFrameSource : IFrameSource
 {
-    [DllImport("user32.dll")] internal static extern bool IsWindow(nint h);
-    [DllImport("user32.dll")] internal static extern bool IsIconic(nint h);
-    [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
-    [DllImport("user32.dll")] internal static extern bool GetClientRect(nint h,out Rect r);
-    [DllImport("user32.dll")] internal static extern nint GetDC(nint h);
-    [DllImport("user32.dll")] internal static extern int ReleaseDC(nint h,nint dc);
-    [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left,Top,Right,Bottom; }
-    internal static Rect Check(nint h)
+    private readonly FramePool _pool = new(3);
+    private Thread? _thread;
+    private volatile bool _running;
+    private nint _hwnd;
+    private CaptureOptions _options = new();
+    private RectI _clientRect = RectI.Empty;
+    private byte[] _scratch = Array.Empty<byte>();
+
+    private long _frames;
+    private long _dropped;
+    private double _copyMs;
+    private double _fps;
+    private long _lastFpsAt;
+    private long _fpsFrames;
+    private CaptureFailure _lastFailure = CaptureFailure.None;
+
+    public CaptureMode Mode => CaptureMode.BitBlt;
+
+    public RectI ClientRect => _clientRect;
+
+    public bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure)
     {
-        if(!IsWindow(h)) throw new CaptureException(CaptureFailure.WindowNotFound);
-        if(IsIconic(h)) throw new CaptureException(CaptureFailure.Minimized);
-        if(!GetClientRect(h,out var r)||r.Right<=0||r.Bottom<=0) throw new CaptureException(CaptureFailure.GeometryChanged);
-        return r;
-    }
-}
-public sealed class BitBltFrameSource : IFrameSource
-{
-    private readonly nint hwnd;
-    private readonly CaptureOptions options;
-    private readonly FrameBufferPool buffers;
-    private readonly SemaphoreSlim gate=new(1);
-    private nint dc,mem,bmp;
-    private int bmpWidth,bmpHeight;
-    private long sequence;
-    private long lastFrameTicks;
-    private bool disposed;
-    public BitBltFrameSource(nint hwnd, CaptureOptions? options=null)
-    {
-        this.hwnd=hwnd; this.options=options??new();
-        buffers=new FrameBufferPool(this.options.MaxInFlight);
-    }
-    public async Task<Frame> GetFrameAsync(CancellationToken ct=default)
-    {
-        await gate.WaitAsync(ct);
-        try
+        _hwnd = windowHandle;
+        _options = options;
+        if (!Win32.IsWindow(windowHandle))
         {
-            ObjectDisposedException.ThrowIf(disposed,this);
-            ct.ThrowIfCancellationRequested();
-            await ThrottleAsync(ct);
-            var r=Native.Check(hwnd);
-            var (srcX,srcY,w,h)=ClampRoi(r.Right,r.Bottom);
-            EnsureGdi(w,h);
-            nint old=SelectObject(mem,bmp);
+            failure = CaptureFailure.WindowNotFound;
+            return false;
+        }
+
+        if (Win32.IsIconic(windowHandle))
+        {
+            failure = CaptureFailure.WindowMinimized;
+            return false;
+        }
+
+        var rect = default(Win32.RECT);
+        if (!Win32.GetClientRect(windowHandle, out rect) || rect.Width <= 0 || rect.Height <= 0)
+        {
+            failure = CaptureFailure.WindowNotFound;
+            return false;
+        }
+
+        var origin = new Win32.POINT { X = 0, Y = 0 };
+        Win32.ClientToScreen(windowHandle, ref origin);
+        _clientRect = new RectI(origin.X, origin.Y, rect.Width, rect.Height);
+
+        _running = true;
+        _thread = new Thread(CaptureLoop) { IsBackground = true, Name = "bitblt-capture" };
+        _thread.Start();
+        failure = CaptureFailure.None;
+        return true;
+    }
+
+    public void Stop()
+    {
+        _running = false;
+        _thread?.Join(TimeSpan.FromSeconds(2));
+        _thread = null;
+    }
+
+    public bool TryGetLatest(out FrameLease frame) => _pool.TryGetLatest(out frame);
+
+    public CaptureStats Snapshot() => new(
+        _fps,
+        Interlocked.Read(ref _frames),
+        Interlocked.Read(ref _dropped) + _pool.DroppedFrames,
+        0,
+        _copyMs,
+        CaptureMode.BitBlt,
+        _lastFailure);
+
+    private void CaptureLoop()
+    {
+        var intervalMs = 1000.0 / Math.Clamp(_options.TargetFps, 1, 120);
+        _lastFpsAt = Environment.TickCount64;
+
+        while (_running)
+        {
+            var started = Stopwatch.GetTimestamp();
             try
             {
-                if(!BitBlt(mem,0,0,w,h,dc,srcX,srcY,0x00CC0020)) throw new CaptureException(CaptureFailure.BackendError,"BitBlt");
-                SelectObject(mem,old); old=0;
-                var info=new BitmapInfo { Size=40,Width=w,Height=-h,Planes=1,BitCount=32 };
-                // 池满时绝不覆盖消费者手里的缓冲：丢弃本帧，等下一次采集。
-                if(!buffers.TryRent(checked(w*h*4),out var lease) || lease==null)
-                    throw new CaptureException(CaptureFailure.Timeout,"frame buffer pool exhausted; frame dropped");
-                try
-                {
-                    if(GetDIBits(mem,bmp,0,(uint)h,lease.Buffer,ref info,0)!=h) throw new CaptureException(CaptureFailure.BackendError,"GetDIBits");
-                }
-                catch { lease.Dispose(); throw; }
-                lastFrameTicks=Environment.TickCount64;
-                return new Frame(++sequence,DateTimeOffset.UtcNow,w,h,w*4,lease.Buffer){Lease=lease};
+                GrabOnce();
             }
-            finally { if(old!=0) SelectObject(mem,old); }
+            catch (Exception)
+            {
+                _lastFailure = CaptureFailure.Timeout;
+            }
+
+            var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            Volatile.Write(ref _copyMs, elapsed);
+
+            _fpsFrames++;
+            var now = Environment.TickCount64;
+            if (now - _lastFpsAt >= 1000)
+            {
+                Volatile.Write(ref _fps, _fpsFrames * 1000.0 / (now - _lastFpsAt));
+                _fpsFrames = 0;
+                _lastFpsAt = now;
+            }
+
+            var wait = intervalMs - elapsed;
+            if (wait > 1)
+            {
+                Thread.Sleep((int)wait);
+            }
         }
-        finally { gate.Release(); }
     }
-    private (int X,int Y,int W,int H) ClampRoi(int clientW,int clientH)
+
+    private void GrabOnce()
     {
-        if(options.Roi is not { } roi) return (0,0,clientW,clientH);
-        int x=Math.Max(0,Math.Min(roi.X,clientW));
-        int y=Math.Max(0,Math.Min(roi.Y,clientH));
-        int w=Math.Max(1,Math.Min(roi.Width,clientW-x));
-        int h=Math.Max(1,Math.Min(roi.Height,clientH-y));
-        return (x,y,w,h);
-    }
-    private void EnsureGdi(int w,int h)
-    {
-        if(bmp!=0 && bmpWidth==w && bmpHeight==h) return;
-        if(dc==0) dc=Native.GetDC(hwnd);
-        if(mem==0) mem=CreateCompatibleDC(dc);
-        if(bmp!=0) { DeleteObject(bmp); bmp=0; }
-        bmp=CreateCompatibleBitmap(dc,w,h); bmpWidth=w; bmpHeight=h;
-        if(dc==0||mem==0||bmp==0) throw new CaptureException(CaptureFailure.BackendError,"GDI allocation");
-    }
-    private async Task ThrottleAsync(CancellationToken ct)
-    {
-        if(options.MaxFps is not { } fps || fps<=0) return;
-        long interval=(long)(1000.0/fps);
-        long wait=interval-(Environment.TickCount64-lastFrameTicks);
-        if(wait>0) await Task.Delay((int)wait,ct);
-    }
-    public void Dispose()
-    {
-        gate.Wait();
+        var region = _options.Region ?? new RectI(0, 0, _clientRect.Width, _clientRect.Height);
+        var bounds = region.Intersect(new RectI(0, 0, _clientRect.Width, _clientRect.Height));
+        if (bounds.IsEmpty)
+        {
+            _lastFailure = CaptureFailure.GeometryChanged;
+            return;
+        }
+
+        var width = bounds.Width;
+        var height = bounds.Height;
+        var required = width * height * 4;
+        if (_scratch.Length < required) _scratch = new byte[required];
+
+        nint screenDc = 0;
+        nint memDc = 0;
+        nint bitmap = 0;
+        nint previous = 0;
+
         try
         {
-            if(disposed) return; disposed=true;
-            if(bmp!=0) { DeleteObject(bmp); bmp=0; }
-            if(mem!=0) { DeleteDC(mem); mem=0; }
-            if(dc!=0) { Native.ReleaseDC(hwnd,dc); dc=0; }
+            screenDc = Win32.GetDC(0);
+            memDc = Win32.CreateCompatibleDC(screenDc);
+            bitmap = Win32.CreateCompatibleBitmap(screenDc, width, height);
+            previous = Win32.SelectObject(memDc, bitmap);
+
+            var srcX = _clientRect.X + bounds.X;
+            var srcY = _clientRect.Y + bounds.Y;
+            if (!Win32.BitBlt(memDc, 0, 0, width, height, screenDc, srcX, srcY, Win32.SRCCOPY))
+            {
+                _lastFailure = CaptureFailure.Timeout;
+                return;
+            }
+
+            var info = new Win32.BITMAPINFO
+            {
+                bmiHeader = new Win32.BITMAPINFOHEADER
+                {
+                    biSize = (uint)Marshal.SizeOf<Win32.BITMAPINFOHEADER>(),
+                    biWidth = width,
+                    biHeight = -height, // 负数 = 自顶向下，和 UI 坐标一致
+                    biPlanes = 1,
+                    biBitCount = 32,
+                    biCompression = Win32.BI_RGB,
+                    biSizeImage = (uint)required,
+                },
+                bmiColors = new uint[3],
+            };
+
+            if (Win32.GetDIBits(memDc, bitmap, 0, (uint)height, _scratch, ref info, 0) == 0)
+            {
+                _lastFailure = CaptureFailure.Timeout;
+                return;
+            }
+
+            var target = _pool.Rent(width * height * 3);
+            if (target is null)
+            {
+                Interlocked.Increment(ref _dropped);
+                return;
+            }
+
+            // BGRA → BGR24。Phase 1 由 GPU 计算着色器完成同一步，省一次 CPU 全程扫描。
+            var destination = target.Pixels;
+            var src = _scratch;
+            var di = 0;
+            for (var y = 0; y < height; y++)
+            {
+                var si = y * width * 4;
+                for (var x = 0; x < width; x++)
+                {
+                    destination[di++] = src[si + 2];
+                    destination[di++] = src[si + 1];
+                    destination[di++] = src[si];
+                    si += 4;
+                }
+            }
+
+            _pool.Publish(target, new FrameMeta(
+                0,
+                Environment.TickCount64 * 10_000,
+                _clientRect,
+                width,
+                height,
+                width * 3,
+                PixelFormat.Bgr24));
+
+            Interlocked.Increment(ref _frames);
+            _lastFailure = CaptureFailure.None;
         }
-        finally { gate.Release(); }
+        finally
+        {
+            if (previous != 0) Win32.SelectObject(memDc, previous);
+            if (bitmap != 0) Win32.DeleteObject(bitmap);
+            if (memDc != 0) Win32.DeleteObject(memDc);
+            if (screenDc != 0) Win32.ReleaseDC(0, screenDc);
+        }
     }
-    [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width,Height; public ushort Planes,BitCount; public uint Compression,SizeImage; public int XPels,YPels; public uint Used,Important; public uint Color; }
-    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
-    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc,int w,int h);
-    [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc,nint obj);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
-    [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
-    [DllImport("gdi32.dll")] private static extern bool BitBlt(nint d,int x,int y,int w,int h,nint s,int sx,int sy,uint rop);
-    [DllImport("gdi32.dll")] private static extern int GetDIBits(nint dc,nint bmp,uint start,uint lines,byte[] bits,ref BitmapInfo info,uint usage);
+
+    public void Dispose()
+    {
+        Stop();
+        _pool.Dispose();
+    }
 }
+

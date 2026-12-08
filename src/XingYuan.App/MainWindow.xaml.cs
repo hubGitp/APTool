@@ -1,50 +1,223 @@
-using System.ComponentModel;
-using System.Globalization;
+﻿using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
 using System.Windows;
-using System.Windows.Input;
-using XingYuan.App.ViewModels;
+using System.Windows.Controls;
+using XingYuan.Core.Ipc;
 
 namespace XingYuan.App;
 
+/// <summary>
+/// Phase 0 的壳：只做“启动 Worker / 看状态 / 跑冒烟任务”。
+/// 业务页面（一条龙、地图、家园）在 Phase 1 之后按 ViewModel 拆分，主窗口不再承载业务逻辑。
+/// </summary>
 public partial class MainWindow : Window
 {
-    private readonly ShellViewModel _vm = new();
-    private bool _closing;
+    private readonly string _pipeName = Protocol.PipeName(Environment.UserName);
+    private Process? _worker;
+    private NamedPipeClientStream? _pipe;
+    private CancellationTokenSource? _readCts;
+    private long _requestId;
+    private bool _started;
 
     public MainWindow()
     {
         InitializeComponent();
-        DataContext = _vm;
-        DateText.Text = DateTime.Now.ToString("yyyy-MM-dd dddd", CultureInfo.GetCultureInfo("zh-CN"));
-        Loaded += async (_, _) => await _vm.InitializeAsync();
-        Closing += OnClosing;
+        PipeText.Text = $"pipe: {_pipeName}";
+        Loaded += (_, _) => Append("App 启动。点「启动 Worker」拉起执行进程。");
+        Closed += (_, _) => Shutdown();
+        NavList.SelectionChanged += OnNavChanged;
     }
 
-    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void OnNavChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (e.ButtonState != MouseButtonState.Pressed) return;
-        try { DragMove(); }
-        catch { /* 非左键或已最大化等情况 */ }
-    }
-
-    private void MinButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-
-    private void MaxButton_Click(object sender, RoutedEventArgs e)
-        => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-
-    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
-
-    private async void OnClosing(object? sender, CancelEventArgs e)
-    {
-        // 第一次关闭：拦截并异步停 Worker；后续（重入）直接放行，避免重复关闭竞态。
-        if (_closing)
+        if (NavList.SelectedItem is ListBoxItem item && item.Content is string name)
         {
-            e.Cancel = false;
+            StatusBarText.Text = $"{name} 页面尚未实现 —— Phase 0 只验证底层";
+        }
+    }
+
+    private async void OnStartClicked(object sender, RoutedEventArgs e)
+    {
+        if (_started) return;
+        try
+        {
+            EnsureWorker();
+            await ConnectAsync();
+            _started = true;
+            WorkerStateText.Text = "已连接";
+            Append($"已连接 Worker（pid={_worker?.Id}）");
+        }
+        catch (Exception ex)
+        {
+            Append($"连接失败：{ex.Message}");
+            WorkerStateText.Text = "连接失败";
+        }
+    }
+
+    private void EnsureWorker()
+    {
+        if (_worker is { HasExited: false }) return;
+
+        var exe = Path.Combine(AppContext.BaseDirectory, "XingYuan.Worker.exe");
+        if (!File.Exists(exe))
+        {
+            throw new FileNotFoundException("找不到 XingYuan.Worker.exe，请先 dotnet build 或发布 Worker", exe);
+        }
+
+        _worker = Process.Start(new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            Arguments = $"--pipe {_pipeName}",
+        }) ?? throw new InvalidOperationException("Worker 启动失败");
+        Append($"Worker 进程已拉起：{exe}");
+    }
+
+    private async Task ConnectAsync()
+    {
+        _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!_pipe.IsConnected && DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                await _pipe.ConnectAsync(300);
+            }
+            catch (TimeoutException)
+            {
+                // 继续等
+            }
+        }
+
+        if (!_pipe.IsConnected) throw new TimeoutException("10 秒内没有连上 Worker 管道");
+
+        _readCts = new CancellationTokenSource();
+        _ = Task.Run(() => ReadLoopAsync(_pipe, _readCts.Token));
+    }
+
+    private async Task ReadLoopAsync(NamedPipeClientStream pipe, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested && pipe.IsConnected)
+            {
+                var message = await PipeFraming.ReadAsync(pipe, ct);
+                if (message is null)
+                {
+                    Append("Worker 断开连接");
+                    Dispatcher.Invoke(() => WorkerStateText.Text = "已断开");
+                    break;
+                }
+
+                Dispatcher.Invoke(() => HandleMessage(message));
+            }
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.Invoke(() => Append($"读取失败：{ex.Message}"));
+        }
+    }
+
+    private void HandleMessage(WireMessage message)
+    {
+        switch (message.Kind)
+        {
+            case Kinds.Hello:
+                Append($"Worker 握手：版本 {message.Data?["workerVersion"]}，游戏进程 {message.Data?["gameProcess"]}");
+                break;
+
+            case Kinds.Heartbeat:
+                var fps = message.Data?["fps"]?.GetValue<double>() ?? 0;
+                var dropped = message.Data?["dropped"]?.GetValue<long>() ?? 0;
+                FpsText.Text = fps > 0 ? $"{fps:F1}" : "--";
+                DropText.Text = dropped.ToString();
+                ModeText.Text = message.Data?["captureMode"]?.GetValue<string>() ?? "--";
+                WorkerStateText.Text = message.Data?["state"]?.GetValue<string>() switch
+                {
+                    "running" => "运行中",
+                    "idle" => "空闲",
+                    null => "已连接",
+                    var s => s,
+                };
+                break;
+
+            case Kinds.Reply:
+                Append(message.Error is null ? $"指令完成 #{message.RequestId}" : $"指令失败 #{message.RequestId}：{message.Error}");
+                break;
+
+            case Kinds.Event:
+                Append($"[{message.Method}] {message.Data}");
+                break;
+        }
+    }
+
+    private async void OnSmokeClicked(object sender, RoutedEventArgs e)
+    {
+        if (!_started)
+        {
+            Append("先启动 Worker");
             return;
         }
-        _closing = true;
-        e.Cancel = true;
-        try { await _vm.ShutdownAsync(); }
-        finally { Close(); }
+
+        await SendCommandAsync(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke",
+        });
+    }
+
+    private async void OnStopClicked(object sender, RoutedEventArgs e)
+    {
+        if (!_started) return;
+        await SendCommandAsync(Methods.Stop);
+        WorkerStateText.Text = "已停止";
+    }
+
+    private async Task SendCommandAsync(string method, System.Text.Json.Nodes.JsonNode? args = null)
+    {
+        if (_pipe is null || !_pipe.IsConnected)
+        {
+            Append("管道未连接");
+            return;
+        }
+
+        var id = Interlocked.Increment(ref _requestId);
+        try
+        {
+            await PipeFraming.WriteAsync(_pipe, WireMessage.Command(id, method, args));
+            Append($"→ {method} #{id}");
+        }
+        catch (Exception ex)
+        {
+            Append($"发送失败：{ex.Message}");
+        }
+    }
+
+    private void Append(string line)
+        => LogBox.AppendText($"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+
+    private void Shutdown()
+    {
+        try
+        {
+            _readCts?.Cancel();
+            _pipe?.Dispose();
+        }
+        catch
+        {
+            // 退出路径不抛异常
+        }
+
+        try
+        {
+            if (_worker is { HasExited: false })
+            {
+                _worker.Kill();
+            }
+        }
+        catch
+        {
+            // 忽略
+        }
     }
 }

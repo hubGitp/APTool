@@ -1,23 +1,20 @@
 # 构建产物
 bin/
 obj/
-artifacts/
 *.user
-
-# IDE / 编辑器
+*.suo
 .vs/
-.codebuddy/
-.idea/
+TestResults/
 
-# 内置 Python 运行时（scripts/prepare-locator.ps1 可再生，不 Tracking）
-assets/python/
+# 运行态与本地数据
+logs/
+runs/
+data/runtime/
+*.db
+*.db-wal
+*.db-shm
 
-# 第三方竞品源码（GPL，避免进入仓库历史；公开分发前按 docs/APC竞品对标优化方案.md §6 处理）
-vendor/
-
-# Python
-__pycache__/
-*.py[cod]
-
-# 日志 / 临时
-*.log
+# 素材与模型（体积大 / 有版权，单独分发）
+models/
+assets/maps/
+data/maps/_basemap-internal/

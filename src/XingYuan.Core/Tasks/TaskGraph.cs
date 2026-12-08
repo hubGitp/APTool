@@ -1,0 +1,73 @@
+using XingYuan.Core.Capture;
+using XingYuan.Core.Input;
+using XingYuan.Core.Logging;
+using XingYuan.Core.Storage;
+
+namespace XingYuan.Core.Tasks;
+
+public enum TaskRunStatus
+{
+    Pending = 0,
+    Running = 1,
+    Succeeded = 2,
+    Failed = 3,
+    Canceled = 4,
+}
+
+public enum TaskCategory
+{
+    /// <summary>实时辅助：拾取、跳过对话、战斗模板，随画面变化触发。</summary>
+    Realtime = 0,
+    /// <summary>独立任务：刷副本、家园、传送，单次执行。</summary>
+    OneTime = 1,
+    /// <summary>一条龙：多个独立任务按顺序串起来。</summary>
+    OneDragon = 2,
+    /// <summary>地图/路线编辑等不驱动游戏的功能。</summary>
+    Utility = 3,
+}
+
+public readonly record struct ActionResult(bool Ok, string? Reason = null, bool NeedsRecovery = false)
+{
+    public static readonly ActionResult Success = new(true);
+    public static ActionResult Fail(string reason, bool needsRecovery = false) => new(false, reason, needsRecovery);
+}
+
+/// <summary>
+/// 任务图节点。四种节点（动作 / 判断 / 顺序 / 并行）足够覆盖日常、家园、路线与战斗；
+/// 不做通用行为树，也不做“一个任务一个巨型 async 方法”。
+/// </summary>
+public abstract record TaskNode(string Id);
+
+public sealed record ActionNode(
+    string Id,
+    Func<TaskContext, CancellationToken, Task<ActionResult>> Body,
+    int MaxAttempts = 1,
+    TimeSpan? Timeout = null) : TaskNode(Id);
+
+public sealed record DecisionNode(
+    string Id,
+    Func<TaskContext, bool> Predicate,
+    TaskNode Then,
+    TaskNode? Else = null) : TaskNode(Id);
+
+public sealed record SequenceNode(string Id, IReadOnlyList<TaskNode> Children) : TaskNode(Id);
+
+public sealed record ParallelNode(string Id, IReadOnlyList<TaskNode> Children, bool FailFast = true) : TaskNode(Id);
+
+public sealed record WaitNode(string Id, TimeSpan Duration) : TaskNode(Id);
+
+public sealed record TaskOptions
+{
+    /// <summary>不可逆步骤（提交订单、出售、传送、消耗体力）恢复前必须重新核对画面。</summary>
+    public bool HasIrreversibleSteps { get; init; }
+    /// <summary>失败后是否允许从最后一个检查点继续。</summary>
+    public bool ResumeFromCheckpoint { get; init; } = true;
+    public TimeSpan DefaultStepTimeout { get; init; } = TimeSpan.FromSeconds(30);
+}
+
+public sealed record TaskGraph(
+    string Id,
+    string Name,
+    TaskCategory Category,
+    TaskNode Root,
+    TaskOptions? Options = null);

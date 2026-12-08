@@ -1,0 +1,67 @@
+using XingYuan.Core.Frames;
+
+namespace XingYuan.Core.Capture;
+
+public enum CaptureMode
+{
+    /// <summary>Windows.Graphics.Capture：窗口化 / 无边框 / 被遮挡也能抓，首选。</summary>
+    Wgc = 0,
+    /// <summary>GDI BitBlt：独占全屏、WGC 不支持、老系统兜底。</summary>
+    BitBlt = 1,
+}
+
+public enum CaptureFailure
+{
+    None = 0,
+    WindowNotFound,
+    WindowMinimized,
+    WgcUnsupported,
+    BlackFrame,
+    GeometryChanged,
+    Timeout,
+}
+
+public sealed record CaptureOptions
+{
+    public CaptureMode Mode { get; init; } = CaptureMode.Wgc;
+    /// <summary>采集目标帧率。30fps 是识别需求的上限，高于它不会提升成功率。</summary>
+    public int TargetFps { get; init; } = 30;
+    /// <summary>只抓客户区里的这一块（null = 全客户区）。地图/家园任务可只抓局部，省 60% 带宽。</summary>
+    public RectI? Region { get; init; }
+    /// <summary>期望的输出像素格式。识别与回读都优先 Bgr24。</summary>
+    public PixelFormat OutputFormat { get; init; } = PixelFormat.Bgr24;
+    /// <summary>WGC 帧池容量。2 已足够“到达即取”，再大只是浪费内存。</summary>
+    public int FramePoolSize { get; init; } = 2;
+}
+
+public sealed record CaptureStats(
+    double Fps,
+    long TotalFrames,
+    long DroppedFrames,
+    double LastFrameAgeMs,
+    double CopyMs,
+    CaptureMode Mode,
+    CaptureFailure LastFailure)
+{
+    public static readonly CaptureStats Empty =
+        new(0, 0, 0, 0, 0, CaptureMode.Wgc, CaptureFailure.None);
+}
+
+/// <summary>
+/// 采集源统一接口。实现方只负责“把最新一帧放进池里”，不做任何识别与等待。
+/// </summary>
+public interface IFrameSource : IDisposable
+{
+    CaptureMode Mode { get; }
+
+    bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure);
+
+    void Stop();
+
+    bool TryGetLatest(out FrameLease frame);
+
+    CaptureStats Snapshot();
+
+    /// <summary>窗口客户区（屏幕坐标，物理像素）。用于把识别结果换算成点击坐标。</summary>
+    RectI ClientRect { get; }
+}
