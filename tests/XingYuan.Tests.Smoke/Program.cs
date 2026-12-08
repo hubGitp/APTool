@@ -26,6 +26,21 @@ if (pipeArgIndex >= 0 && pipeArgIndex + 1 < args.Length)
     return await RunClientAsync(args[pipeArgIndex + 1], scenario);
 }
 
+// 引导集回放：--eval-scenes <gray 目录> --anchors <anchors.json>
+// 用离线导出的 Gray8 裸帧跑真实分类器，避免“Python 里另写一套相似度”导致两边结论对不上。
+var evalIndex = Array.FindIndex(args, a => a == "--eval-scenes");
+if (evalIndex >= 0 && evalIndex + 1 < args.Length)
+{
+    var anchorsArg = args.FirstOrDefault(a => a.StartsWith("--anchors=", StringComparison.Ordinal))?.Split('=')[1];
+    if (anchorsArg is null)
+    {
+        Console.WriteLine("--eval-scenes 需要 --anchors=<path>");
+        return 2;
+    }
+
+    return EvalScenes(args[evalIndex + 1], anchorsArg);
+}
+
 var failures = new List<string>();
 
 void Check(bool condition, string name)
@@ -578,6 +593,214 @@ Console.WriteLine("15) 诊断包与遥测");
     try { Directory.Delete(logDir, recursive: true); } catch { /* 清理失败无所谓 */ }
 }
 
+Console.WriteLine("16) 场景识别（锚点 + 迟滞 + 健康检查）");
+{
+    // 合成帧：每个场景一组合成条纹（不同波长 + 不同相位），跨场景相关度接近 0。
+    // 之所以用平滑的正弦而不是随机噪声：缩放测试要验证“等比投影后仍能对上”，
+    // 噪声图案在 1280→1920 重采样时会因为边界对齐差一两像素就整体失配。
+    byte Pattern(int scene, int x, int y)
+    {
+        var phase = scene * 1.3;
+        var lambdaX = scene == 99 ? 90.0 : 300.0 + scene * 80;
+        var lambdaY = scene == 99 ? 70.0 : 200.0 + scene * 60;
+        var v = 128 + 70 * Math.Sin(2 * Math.PI * (x / lambdaX + y / lambdaY) + phase);
+        return (byte)Math.Clamp((int)Math.Round(v), 0, 255);
+    }
+
+    var pool = new FramePool(3);
+    var seqCounter = 0;
+
+    FrameLease MakeFrame(int scene, int width = 1920, int height = 1080, PixelFormat format = PixelFormat.Bgr24, Action<byte[]>? fill = null)
+    {
+        var bpp = format switch { PixelFormat.Bgra32 => 4, PixelFormat.Gray8 => 1, _ => 3 };
+        var stride = width * bpp;
+        var buffer = pool.Rent(stride * height)!;
+        var pixels = buffer.Pixels;
+        if (fill is not null)
+        {
+            fill(pixels);
+        }
+        else
+        {
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var v = Pattern(scene, x * 1920 / width, y * 1080 / height);
+                    var o = y * stride + x * bpp;
+                    pixels[o] = v;
+                    if (bpp > 1) pixels[o + 1] = v;
+                    if (bpp > 2) pixels[o + 2] = v;
+                    if (bpp > 3) pixels[o + 3] = 255;
+                }
+            }
+        }
+
+        pool.Publish(buffer, new FrameMeta(++seqCounter, Clock.NowTicks(), new RectI(0, 0, width, height), width, height, stride, format));
+        pool.TryGetLatest(out var lease);
+        return lease;
+    }
+
+    var scenes = new[] { SceneId.Login, SceneId.MainMenu, SceneId.World, SceneId.Map, SceneId.Dialog, SceneId.Combat, SceneId.Home };
+    var anchorRects = new[] { new RectI(24, 24, 260, 160), new RectI(600, 900, 320, 140) };
+
+    // 1. 从合成帧里采锚点，每个场景两块
+    var set = new SceneAnchorSet();
+    foreach (var scene in scenes)
+    {
+        using var lease = MakeFrame((int)scene);
+        for (var i = 0; i < anchorRects.Length; i++)
+        {
+            var gray = SceneAnchorSet.SampleGrid(lease.Buffer, anchorRects[i]);
+            set.Add(scene, new SceneAnchor($"{scene}-{i}", anchorRects[i], gray), 0.72);
+        }
+    }
+
+    Check(set.Scenes.Count() == scenes.Length, $"锚点覆盖 {scenes.Length} 个场景（{set.Scenes.Count()}）");
+    Check(set.AnchorsOf(SceneId.World).Count == 2, "一个场景可以挂多个锚点");
+
+    var classifier = new SceneClassifier(set);
+
+    // 2. 同场景必须 100% 判对，且得分接近 1
+    var miss = 0;
+    foreach (var scene in scenes)
+    {
+        using var lease = MakeFrame((int)scene);
+        var match = classifier.Classify(lease.Buffer);
+        if (match.Scene != scene || match.Score < 0.95) miss++;
+        if (match.Scene != scene)
+        {
+            Console.WriteLine($"  {scene} → {match.Scene} score={match.Score:F3}");
+        }
+    }
+    Check(miss == 0, $"合成帧全部判对（错 {miss} 个）");
+
+    // 3. 完全无关的画面必须判 Unknown，不能被阈值放过
+    {
+        using var lease = MakeFrame(99);
+        var match = classifier.Classify(lease.Buffer);
+        Check(match.Scene == SceneId.Unknown, $"无关画面判 Unknown（{match.Scene} score={match.Score:F3}）");
+    }
+
+    // 4. 分辨率无关：同样的图案在 1280×720 上按参考系等比采样，仍应认出 World
+    {
+        using var lease = MakeFrame((int)SceneId.World, 1280, 720);
+        var match = classifier.Classify(lease.Buffer);
+        Check(match.Scene == SceneId.World && match.Score > 0.72, $"1280×720 缩放后仍识别（{match.Scene} {match.Score:F3}）");
+    }
+
+    // 5. BGRA32 与 Gray8 也要能算（真机有 bgra32 输出，诊断缩略图是 gray8）
+    foreach (var format in new[] { PixelFormat.Bgra32, PixelFormat.Gray8 })
+    {
+        using var lease = MakeFrame((int)SceneId.Combat, 1920, 1080, format);
+        var match = classifier.Classify(lease.Buffer);
+        Check(match.Scene == SceneId.Combat, $"{format} 帧可识别（{match.Scene} {match.Score:F3}）");
+    }
+
+    // 6. 健康检查：黑屏与纯色必须判 Loading，且不进入模板匹配
+    {
+        using var black = MakeFrame(0, 1920, 1080, PixelFormat.Bgr24, pixels => Array.Clear(pixels));
+        Check(!SceneHealth.IsUsable(black.Buffer, out var r1) && r1 == "frame-black", $"黑屏判不可用（{r1}）");
+        var tracker = new SceneTracker(classifier);
+        using var ctx = new FrameContext(black);
+        var obs = tracker.Observe(ctx);
+        Check(obs.Scene == SceneId.Loading, $"黑屏直接判 Loading（{obs.Scene}）");
+    }
+    {
+        using var plain = MakeFrame(0, 1920, 1080, PixelFormat.Bgr24, pixels =>
+        {
+            for (var i = 0; i < pixels.Length; i++) pixels[i] = 128;
+        });
+        Check(!SceneHealth.IsUsable(plain.Buffer, out var r2) && r2 == "frame-plain", $"纯色页判不可用（{r2}）");
+    }
+    {
+        using var small = MakeFrame(0, 320, 180);
+        Check(!SceneHealth.IsUsable(small.Buffer, out var r3) && r3.StartsWith("frame-too-small", StringComparison.Ordinal), $"过小帧判不可用（{r3}）");
+    }
+
+    // 7. 迟滞：单帧跳变不切，连续 2 帧才切；掉分 3 帧才退回 Unknown
+    {
+        var tracker = new SceneTracker(classifier, confirmFrames: 2, dropFrames: 3);
+
+        using (var ctx = new FrameContext(MakeFrame((int)SceneId.World, 1920, 1080)))
+        {
+            var obs = tracker.Observe(ctx);
+            Check(obs.Scene == SceneId.World, $"首帧直接采纳（{obs.Scene}）");
+        }
+
+        using (var ctx = new FrameContext(MakeFrame((int)SceneId.Combat)))
+        {
+            var obs = tracker.Observe(ctx);
+            Check(obs.Scene == SceneId.World && !obs.Stable, $"单帧跳变不切换（{obs.Scene} stable={obs.Stable}）");
+        }
+
+        using (var ctx = new FrameContext(MakeFrame((int)SceneId.Combat)))
+        {
+            var obs = tracker.Observe(ctx);
+            Check(obs.Scene == SceneId.Combat && obs.Stable, $"连续 2 帧确认切换（{obs.Scene}）");
+            Check(obs.ChangedAtSequence == ctx.Sequence, "切换时记录发生帧号");
+        }
+
+        // 中间夹一帧 World 属于干扰，计数必须重新从 1 开始
+        using (var ctx = new FrameContext(MakeFrame(99)))
+        {
+            _ = tracker.Observe(ctx);
+        }
+        using (var ctx = new FrameContext(MakeFrame((int)SceneId.World)))
+        {
+            var obs = tracker.Observe(ctx);
+            Check(obs.Scene == SceneId.Combat && !obs.Stable, $"从未知帧回来后先进入确认期（{obs.Scene}）");
+        }
+        using (var ctx = new FrameContext(MakeFrame((int)SceneId.World)))
+        {
+            var obs = tracker.Observe(ctx);
+            Check(obs.Scene == SceneId.World && obs.Stable, $"再确认一帧后切到 World（{obs.Scene}）");
+        }
+    }
+
+    // 8. 连续 3 帧无锚点命中才退回 Unknown（避免一次动画抖动就清空状态）
+    {
+        var tracker = new SceneTracker(classifier, confirmFrames: 1, dropFrames: 3);
+        using (var ctx = new FrameContext(MakeFrame((int)SceneId.Map)))
+        {
+            _ = tracker.Observe(ctx);
+        }
+
+        var scenes2 = new List<SceneId>();
+        for (var i = 0; i < 3; i++)
+        {
+            using var ctx = new FrameContext(MakeFrame(99));
+            scenes2.Add(tracker.Observe(ctx).Scene);
+        }
+        Check(scenes2[0] == SceneId.Map && scenes2[1] == SceneId.Map, $"掉分 1–2 帧仍保持 Map（{string.Join(",", scenes2)}）");
+        Check(scenes2[2] == SceneId.Unknown, $"掉分 3 帧退回 Unknown（{scenes2[2]}）");
+    }
+
+    // 9. 锚点集的 JSON 往返：写出去再读回来，结论必须一致
+    {
+        var json = set.ToJson();
+        var round = SceneAnchorSet.Parse(json);
+        using var lease = MakeFrame((int)SceneId.Home);
+        var match = new SceneClassifier(round).Classify(lease.Buffer);
+        Check(match.Scene == SceneId.Home, $"锚点集 JSON 往返后仍识别（{match.Scene} {match.Score:F3}）");
+        Check(round.Scenes.Count() == set.Scenes.Count(), "往返后场景数不变");
+        Check(Convert.FromBase64String(System.Text.Json.Nodes.JsonNode.Parse(json)!["scenes"]![0]!["anchors"]![0]!["gray"]!.GetValue<string>()).Length == SceneAnchorSet.GridWidth * SceneAnchorSet.GridHeight,
+            "灰度补丁尺寸是 32×18");
+    }
+
+    // 10. 性能：9 个场景×2 锚点在 1080p 上必须远低于 5ms 预算
+    {
+        using var lease = MakeFrame((int)SceneId.World);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        const int rounds = 50;
+        for (var i = 0; i < rounds; i++) _ = classifier.Classify(lease.Buffer);
+        sw.Stop();
+        var per = sw.Elapsed.TotalMilliseconds / rounds;
+        Console.WriteLine($"  单帧识别 {per:F2}ms（{scenes.Length} 场景×2 锚点，1080p）");
+        Check(per < 5.0, $"单帧识别低于 5ms 预算（{per:F2}ms）");
+    }
+}
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -589,6 +812,70 @@ Console.WriteLine($"{failures.Count} 项失败：{string.Join(" / ", failures)}"
 return 1;
 
 // ── 测试替身 ──
+
+/// <summary>
+/// 引导集回放：把离线导出的 Gray8 裸帧塞进真实分类器，输出每类准确率与错判样例。
+/// 这是“锚点选得对不对”的唯一客观证据；合成帧断言只证明算法链路没坏。
+/// </summary>
+static int EvalScenes(string grayDir, string anchorsPath)
+{
+    var set = SceneAnchorSet.Load(anchorsPath);
+    var classifier = new SceneClassifier(set);
+    var expected = new Dictionary<string, SceneId>
+    {
+        ["login"] = SceneId.Login,
+        ["world"] = SceneId.World,
+        ["map"] = SceneId.Map,
+        ["shop"] = SceneId.MainMenu,
+        ["loading"] = SceneId.Loading,
+    };
+
+    var pool = new FramePool(2);
+    var perLabel = new Dictionary<string, (int Ok, int Total)>();
+    var total = 0;
+    var hits = 0;
+
+    foreach (var file in Directory.GetFiles(grayDir, "*.gray").OrderBy(f => f))
+    {
+        var label = Path.GetFileName(file).Split("__")[0];
+        if (!expected.TryGetValue(label, out var want)) continue;
+
+        using var fs = File.OpenRead(file);
+        var header = new byte[8];
+        fs.ReadExactly(header);
+        var width = BitConverter.ToInt32(header, 0);
+        var height = BitConverter.ToInt32(header, 4);
+        var raw = new byte[width * height];
+        fs.ReadExactly(raw);
+
+        var buffer = pool.Rent(raw.Length)!;
+        Buffer.BlockCopy(raw, 0, buffer.Pixels, 0, raw.Length);
+        pool.Publish(buffer, new FrameMeta(1, Clock.NowTicks(), new RectI(0, 0, width, height), width, height, width, PixelFormat.Gray8));
+        pool.TryGetLatest(out var lease);
+
+        SceneId got;
+        if (!SceneHealth.IsUsable(lease.Buffer, out _)) got = SceneId.Loading;
+        else got = classifier.Classify(lease.Buffer).Scene;
+        lease.Dispose();
+
+        var acc = perLabel.GetValueOrDefault(label, (0, 0));
+        perLabel[label] = (acc.Item1 + (got == want ? 1 : 0), acc.Item2 + 1);
+        total++;
+        if (got == want) hits++;
+        else Console.WriteLine($"  miss {Path.GetFileName(file)}  期望 {want}  实得 {got}");
+    }
+
+    Console.WriteLine("---- 引导集回放 ----");
+    foreach (var (label, acc) in perLabel.OrderBy(p => p.Key))
+    {
+        Console.WriteLine($"  {label,-8} {acc.Item1}/{acc.Item2}  {acc.Item1 * 100.0 / Math.Max(1, acc.Item2):F1}%");
+    }
+
+    var rate = total == 0 ? 0 : hits * 100.0 / total;
+    Console.WriteLine($"  合计 {hits}/{total} = {rate:F1}%（门槛 85%）");
+    return rate >= 85 ? 0 : 1;
+}
+
 
 static async Task<int> RunClientAsync(string pipeName, string? scenario)
 {
@@ -1507,6 +1794,9 @@ internal sealed class TestWindow : IDisposable
 
     private delegate nint WndProc(nint hwnd, uint msg, nint w, nint l);
 }
+
+
+
 
 
 

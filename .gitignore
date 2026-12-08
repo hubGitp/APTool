@@ -18,3 +18,5 @@ data/runtime/
 models/
 assets/maps/
 data/maps/_basemap-internal/
+# 场景截图：来自实机/录屏，含游戏画面版权，不进仓库；只提交编译产物 anchors.json
+data/scenes/raw/
