@@ -33,6 +33,8 @@
                             Click="OnSmokeClicked" />
                     <Button x:Name="StopButton" Content="停止" Style="{StaticResource ChipButton}"
                             Click="OnStopClicked" />
+                    <Button x:Name="DiagnosticsButton" Content="导出诊断包" Style="{StaticResource ChipButton}"
+                            Click="OnDiagnosticsClicked" ToolTip="打包帧时间线、步骤、日志尾部与一张缩略图，用于排查问题" />
                 </StackPanel>
             </Grid>
         </Border>

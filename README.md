@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 91 项 Core 断言 + 7 个集成场景（config-pause / pause-task / capture.wgc / capture.perf / replay.determinism / input.drift / input.heldkeys）全过 |
+| 冒烟测试 | 118 项 Core 断言 + 8 个集成场景（config-pause / pause-task / capture.wgc / capture.perf / replay.determinism / input.drift / input.heldkeys / diagnostics）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 91 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 118 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -66,7 +66,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   91 项 Core 断言 + 7 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   118 项 Core 断言 + 8 个 IPC 集成场景
 scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
 docs/功能清单.csv            可编辑的功能待办表
@@ -93,3 +93,27 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 自有代码建议 MIT；参考过的项目均为 GPLv3 / AGPLv3 / 无许可，**只借鉴机制、实现全部重写**。游戏画面、地图与图标版权归权利人所有，第三方素材不进发布包。
 
 
+
+## 诊断包
+
+界面右上角「导出诊断包」，或直接发命令：
+
+```
+{"method":"ExportDiagnostics","data":{"note":"复现步骤简述","includeFrame":true}}
+```
+
+产物在 `%LOCALAPPDATA%\XingYuan\diagnostics\diag-YYYYMMDD-HHMMSS.zip`（保留最近 20 个），内容：
+
+| 条目 | 内容 |
+| --- | --- |
+| `manifest.json` | 生成时间、pid、版本、条目清单、是否含缩略图 |
+| `state.json` | 与 `QueryState` 同结构：采集配置、fps、耗时、heldKeys、captureFallback |
+| `metrics/frames.csv` | 最近 300 帧：帧号、墙钟与单调时间、帧龄、尺寸、格式、copy/readback/pack 耗时 |
+| `metrics/steps.csv` | 最近 300 步：墙钟、runId、stepId、状态、原因、耗时 |
+| `logs/recent.log` | 内存环最近 400 行（进程重启也能看到重启前那几行） |
+| `logs/worker-<日期>.log` | 当日日志尾部（≤5MB，超限带截断标记） |
+| `recordings/<name>/meta.json` | 最近 3 段录制的头信息（**不含帧像素**） |
+| `frame/latest-<seq>.bmp` | 导出瞬间那一帧的缩略图（≤960 宽） |
+
+口径：只带证据不带素材——像素只有一张、录制只有头、日志只留尾部，所以包通常 <1MB。
+注意包内包含窗口标题与画面缩略图，外发前自行确认。

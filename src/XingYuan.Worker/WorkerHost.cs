@@ -22,13 +22,16 @@ namespace XingYuan.Worker;
 internal sealed class WorkerHost
 {
     private readonly AgentLog _log;
-    private readonly JsonlRunStore _store;
+    private readonly JsonlRunStore _rawStore;
+    private readonly IRunStore _store;
+    private readonly DiagnosticsCollector _diagnostics = new();
     private readonly string _dataDirectory;
     private readonly TaskRunner _runner;
     private IFrameSource _frames;
     private readonly InputArbiter _input;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly PauseToken _pause = new();
+    private Thread? _telemetryThread;
 
     private readonly object _stateGate = new();
     private readonly HeldKeyStore? _heldKeys;
@@ -47,7 +50,9 @@ internal sealed class WorkerHost
         // 录制是 GB 级素材：启动时只保留最近 10 段，别让回放功能把用户盘塞满
         var pruned = RecordingHousekeeping.Prune(dataDirectory);
         if (pruned > 0) log.Info($"已清理 {pruned} 段旧录制");
-        _store = new JsonlRunStore(Path.Combine(dataDirectory, "runs"));
+        _rawStore = new JsonlRunStore(Path.Combine(dataDirectory, "runs"));
+        // 0-7：运行台账外面包一层遥测，步骤一落盘就同时进时间线（运行器完全不用改）
+        _store = new TelemetryRunStore(_rawStore, _diagnostics, log);
         _runner = new TaskRunner(log);
         _frames = new BitBltFrameSource();
         _heldKeys = heldKeys;
@@ -78,6 +83,59 @@ internal sealed class WorkerHost
 
             return (true, "ok");
         };
+
+        // 0-7 采样线程：10ms 轮询、序号去重。只为“最近 10 秒发生了什么”留证据，
+        // 不订阅回调（采集源没有回调接口），也不拷像素（拷一帧 6MB、30fps 就是 180MB/s）。
+        _telemetryThread = new Thread(SampleTelemetryLoop) { IsBackground = true, Name = "telemetry" };
+        _telemetryThread.Start();
+    }
+
+    private void SampleTelemetryLoop()
+    {
+        long lastSequence = -1;
+        while (!_shutdown.IsCancellationRequested)
+        {
+            try
+            {
+                if (_frames.IsRunning && _frames.TryGetLatest(out var lease))
+                {
+                    using (lease)
+                    {
+                        var meta = lease.Meta;
+                        if (meta.Sequence != lastSequence)
+                        {
+                            lastSequence = meta.Sequence;
+                            var stats = _frames.Snapshot();
+                            _diagnostics.AddFrame(new FrameSample(
+                                meta.Sequence,
+                                Clock.NowTicks(),
+                                DateTimeOffset.Now,
+                                Clock.AgeMs(meta.TimestampTicks),
+                                meta.Width,
+                                meta.Height,
+                                meta.Format,
+                                stats.CopyMs,
+                                stats.ReadbackMs,
+                                stats.PackMs,
+                                stats.TotalFrames,
+                                stats.DroppedFrames));
+                        }
+                    }
+                }
+                else
+                {
+                    // 没在采集就没必要 100Hz 空转
+                    Thread.Sleep(50);
+                }
+            }
+            catch (Exception ex)
+            {
+                // 采集源正被换掉（Dispose 后取帧会抛）：采样线程不能因此退出
+                _log.Debug($"telemetry sample skipped: {ex.GetType().Name}");
+            }
+
+            Thread.Sleep(10);
+        }
     }
 
     public string State
@@ -225,6 +283,8 @@ internal sealed class WorkerHost
                     return ReplayRun(command);
                 case Methods.InputProbe:
                     return InputProbe(command);
+                case Methods.ExportDiagnostics:
+                    return ExportDiagnostics(command);
                 default:
                     return WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}");
             }
@@ -727,6 +787,79 @@ internal sealed class WorkerHost
         }
     }
 
+    /// <summary>
+    /// 一键导出诊断包。设计取舍：缩略图在"导出这一瞬间"抓（而不是持续缓存），
+    /// 这样常态开销为零，代价是包里的图对应导出时刻而不是出错时刻——
+    /// 但帧时间线记录了出错前后 10 秒的全部帧号，配合日志足够回溯。
+    /// </summary>
+    private WireMessage ExportDiagnostics(WireMessage command)
+    {
+        var note = command.Data?["note"]?.ToString() ?? string.Empty;
+        var includeFrame = command.Data?["includeFrame"]?.GetValue<bool>() ?? true;
+
+        byte[]? image = null;
+        var frameSequence = -1L;
+        if (includeFrame)
+        {
+            try
+            {
+                if (_frames.TryGetLatest(out var lease))
+                {
+                    using (lease)
+                    {
+                        var meta = lease.Meta;
+                        image = BmpWriter.Encode(lease.Span, meta.Width, meta.Height, meta.Stride, meta.Format, 960);
+                        frameSequence = meta.Sequence;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 图抓不到不影响定位能力：frames.csv 与日志才是主证据
+                _log.Warn($"diagnostics: 缩略图抓取失败（{ex.GetType().Name}: {ex.Message}）");
+                image = null;
+            }
+        }
+
+        // 诊断目录放在数据目录的同级：`...\XingYuan\diagnostics`，卸载时和 worker 一起清
+        var diagnosticsDirectory = Path.Combine(
+            Path.GetDirectoryName(_dataDirectory) ?? _dataDirectory,
+            "diagnostics");
+
+        try
+        {
+            var result = DiagnosticsBundle.Create(new DiagnosticsRequest
+            {
+                OutputDirectory = diagnosticsDirectory,
+                WorkerVersion = "0.0.1-phase0",
+                Collector = _diagnostics,
+                State = StateJson(),
+                Log = _log,
+                RecordingsDirectory = Path.Combine(_dataDirectory, "recordings"),
+                Note = note,
+                FrameImage = image,
+                FrameSequence = frameSequence,
+            });
+
+            _log.Info($"diagnostics exported: {result.Path} bytes={result.Bytes} entries={result.Entries}");
+            return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+            {
+                ["path"] = result.Path,
+                ["bytes"] = result.Bytes,
+                ["entries"] = result.Entries,
+                ["frames"] = _diagnostics.Frames.Count,
+                ["steps"] = _diagnostics.Steps.Count,
+                ["includesFrame"] = image is not null,
+            });
+        }
+        catch (Exception ex)
+        {
+            // 磁盘满/被杀软锁文件都走这里：必须回明确错误，不能把管道连接带崩
+            _log.Error($"diagnostics export failed: {ex.Message}");
+            return WireMessage.Reply(command.RequestId, false, $"diagnostics-write-failed:{ex.Message}");
+        }
+    }
+
     /// <summary>解析目标窗口：优先命令里给的 hwnd（自测与现场排查靠它），否则按进程名/标题找。</summary>
     private static nint ResolveWindow(WireMessage command)
     {
@@ -1135,7 +1268,7 @@ internal sealed class WorkerHost
         _runCts?.Cancel();
         _frames.Dispose();
         _input.ReleaseAllInputs();
-        _store.Dispose();
+        _rawStore.Dispose();
         return Task.CompletedTask;
     }
 }

@@ -91,6 +91,8 @@ public static class Methods
     public const string ReplayRun = "ReplayRun";
     /// <summary>0-5 零漂移探测：移动一次光标并回读系统里的真实位置（可选带一次点击）。</summary>
     public const string InputProbe = "InputProbe";
+    /// <summary>0-7 诊断包：把帧时间线、步骤时间线、日志尾部与一张缩略图打成一个 zip 落盘。</summary>
+    public const string ExportDiagnostics = "ExportDiagnostics";
 }
 
 public static class Protocol

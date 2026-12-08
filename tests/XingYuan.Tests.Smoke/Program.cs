@@ -449,6 +449,112 @@ Console.WriteLine("14) 按键台账（崩溃安全）");
     try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败无所谓 */ }
 }
 
+Console.WriteLine("15) 诊断包与遥测");
+{
+    var ring = new XingYuan.Core.Diagnostics.RingBuffer<int>(3);
+    ring.Add(1);
+    ring.Add(2);
+    ring.Add(3);
+    ring.Add(4);
+    var snapshot = ring.Snapshot();
+    Check(ring.Count == 3, $"环形缓冲不超容量（{ring.Count}）");
+    Check(snapshot[0] == 2 && snapshot[1] == 3 && snapshot[2] == 4, "满了覆盖最旧且保持最旧→最新顺序");
+
+    // BMP：3×3、每行 9 字节要补 3 字节 padding，总大小 = 54 + 12×3
+    const int bw = 3, bh = 3;
+    var bgr = new byte[bw * 3 * bh];
+    for (var y = 0; y < bh; y++)
+    {
+        for (var x = 0; x < bw; x++)
+        {
+            var o = (y * bw + x) * 3;
+            bgr[o] = (byte)(y + 1);      // B 通道当行号用
+            bgr[o + 1] = (byte)(x + 1);  // G 通道当列号用
+            bgr[o + 2] = 200;
+        }
+    }
+
+    var bmp = XingYuan.Core.Diagnostics.BmpWriter.Encode(bgr, bw, bh, bw * 3, PixelFormat.Bgr24, 960);
+    Check(bmp.Length == 54 + 12 * bh, $"BMP 大小含行对齐 padding（{bmp.Length}）");
+    Check(bmp[0] == 'B' && bmp[1] == 'M', "BMP 魔数正确");
+    Check(BitConverter.ToInt32(bmp, 18) == bw && BitConverter.ToInt32(bmp, 22) == bh, "BMP 宽高写入正确");
+    Check(BitConverter.ToInt16(bmp, 28) == 24, "BMP 24 位");
+    // 自底向上：文件里第一行像素必须是原图最后一行（y=2 → B=3）
+    Check(bmp[54] == 3 && bmp[55] == 1, $"BMP 自底向上（首行 B={bmp[54]} G={bmp[55]}）");
+
+    var wide = new byte[1600 * 3 * 1];
+    var shrunk = XingYuan.Core.Diagnostics.BmpWriter.Encode(wide, 1600, 1, 1600 * 3, PixelFormat.Bgr24, 960);
+    Check(BitConverter.ToInt32(shrunk, 18) == 800, $"超过 960 宽按 2 倍抽点缩小（{BitConverter.ToInt32(shrunk, 18)}）");
+
+    Check(XingYuan.Core.Diagnostics.DiagnosticsBundle.Csv("a,b") == "\"a,b\"", "CSV 含逗号时加引号");
+    Check(XingYuan.Core.Diagnostics.DiagnosticsBundle.Csv("plain") == "plain", "CSV 普通值不加引号");
+    Check(XingYuan.Core.Diagnostics.DiagnosticsBundle.Csv("say \"hi\"") == "\"say \"\"hi\"\"\"", "CSV 内部引号被转义");
+
+    // 日志尾部：从中间截断时首行是半行，必须丢掉并留标记
+    var logDir = Path.Combine(Path.GetTempPath(), $"xingyuan-diag-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(logDir);
+    var logFile = Path.Combine(logDir, "worker-test.log");
+    File.WriteAllLines(logFile, Enumerable.Range(0, 200).Select(i => $"line-{i:000}-XXXXXXXX"));
+    var tail = XingYuan.Core.Diagnostics.DiagnosticsBundle.ReadLogTail(logFile, 400);
+    Check(tail is not null && tail.Contains("line-199"), "日志尾部包含最后一行");
+    Check(tail!.StartsWith("...", StringComparison.Ordinal), "截断时留下明确标记");
+
+    using var log = new XingYuan.Core.Logging.AgentLog(Path.Combine(logDir, "logs"), "diagtest", toConsole: false);
+    log.Info("诊断自测日志一行");
+
+    var collector = new XingYuan.Core.Diagnostics.DiagnosticsCollector();
+    for (var i = 0; i < 3; i++)
+    {
+        collector.AddFrame(new XingYuan.Core.Diagnostics.FrameSample(i + 10, Clock.NowTicks(), DateTimeOffset.Now, 12.5, 1280, 720, PixelFormat.Bgr24, 3.1, 1.9, 1.2, 100 + i, 0));
+    }
+
+    collector.AddStep(new XingYuan.Core.Diagnostics.StepSample(Clock.NowTicks(), DateTimeOffset.Now, "run-1", "step.a", TaskRunStatus.Succeeded, "ok", 42.0));
+    collector.AddStep(new XingYuan.Core.Diagnostics.StepSample(Clock.NowTicks(), DateTimeOffset.Now, "run-1", "step.b", TaskRunStatus.Failed, "boom", 7.5));
+
+    var bundle = XingYuan.Core.Diagnostics.DiagnosticsBundle.Create(new XingYuan.Core.Diagnostics.DiagnosticsRequest
+    {
+        OutputDirectory = Path.Combine(logDir, "diagnostics"),
+        WorkerVersion = "test",
+        Collector = collector,
+        State = new System.Text.Json.Nodes.JsonObject { ["state"] = "running", ["fps"] = 30.0 },
+        Log = log,
+        RecordingsDirectory = null,
+        Note = "unit",
+        FrameImage = bmp,
+        FrameSequence = 12,
+        RecordingMetaLimit = 0,
+    });
+
+    Check(File.Exists(bundle.Path), $"诊断包已生成（{Path.GetFileName(bundle.Path)}）");
+    Check(bundle.Bytes > 1000, $"包非空（{bundle.Bytes} 字节）");
+    Check(bundle.Names.Contains("manifest.json") && bundle.Names.Contains("state.json"), "含 manifest 与 state");
+    Check(bundle.Names.Contains("metrics/frames.csv") && bundle.Names.Contains("metrics/steps.csv"), "含帧与步骤时间线");
+    Check(bundle.Names.Any(n => n.StartsWith("frame/latest-12", StringComparison.Ordinal)), "含缩略图且文件名带帧号");
+    Check(bundle.Names.Contains("logs/recent.log"), "含内存环日志");
+
+    using (var zip = System.IO.Compression.ZipFile.OpenRead(bundle.Path))
+    {
+        var framesCsv = new StreamReader(zip.GetEntry("metrics/frames.csv")!.Open()).ReadToEnd();
+        var stepsCsv = new StreamReader(zip.GetEntry("metrics/steps.csv")!.Open()).ReadToEnd();
+        var manifestText = new StreamReader(zip.GetEntry("manifest.json")!.Open()).ReadToEnd();
+        var framesRows = framesCsv.Trim().Split('\n').Length;
+        var stepsRows = stepsCsv.Trim().Split('\n').Length;
+        Check(framesRows == 4, $"帧时间线 = 表头 + 3 行（{framesRows}）");
+        Check(stepsRows == 3, $"步骤时间线 = 表头 + 2 行（{stepsRows}）");
+        Check(framesCsv.Contains(",1280,720,Bgr24,"), "帧行内含尺寸与格式");
+        Check(framesCsv.Split('\n')[1].Contains(":"), "帧行带墙钟时间，可与日志对齐");
+        Check(stepsCsv.Contains("boom"), "失败的步骤带上了失败原因");
+        Check(manifestText.Contains("\"includesFrameImage\": true"), "manifest 声明含缩略图");
+
+        // 帧号必须能和 state.json 对上：这是"定位到帧号"的可判定形式
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(manifestText)!.AsObject();
+        Check(manifest["frameSamples"]!.GetValue<int>() == 3, "manifest 记了帧样本数");
+        Check(manifest["entries"]!.AsArray().Count == bundle.Names.Count, "manifest 条目清单与实际条目数一致");
+    }
+
+    try { Directory.Delete(logDir, recursive: true); } catch { /* 清理失败无所谓 */ }
+}
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -969,6 +1075,86 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         Check(Text(idle?.Data, "state") == "idle", $"回到 idle（{Text(idle?.Data, "state")}）");
         Check(Int(idle?.Data, "heldKeys") == 0 && Int(idle?.Data, "heldButtons") == 0, "停止后台账仍为空");
 
+        await Task.Delay(500);
+    }
+    else if (scenario == "diagnostics")
+    {
+        // 0-7 门禁：跑一个 8 步任务，再一键导出，断言包里真的能定位到帧号与步骤号。
+        using var window = new TestWindow(1280, 720);
+        Console.WriteLine($"scenario: diagnostics  test window=0x{window.Handle:X}");
+
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.longrun",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 30,
+        });
+        Check(start?.Error is null, $"启动长跑任务（{start?.Error}）");
+        await Task.Delay(2500); // 8 步 × 250ms，跑完才保证步骤时间线有 8 步
+
+        var diag = await Send(Methods.ExportDiagnostics, new System.Text.Json.Nodes.JsonObject
+        {
+            ["note"] = "scenario",
+        }, timeoutMs: 30000);
+        Check(diag?.Error is null, $"导出诊断包（{diag?.Error}）");
+
+        var path = Text(diag?.Data, "path");
+        var bytes = Int(diag?.Data, "bytes");
+        var entries = Int(diag?.Data, "entries");
+        var frameSamples = Int(diag?.Data, "frames");
+        var stepSamples = Int(diag?.Data, "steps");
+
+        Check(path.Length > 0 && File.Exists(path), $"包文件存在（{Path.GetFileName(path)}）");
+        Check(bytes > 20 * 1024, $"包体合理（{bytes / 1024.0:F0}KB，{entries} 条目）");
+        Check(frameSamples >= 20, $"帧样本 ≥20（{frameSamples}）");
+        Check(stepSamples >= 8, $"步骤样本 ≥8（{stepSamples}）");
+        Check(diag?.Data?["includesFrame"]?.GetValue<bool>() == true, "包含缩略图");
+
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+        {
+            Check(zip.Entries.Count >= 6, $"条目数 ≥6（{zip.Entries.Count}）");
+
+            var framesEntry = zip.GetEntry("metrics/frames.csv");
+            var stepsEntry = zip.GetEntry("metrics/steps.csv");
+            Check(framesEntry is not null && stepsEntry is not null, "帧与步骤时间线都在包里");
+
+            if (framesEntry is not null)
+            {
+                var csv = new StreamReader(framesEntry.Open()).ReadToEnd().Trim().Split('\n');
+                Check(csv.Length >= 21, $"帧时间线行数 ≥21（{csv.Length}）");
+                Check(csv[0].StartsWith("seq,", StringComparison.Ordinal), "帧时间线首列是帧号");
+                var firstSeq = int.Parse(csv[1].Split(',')[0]);
+                Check(firstSeq > 0, $"帧号有效（{firstSeq}）");
+            }
+
+            if (stepsEntry is not null)
+            {
+                var rows = new StreamReader(stepsEntry.Open()).ReadToEnd().Trim().Split('\n');
+                Check(rows.Length >= 9, $"步骤时间线行数 ≥9（{rows.Length}，8 步 + 表头）");
+                Check(rows.Skip(1).Any(r => r.Contains("sample.0", StringComparison.Ordinal)), "步骤里能看到 sample.0");
+                Check(rows.Skip(1).Any(r => r.Contains("sample.7", StringComparison.Ordinal)), "步骤里能看到 sample.7");
+            }
+
+            var stateEntry = zip.GetEntry("state.json");
+            if (stateEntry is not null)
+            {
+                var stateText = new StreamReader(stateEntry.Open()).ReadToEnd();
+                Check(stateText.Contains("\"captureMode\""), "state.json 带采集模式");
+                Check(stateText.Contains("\"heldKeys\""), "state.json 带按键不变式");
+            }
+
+            var manifestEntry = zip.GetEntry("manifest.json");
+            if (manifestEntry is not null)
+            {
+                var manifest = System.Text.Json.Nodes.JsonNode.Parse(new StreamReader(manifestEntry.Open()).ReadToEnd())!.AsObject();
+                Check(manifest["pid"]!.GetValue<int>() == workerPid, "manifest 的 pid 与握手一致");
+                Check(manifest["note"]!.GetValue<string>() == "scenario", "manifest 带上了备注");
+            }
+        }
+
+        var stop = await Send(Methods.Stop);
+        Check(stop?.Error is null, "Stop 收尾");
         await Task.Delay(500);
     }
 

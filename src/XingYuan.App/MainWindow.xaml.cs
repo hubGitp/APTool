@@ -330,6 +330,26 @@ public partial class MainWindow : Window
                 Append(message.Error is null
                     ? $"指令完成 #{message.RequestId}{(tracked ? "" : "（未在途，可能是迟到的回包）")}"
                     : $"指令失败 #{message.RequestId}：{message.Error}");
+
+                // 诊断包回包带 path：直接把结果亮出来并选中文件，省得用户自己去翻目录
+                if (message.Data?["path"]?.GetValue<string>() is { Length: > 0 } path)
+                {
+                    var bytes = message.Data?["bytes"]?.GetValue<long>() ?? 0;
+                    var entries = message.Data?["entries"]?.GetValue<int>() ?? 0;
+                    var frames = message.Data?["frames"]?.GetValue<int>() ?? 0;
+                    var steps = message.Data?["steps"]?.GetValue<int>() ?? 0;
+                    Append($"诊断包已生成：{path}（{bytes / 1024.0 / 1024.0:F1}MB，{entries} 个条目，帧样本 {frames}，步骤样本 {steps}）");
+                    StatusBarText.Text = path;
+                    try
+                    {
+                        System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+                    }
+                    catch (Exception ex)
+                    {
+                        Append($"打开目录失败：{ex.Message}");
+                    }
+                }
+
                 break;
 
             case Kinds.Event:
@@ -359,7 +379,22 @@ public partial class MainWindow : Window
         WorkerStateText.Text = "已停止";
     }
 
-    private async Task SendCommandAsync(string method, System.Text.Json.Nodes.JsonNode? args = null)
+    private async void OnDiagnosticsClicked(object sender, RoutedEventArgs e)
+    {
+        if (!_started)
+        {
+            Append("先启动 Worker");
+            return;
+        }
+
+        // 打 zip + 抓一帧 + 读日志尾部：比普通指令慢，给足超时（几十 MB 日志时尤其明显）
+        await SendCommandAsync(Methods.ExportDiagnostics, new System.Text.Json.Nodes.JsonObject
+        {
+            ["note"] = "app-ui",
+        }, TimeSpan.FromSeconds(30));
+    }
+
+    private async Task SendCommandAsync(string method, System.Text.Json.Nodes.JsonNode? args = null, TimeSpan? timeoutOverride = null)
     {
         if (_pipe is null || !_pipe.IsConnected)
         {
@@ -368,7 +403,7 @@ public partial class MainWindow : Window
         }
 
         var id = Interlocked.Increment(ref _requestId);
-        var timeout = TimeSpan.FromSeconds(method is Methods.StartTask or Methods.Stop ? 8 : 3);
+        var timeout = timeoutOverride ?? TimeSpan.FromSeconds(method is Methods.StartTask or Methods.Stop ? 8 : 3);
         try
         {
             _requests.Track(id, method, Clock.NowTicks(), timeout);
