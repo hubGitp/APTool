@@ -10,6 +10,8 @@ public enum CaptureMode
     BitBlt = 1,
     /// <summary>先试 WGC，平台/窗口不满足时自动回 BitBlt 并把原因写进状态（默认）。</summary>
     Auto = 2,
+    /// <summary>回放：从录制里发帧，不碰屏幕（0-6 回放骨架）。不能被 `SetConfig` 选中。</summary>
+    Replay = 3,
 }
 
 public enum CaptureFailure

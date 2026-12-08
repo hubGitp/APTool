@@ -13,7 +13,7 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 84 项 Core 断言 + 4 个集成场景（config-pause / pause-task / capture.wgc / capture.perf）全过 |
+| 冒烟测试 | 84 项 Core 断言 + 5 个集成场景（config-pause / pause-task / capture.wgc / capture.perf / replay.determinism）全过 |
 
 ## 构建与运行
 
@@ -44,17 +44,29 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pause-task    # 任务级暂停接续
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.wgc   # WGC 出帧/ROI/格式热更/降级往返
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.perf  # WGC vs BitBlt 性能对比（需前台可见窗口）
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.determinism  # 录制→回放 5 次，校验动作序列一致
 ```
+
+录制/回放（0-6 骨架，用于“改识别前先复现”）：
+
+```powershell
+# 录制：先起采集，再开录；录制期间的真实输入会被记录（转发优先，录制不改时序）
+RecordStart → { name }            # 产出 %LOCALAPPDATA%\XingYuan\worker\recordings\<name>\
+RecordStop                        # 回 { directory, frames, actions }
+ReplayRun → { recording, timeoutMs }   # 用录制帧 + 假输入重演，回 { hash, actions, expected }
+```
+
+回放不碰系统键鼠（`FakeInputBackend`），判定一致性靠 `ActionSequence.Hash`（`kind|A|B` 序列的 SHA256 前 16 位，**不含时间与帧序号**——时间会抖、帧序本来就不可能相同）。录制是 GB 级素材，Worker 启动时只保留最近 10 段。
 
 App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无人值守场景，也用于看门狗实测）。
 
 ## 目录
 
 ```
-src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
+src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   84 项 Core 断言 + 4 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   84 项 Core 断言 + 5 个 IPC 集成场景
 scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
 docs/功能清单.csv            可编辑的功能待办表
@@ -74,6 +86,7 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 9. **暂停是两件事**：采集停出帧（`fps=0`）、任务停在节点边界；`Resume` 后必须先等到一帧新鲜的再动作，不许拿暂停前那帧做判断。
 10. **配置改动一律可拒绝**：`SetConfig` 非法值/未知键/越界区域必须回明确错误名，禁止“看起来成功其实没生效”。
 11. **Worker 失联判定是两段**：2.0s 疑似 → 探活 0.5s → 判死；判死前先判进程是否还活着（活着才值得走优雅 Stop），5 分钟内自动重启 3 次即停手。`n12. **`FrameMeta.ClientRect` 必须含 ROI 偏移**：WGC/BitBlt 两个实现都要把「客户区原点 + region 起点」写进 ClientRect，`Coordinates.FrameToScreen` 才在任何 ROI 下成立。`n13. **降级必须留痕**：WGC 起不来就退 BitBlt，但 `state` 里要带 `captureFallback` 原因；显式指定 `captureMode=Wgc` 时，降级原因要回给调用方，不许静默降级。`n14. **定时器精度只在 Worker 生命周期内提高**：`timeBeginPeriod(1)` 在启动时设、退出时必然恢复（`timeEndPeriod`），否则 30fps 会被 Sleep 粒度压到 21fps，而常驻高精度会显著费电。
+15. **回放只允许假输入**：回放走 `FakeInputBackend` 并把 `Preflight` 置空——回放绝不能对真实窗口发键；一致性判定用 `kind|A|B` 序列哈希，时间与帧序号不参与，否则永远判不一致。
 
 ## 许可
 

@@ -36,7 +36,8 @@ public static class CaptureConfig
         if (obj.TryGetPropertyValue("captureMode", out var modeNode) && modeNode is not null)
         {
             var mode = modeNode.ToString();
-            if (!Enum.TryParse<CaptureMode>(mode, ignoreCase: true, out var parsed))
+            if (!Enum.TryParse<CaptureMode>(mode, ignoreCase: true, out var parsed)
+                || parsed == CaptureMode.Replay) // 回放不是“采集模式”，只能由 replay 命令进入
             {
                 error = $"captureMode-invalid:{mode}";
                 return false;

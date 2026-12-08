@@ -735,6 +735,79 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await Send(Methods.Stop);
         await Task.Delay(500);
     }
+    else if (scenario == "replay.determinism")
+    {
+        // 0-6 门禁：录一段“帧 + 动作”，再回放 5 次，5 次的动作序列必须完全一致。
+        using var window = new TestWindow(640, 360);
+        Console.WriteLine($"scenario: replay.determinism  test window=0x{window.Handle:X} client={window.ClientWidth}x{window.ClientHeight}");
+
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 15, // 回放只需要可复现的帧，不需要 30fps——录制体积直接减半
+        });
+        Check(start?.Error is null, $"启动采集（{start?.Error}）");
+        await Task.Delay(1500);
+
+        var recordingName = $"replay-{DateTime.Now:HHmmss}";
+        var recordStart = await Send(Methods.RecordStart, new System.Text.Json.Nodes.JsonObject { ["name"] = recordingName });
+        Check(recordStart?.Error is null, $"开始录制（{recordStart?.Error}）");
+        var recordingDir = Text(recordStart?.Data, "directory");
+
+        // demo.actions 是固定 5 次点击的脚本任务：点的是测试窗口，不碰游戏。
+        var demo = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "demo.actions",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 15,
+        });
+        Check(demo?.Error is null, $"执行录制动作（{demo?.Error}）");
+        await Task.Delay(3000);
+
+        var recordStop = await Send(Methods.RecordStop);
+        Check(recordStop?.Error is null, $"停止录制（{recordStop?.Error}）");
+        var frames = Int(recordStop?.Data, "frames");
+        var actions = Int(recordStop?.Data, "actions");
+        Check(frames >= 10, $"录到帧 frames={frames}");
+        Check(actions >= 10, $"录到动作 actions={actions}（5 次点击 = 15 条原子动作）");
+
+        var hashes = new List<string>();
+        string? expectedHash = null;
+        var replayFailed = 0;
+        for (var run = 1; run <= 5; run++)
+        {
+            var replay = await Send(Methods.ReplayRun, new System.Text.Json.Nodes.JsonObject
+            {
+                ["recording"] = recordingDir,
+                ["timeoutMs"] = 15000,
+            });
+            if (replay?.Error is not null)
+            {
+                replayFailed++;
+                Console.WriteLine($"  回放第 {run} 次失败：{replay.Error}");
+                continue;
+            }
+
+            var data = replay!.Data;
+            var hash = Text(data, "hash");
+            hashes.Add(hash);
+            expectedHash ??= Text(data, "expected");
+            Console.WriteLine($"  回放 {run}: hash={hash} actions={Int(data, "actions")} 录制动作={Int(data, "expectedActions")}");
+            Check(Int(data, "actions") == Int(data, "expectedActions"),
+                $"第 {run} 次回放动作条数与录制一致（{Int(data, "actions")}/{Int(data, "expectedActions")}）");
+        }
+
+        Check(replayFailed == 0, $"5 次回放全部成功（失败 {replayFailed} 次）");
+        Check(hashes.Count == 5 && hashes.Distinct().Count() == 1, $"5 次回放动作序列一致（{string.Join(",", hashes)}）");
+        Check(expectedHash is not null && hashes.Count > 0 && hashes[0] == expectedHash,
+            $"回放动作序列等于录制动作序列（{hashes.FirstOrDefault()} vs {expectedHash}）");
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
 
     cts.Cancel();
     try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
@@ -852,6 +925,8 @@ internal sealed class TestWindow : IDisposable
         int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
 
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int cmd);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] private static extern bool UpdateWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool AdjustWindowRectEx(ref RECT rect, uint style, bool menu, uint exStyle);
@@ -909,9 +984,13 @@ internal sealed class TestWindow : IDisposable
             var rect = new RECT { Left = 0, Top = 0, Right = clientWidth, Bottom = clientHeight };
             AdjustWindowRectEx(ref rect, WS_OVERLAPPEDWINDOW, false, 0);
             _hwnd = CreateWindowExW(0, _className, "XingYuan 采集测试窗口", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                80, 80, rect.Width, rect.Height, 0, 0, wc.hInstance, 0);
+                0, 0, rect.Width, rect.Height, 0, 0, wc.hInstance, 0);
             ShowWindow(_hwnd, SW_SHOW);
             UpdateWindow(_hwnd);
+            // 点击要被 Worker 的输入守门放行，窗口必须真的是前台：守门查的是全系统前台窗口。
+            SetForegroundWindow(_hwnd);
+            // 同时置顶贴左上角：自测里的点击按屏幕坐标发，必须保证那个坐标上就是测试窗口本身。
+            SetWindowPos(_hwnd, -1 /* HWND_TOPMOST */, 0, 0, rect.Width, rect.Height, 0x0001 | 0x0002);
 
             // WGC 只在“内容有变化”时才投递新帧：静止窗口只会给出一帧，
             // 所以测试窗口必须自己动起来，否则 fps 永远是 0，ROI/格式热更也无从验证。

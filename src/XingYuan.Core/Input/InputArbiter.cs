@@ -112,11 +112,31 @@ public sealed class InputLease : IDisposable
 public sealed class InputArbiter : IDisposable
 {
     private readonly SemaphoreSlim _semaphore = new(1, 1);
-    private readonly IInputBackend _backend;
+    private IInputBackend _backend;
+    private readonly object _swapGate = new();
 
     public InputArbiter(IInputBackend backend)
     {
         _backend = backend;
+    }
+
+    public IInputBackend Backend => _backend;
+
+    /// <summary>
+    /// 换成另一个后端（录制时包一层、回放时换假后端）。要求当前没有活跃租约：
+    /// 任务正按着键的时候换后端，抬键会抬到另一个后端上，真实输入就卡住了。
+    /// 返回 false 表示忙，调用方不得强行替换。
+    /// </summary>
+    public bool TryReplaceBackend(IInputBackend next, out IInputBackend? previous)
+    {
+        previous = null;
+        lock (_swapGate)
+        {
+            if (IsBusy) return false;
+            previous = _backend;
+            _backend = next;
+            return true;
+        }
     }
 
     /// <summary>

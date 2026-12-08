@@ -7,6 +7,7 @@ using XingYuan.Core.Frames;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
+using XingYuan.Core.Replay;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
@@ -22,6 +23,7 @@ internal sealed class WorkerHost
 {
     private readonly AgentLog _log;
     private readonly JsonlRunStore _store;
+    private readonly string _dataDirectory;
     private readonly TaskRunner _runner;
     private IFrameSource _frames;
     private readonly InputArbiter _input;
@@ -40,6 +42,10 @@ internal sealed class WorkerHost
     public WorkerHost(AgentLog log, string dataDirectory)
     {
         _log = log;
+        _dataDirectory = dataDirectory;
+        // 录制是 GB 级素材：启动时只保留最近 10 段，别让回放功能把用户盘塞满
+        var pruned = RecordingHousekeeping.Prune(dataDirectory);
+        if (pruned > 0) log.Info($"已清理 {pruned} 段旧录制");
         _store = new JsonlRunStore(Path.Combine(dataDirectory, "runs"));
         _runner = new TaskRunner(log);
         _frames = new BitBltFrameSource();
@@ -204,6 +210,12 @@ internal sealed class WorkerHost
                     // 只回“尺寸/格式/帧龄 + ROI 通道均值”，不回原图字节：
                     // 4MB 的 JSON 管道塞不下整帧，而验收真正需要的是“颜色与几何对不对”。
                     return CapturePreview(command);
+                case Methods.RecordStart:
+                    return RecordStart(command);
+                case Methods.RecordStop:
+                    return RecordStop(command);
+                case Methods.ReplayRun:
+                    return ReplayRun(command);
                 default:
                     return WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}");
             }
@@ -304,6 +316,319 @@ internal sealed class WorkerHost
                 ["captureMode"] = _frames.Mode.ToString(),
             });
         }
+    }
+
+    // ── 0-6 回放骨架：录帧 + 录动作 → 回放帧 + 假输入重演 → 比动作序列 ──
+
+    private RecordingWriter? _recorder;
+    private Thread? _recordThread;
+    private volatile bool _recording;
+    private volatile int _lastPublishedSeq;
+    private string _recordingDirectory = string.Empty;
+
+    /// <summary>开始录制：帧按“有新帧才写”落盘，输入后端换成“转发 + 记录”装饰器。</summary>
+    private WireMessage RecordStart(WireMessage command)
+    {
+        if (_recorder is not null)
+        {
+            return WireMessage.Reply(command.RequestId, false, "record-already-running");
+        }
+
+        if (!_frames.IsRunning)
+        {
+            return WireMessage.Reply(command.RequestId, false, "capture-not-running");
+        }
+
+        if (!_frames.TryGetLatest(out var lease))
+        {
+            return WireMessage.Reply(command.RequestId, false, "no-frame");
+        }
+
+        string name;
+        FrameMeta meta;
+        using (lease)
+        {
+            meta = lease.Meta;
+        }
+
+        name = command.Data?["name"]?.ToString() ?? $"rec-{DateTime.Now:yyyyMMdd-HHmmss}";
+
+        RecordingWriter writer;
+        try
+        {
+            writer = RecordingWriter.Create(_dataDirectory, name, meta);
+        }
+        catch (Exception ex)
+        {
+            return WireMessage.Reply(command.RequestId, false, $"record-create-failed:{ex.Message}");
+        }
+
+        // 输入记录器包在真实后端外面：先转发再记录，录制不改真实时序。
+        var recordingBackend = new RecordingInputBackend(_input.Backend, writer, () => _lastPublishedSeq);
+        if (!_input.TryReplaceBackend(recordingBackend, out var realBackend))
+        {
+            writer.Dispose();
+            return WireMessage.Reply(command.RequestId, false, "record-input-busy");
+        }
+
+        _recorder = writer;
+        _recordingDirectory = writer.Directory;
+        _recording = true;
+        _recordThread = new Thread(() => RecordLoop(writer)) { IsBackground = true, Name = "record-frames" };
+        _recordThread.Start();
+        _log.Info($"recording started: {writer.Directory} 输入后端={recordingBackend.Name}");
+
+        return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+        {
+            ["directory"] = writer.Directory,
+            ["width"] = meta.Width,
+            ["height"] = meta.Height,
+            ["format"] = meta.Format.ToString(),
+            ["inputBackend"] = recordingBackend.Name,
+        });
+    }
+
+    /// <summary>录制线程：只写“新帧”，同一帧重复读到不重复落盘（否则回放的时间轴会被拉长）。</summary>
+    private void RecordLoop(RecordingWriter writer)
+    {
+        var lastTicks = 0L;
+        while (_recording)
+        {
+            try
+            {
+                if (_frames.TryGetLatest(out var lease))
+                {
+                    using (lease)
+                    {
+                        if (lease.Meta.TimestampTicks != lastTicks)
+                        {
+                            lastTicks = lease.Meta.TimestampTicks;
+                            if (writer.TryAppendFrame(lease.Meta, lease.Span))
+                            {
+                                _lastPublishedSeq = lease.Meta.Sequence;
+                            }
+                            else
+                            {
+                                // 几何/格式变了：继续录只会录进废数据，直接停下并留痕。
+                                _log.Warn("录制的帧格式与录制头不一致，停止录制");
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"record loop: {ex.Message}");
+            }
+
+            Thread.Sleep(10);
+        }
+    }
+
+    private WireMessage RecordStop(WireMessage command)
+    {
+        if (_recorder is null)
+        {
+            return WireMessage.Reply(command.RequestId, false, "record-not-running");
+        }
+
+        _recording = false;
+        _recordThread?.Join(TimeSpan.FromSeconds(2));
+        _recordThread = null;
+
+        RecordingMeta meta;
+        var writer = _recorder;
+        _recorder = null;
+        try
+        {
+            meta = writer.Close();
+        }
+        catch (Exception ex)
+        {
+            return WireMessage.Reply(command.RequestId, false, $"record-close-failed:{ex.Message}");
+        }
+
+        // 把输入后端换回真实后端（录制装饰器只保留记录职责，不能继续持有）
+        if (_input.Backend is RecordingInputBackend decorated && _input.TryReplaceBackend(ReplaceInner(decorated), out _))
+        {
+            // 恢复成功：装饰器随录制一起结束
+        }
+
+        _log.Info($"recording stopped: frames={meta.FrameCount} actions={meta.ActionCount} dir={writer.Directory}");
+        return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+        {
+            ["directory"] = writer.Directory,
+            ["frames"] = meta.FrameCount,
+            ["actions"] = meta.ActionCount,
+        });
+    }
+
+    /// <summary>录制装饰器里包着的真实后端（没有就返回原对象，绝不返回 null 让输入失去后端）。</summary>
+    private static IInputBackend ReplaceInner(RecordingInputBackend decorated) => decorated.Inner;
+
+    /// <summary>
+    /// 回放一次：换回放帧源 + 假输入，跑“按录制动作重演”的任务图，最后回动作序列哈希。
+    /// 判定一致性的是 <see cref="ActionSequence.Hash"/>，所以 5 次调用把 5 个哈希一比就有结论。
+    /// </summary>
+    private WireMessage ReplayRun(WireMessage command)
+    {
+        var recordingPath = command.Data?["recording"]?.ToString();
+        if (string.IsNullOrWhiteSpace(recordingPath))
+        {
+            recordingPath = _recordingDirectory;
+        }
+
+        if (string.IsNullOrWhiteSpace(recordingPath) || !Directory.Exists(recordingPath))
+        {
+            // 允许只给录制名（客户端只想知道“刚才那段”时不用记绝对路径）
+            var byName = Path.Combine(_dataDirectory, "recordings", recordingPath ?? string.Empty);
+            if (Directory.Exists(byName)) recordingPath = byName;
+        }
+
+        if (string.IsNullOrWhiteSpace(recordingPath) || !Directory.Exists(recordingPath))
+        {
+            return WireMessage.Reply(command.RequestId, false, $"recording-not-found:{recordingPath}");
+        }
+
+        lock (_stateGate)
+        {
+            if (_state != "idle")
+            {
+                return WireMessage.Reply(command.RequestId, false, $"busy: {_state}");
+            }
+
+            _state = "replaying";
+        }
+
+        var timeoutMs = command.Data?["timeoutMs"]?.GetValue<int>() ?? 10000;
+        var fake = new FakeInputBackend(() => _lastPublishedSeq);
+        var savedPreflight = _input.Preflight;
+        var savedBackend = _input.Backend;
+        Recording? recording = null;
+        ReplayFrameSource? source = null;
+        var hash = string.Empty;
+        var actions = 0;
+        string? failure = null;
+
+        try
+        {
+            TeardownFrameSource();
+            recording = Recording.Open(recordingPath);
+            source = new ReplayFrameSource(recording);
+            if (!source.TryStart(0, source.Options, out var failureReason))
+            {
+                State = "idle";
+                return WireMessage.Reply(command.RequestId, false, $"replay-start-failed:{failureReason}");
+            }
+
+            _frames = source;
+            // 回放不该被“窗口不在前台”拦住：它根本不碰真窗口
+            _input.Preflight = null;
+            if (!_input.TryReplaceBackend(fake, out _))
+            {
+                State = "idle";
+                return WireMessage.Reply(command.RequestId, false, "replay-input-busy");
+            }
+
+            var runId = $"{DateTime.Now:yyyyMMdd-HHmmss}-replay";
+            var ctx = new TaskContext(runId, _frames, _input, _store, _log, () => PositionSnapshot.Unknown, _pause);
+            var graph = ReplayTask(source);
+            using var cts = new CancellationTokenSource(timeoutMs);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, _shutdown.Token);
+            var outcome = _runner.RunAsync(graph, ctx, linked.Token).GetAwaiter().GetResult();
+            hash = ActionSequence.Hash(fake.Actions);
+            actions = fake.Actions.Count;
+            if (outcome.Status != TaskRunStatus.Succeeded)
+            {
+                failure = $"{outcome.Status}:{outcome.Reason}";
+            }
+
+            _log.Info($"replay finished: {outcome.Status} frames={source.FrameCount} actions={actions} hash={hash}");
+        }
+        catch (Exception ex)
+        {
+            failure = $"{ex.GetType().Name}:{ex.Message}";
+            _log.Error($"replay failed: {ex}");
+        }
+        finally
+        {
+            _input.Preflight = savedPreflight;
+            _input.TryReplaceBackend(savedBackend, out _);
+            TeardownFrameSource();
+            recording?.Dispose();
+            State = _pause.IsPaused ? "paused" : "idle";
+        }
+
+        if (failure is not null)
+        {
+            return WireMessage.Reply(command.RequestId, false, $"replay-failed:{failure}");
+        }
+
+        return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+        {
+            ["hash"] = hash,
+            ["actions"] = actions,
+            ["expected"] = ActionSequence.Hash(source?.Actions ?? Array.Empty<RecordedAction>()),
+            ["expectedActions"] = source?.Actions.Count ?? 0,
+            ["recording"] = recordingPath,
+        });
+    }
+
+    /// <summary>回放任务图：每个动作等“回放进度追上它记录的帧序号”再执行，顺序与帧序都被还原。</summary>
+    private static TaskGraph ReplayTask(ReplayFrameSource source)
+    {
+        var actions = source.Actions;
+        var nodes = new List<TaskNode>();
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var action = actions[i];
+            var index = i;
+            nodes.Add(new ActionNode($"replay.{index:000}", async (ctx, ct) =>
+            {
+                // 回放帧源按录制时间轴发帧：等它追到这条动作记录时的帧，再发动作
+                var deadline = Clock.NowTicks() + Clock.MsToTicks(2000);
+                while (source.PublishedIndex <= action.FrameSeq && Clock.NowTicks() < deadline)
+                {
+                    await Task.Delay(20, ct).ConfigureAwait(false);
+                }
+
+                if (ctx.InputLease is null) return ActionResult.Fail("no-input-lease");
+
+                var backend = ctx.InputLease.Backend;
+                switch (action.Kind)
+                {
+                    case ReplayActionKind.Move:
+                        backend.MouseMove(action.A, action.B);
+                        break;
+                    case ReplayActionKind.ButtonDown:
+                        backend.MouseDown((XingYuan.Core.Input.InputButton)action.A);
+                        break;
+                    case ReplayActionKind.ButtonUp:
+                        backend.MouseUp((XingYuan.Core.Input.InputButton)action.A);
+                        break;
+                    case ReplayActionKind.KeyDown:
+                        backend.KeyDown(action.A);
+                        break;
+                    case ReplayActionKind.KeyUp:
+                        backend.KeyUp(action.A);
+                        break;
+                    case ReplayActionKind.Scroll:
+                        backend.Scroll(action.A);
+                        break;
+                    default:
+                        return ActionResult.Fail($"unknown-action:{action.Kind}");
+                }
+
+                return ActionResult.Success;
+            }));
+        }
+
+        return new TaskGraph(
+            Id: "replay",
+            Name: "回放：重演录制动作",
+            Category: TaskCategory.Utility,
+            Root: new SequenceNode("replay.root", nodes));
     }
 
     /// <summary>解析目标窗口：优先命令里给的 hwnd（自测与现场排查靠它），否则按进程名/标题找。</summary>
@@ -511,7 +836,12 @@ internal sealed class WorkerHost
 
             try
             {
-                var graph = taskId == "capture.longrun" ? CaptureLongRunTask() : CaptureSmokeTask(taskId);
+                var graph = taskId switch
+                {
+                    "capture.longrun" => CaptureLongRunTask(),
+                    "demo.actions" => DemoActionsTask(),
+                    _ => CaptureSmokeTask(taskId),
+                };
                 var outcome = await _runner.RunAsync(graph, ctx, ct).ConfigureAwait(false);
                 _lastOutcome = outcome;
                 _log.Info($"run finished: {outcome.Status} {outcome.Reason}");
@@ -530,6 +860,46 @@ internal sealed class WorkerHost
         }, ct);
 
         return WireMessage.Reply(command.RequestId, true, null, new JsonObject { ["taskId"] = taskId });
+    }
+
+    /// <summary>
+    /// 回放自测用的固定动作任务：5 次点击落在固定的帧内像素上。
+    /// 它只用于“录制 → 回放”的端到端自测（点的是测试窗口，不碰游戏），
+    /// 也是 0-6 唯一能让动作序列可复现的最小脚本。
+    /// </summary>
+    private static TaskGraph DemoActionsTask()
+    {
+        var points = new[] { (320, 180), (100, 60), (540, 300), (320, 180), (60, 300) };
+        var nodes = new List<TaskNode>();
+        for (var i = 0; i < points.Length; i++)
+        {
+            var (px, py) = points[i];
+            var index = i;
+            nodes.Add(new ActionNode($"demo.click.{index}", async (ctx, ct) =>
+            {
+                await Task.Delay(150, ct).ConfigureAwait(false);
+                if (ctx.InputLease is null) return ActionResult.Fail("no-input-lease");
+
+                // 自测脚本故意绕过“前台守门”：测试窗口是置顶的，鼠标点的是指针下的窗口而不是焦点窗口，
+                // 所以点击只会落在测试窗口上。这样自测不依赖“谁能抢到前台”，也就不会被环境卡住。
+                using var frame = ctx.TryFrame();
+                if (frame is null) return ActionResult.Fail("no-frame");
+                var screen = Coordinates.FrameToScreen(frame.Lease.Meta.ClientRect, px, py);
+                var backend = ctx.InputLease.Backend;
+                backend.MouseMove((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
+                Thread.Sleep(15);
+                backend.MouseDown(InputButton.Left);
+                Thread.Sleep(25);
+                backend.MouseUp(InputButton.Left);
+                return ActionResult.Success;
+            }));
+        }
+
+        return new TaskGraph(
+            Id: "demo.actions",
+            Name: "回放自测：固定点击序列",
+            Category: TaskCategory.Utility,
+            Root: new SequenceNode("demo.root", nodes));
     }
 
     /// <summary>Phase 0 的验收任务：确认能拿到新鲜帧、画布尺寸合理、帧不黑。</summary>
@@ -627,6 +997,17 @@ internal sealed class WorkerHost
 
     private void StopAll()
     {
+        // 录制要先收尾：否则停止采集后录制线程还在等帧，文件也不会写 meta，这段录制等于作废
+        if (_recorder is not null)
+        {
+            _recording = false;
+            _recordThread?.Join(TimeSpan.FromSeconds(2));
+            _recordThread = null;
+            try { _recorder.Close(); } catch { /* 停止路径不能因为录制报错而中断 */ }
+            _recorder = null;
+            if (_input.Backend is RecordingInputBackend decorated) _input.TryReplaceBackend(decorated.Inner, out _);
+        }
+
         _runCts?.Cancel();
         // 停止必须同时解开暂停闸门：否则挂起在 WaitIfPausedAsync 的任务只能靠取消解围，
         // 而下次 StartTask 复用的是同一个闸门，会一直停在“暂停中”。
