@@ -244,6 +244,15 @@ internal sealed class WorkerHost
             return WireMessage.Reply(command.RequestId, false, $"capture failed: {failure}");
         }
 
+        // 宽高比自检：所有 ROI 都按 16:9 参考系写死，非 16:9 时“识别框对、点击偏”。
+        // Phase 0 先明确告警并把结论放进状态（不拦任务，因为采集冒烟不需要 ROI）；
+        // 带 ROI 的业务任务上线时必须改成硬拒绝。
+        var started = _frames.ClientRect;
+        if (!XingYuan.Core.Vision.Coordinates.IsStandardAspect(started.Width, started.Height))
+        {
+            _log.Warn($"客户端非 16:9（{started.Width}x{started.Height}），按 1080p 写死的 ROI 会失准，请切 1920x1080/2560x1440 全屏或窗口化 16:9");
+        }
+
         State = "running";
         _runCts = new CancellationTokenSource();
         var ct = _runCts.Token;
@@ -318,6 +327,7 @@ internal sealed class WorkerHost
             ["dropped"] = stats.DroppedFrames,
             ["captureMode"] = stats.Mode.ToString(),
             ["copyMs"] = Math.Round(stats.CopyMs, 2),
+            ["aspectOk"] = XingYuan.Core.Vision.Coordinates.IsStandardAspect(_frames.ClientRect.Width, _frames.ClientRect.Height),
             ["gameHandle"] = $"0x{_gameHandle:X}",
             ["lastTask"] = _lastOutcome?.TaskId,
             ["lastStatus"] = _lastOutcome?.Status.ToString(),

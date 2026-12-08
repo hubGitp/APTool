@@ -13,13 +13,13 @@
 | 采集 | BitBlt 已实现，`CreateDIBSection` + 缓存 DC，2560×1392 实测约 21fps、1080p 约 26–30fps；WGC 待接入 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 41 项断言全过；含 IPC 集成模式与 Job 回收实测 |
+| 冒烟测试 | 43 项断言全过；含 IPC 集成模式与 Job 回收实测 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 41 项断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 43 项断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -48,7 +48,7 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows：GDI 采集、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   41 项断言 + IPC 集成模式
+tests/XingYuan.Tests.Smoke   43 项断言 + IPC 集成模式
 scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
 docs/功能清单.csv            可编辑的功能待办表
@@ -69,3 +69,4 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 ## 许可
 
 自有代码建议 MIT；参考过的项目均为 GPLv3 / AGPLv3 / 无许可，**只借鉴机制、实现全部重写**。游戏画面、地图与图标版权归权利人所有，第三方素材不进发布包。
+

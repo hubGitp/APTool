@@ -60,9 +60,22 @@ public sealed record TaskOptions
 {
     /// <summary>不可逆步骤（提交订单、出售、传送、消耗体力）恢复前必须重新核对画面。</summary>
     public bool HasIrreversibleSteps { get; init; }
-    /// <summary>失败后是否允许从最后一个检查点继续。</summary>
-    public bool ResumeFromCheckpoint { get; init; } = true;
+
+    /// <summary>
+    /// 失败后续跑策略。之前这里有个 `ResumeFromCheckpoint=true` 的空承诺：选项存在但没有任何实现，
+    /// 调用方以为断点续跑可用，实际每次都是从头跑（评审 P2-1）。现在只声明“从哪一步续”。
+    /// </summary>
+    public ResumePolicy Resume { get; init; } = ResumePolicy.FromStart;
+
     public TimeSpan DefaultStepTimeout { get; init; } = TimeSpan.FromSeconds(30);
+}
+
+public enum ResumePolicy
+{
+    /// <summary>从头重跑（Phase 0 唯一已实现的行为）。</summary>
+    FromStart = 0,
+    /// <summary>从最后一次成功的检查点续跑。**未实现**：调用方需先实现检查点重入，运行器会拒绝该值。</summary>
+    FromLastCheckpoint = 1,
 }
 
 public sealed record TaskGraph(

@@ -139,6 +139,14 @@ public sealed class TaskRunner
             ctx.Log.Info($"task start {graph.Id} run={ctx.RunId}");
             var options = graph.Options ?? new TaskOptions();
 
+            // 不实现的策略要显式拒绝，不能让调用方以为开启了断点续跑（评审 P2-1）。
+            if (options.Resume == ResumePolicy.FromLastCheckpoint)
+            {
+                ctx.Store.RunFinished(ctx.RunId, TaskRunStatus.Failed, "resume-not-implemented");
+                _log.Error($"task {graph.Id} 请求 FromLastCheckpoint，但运行器尚未实现检查点重入，已拒绝");
+                return new TaskOutcome(ctx.RunId, graph.Id, TaskRunStatus.Failed, "resume-not-implemented", TimeSpan.Zero);
+            }
+
             if (!ctx.Frames.TryGetLatest(out var lease))
             {
                 ctx.Log.Warn("no frame at task start，先等一帧再执行");
@@ -191,7 +199,18 @@ public sealed class TaskRunner
 
             case ParallelNode par:
             {
-                var results = await Task.WhenAll(par.Children.Select(c => ExecuteAsync(c, ctx, options, ct))).ConfigureAwait(false);
+                // 并行分支共享一条输入租约：必须围栏，否则两个分支的键会交错（评审 P2-2）。
+                ctx.Input.FenceInput();
+                ActionResult[] results;
+                try
+                {
+                    results = await Task.WhenAll(par.Children.Select(c => ExecuteAsync(c, ctx, options, ct))).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ctx.Input.UnfenceInput();
+                }
+
                 var failures = results.Where(r => !r.Ok).ToArray();
                 if (failures.Length == 0) return ActionResult.Success;
                 return par.FailFast ? failures[0] : ActionResult.Success;
@@ -232,6 +251,13 @@ public sealed class TaskRunner
                             ctx.ReportStep(action.Id, TaskRunStatus.Failed, result.Reason);
                             return result;
                         }
+                    }
+                    catch (InputBlockedException ex)
+                    {
+                        // 守门拦截（失焦/几何变化/并行围栏）：重试无意义，直接把原因交回上层。
+                        ctx.Log.Warn($"step {action.Id} input blocked: {ex.Reason}");
+                        ctx.ReportStep(action.Id, TaskRunStatus.Failed, ex.Reason);
+                        return ActionResult.Fail($"input-blocked:{ex.Reason}", needsRecovery: ex.Reason != "parallel-input");
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {

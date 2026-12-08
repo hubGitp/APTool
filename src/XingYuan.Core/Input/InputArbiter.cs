@@ -126,8 +126,22 @@ public sealed class InputArbiter : IDisposable
     /// </summary>
     public Func<(bool Ok, string Reason)>? Preflight { get; set; }
 
+    private int _fenceDepth;
+
+    /// <summary>
+    /// 并行分支里禁止发键：两个分支同时抢同一租约、交错按键，游戏侧收到的序列是乱的（评审 P2-2）。
+    /// 运行器在执行 <c>ParallelNode</c> 期间把这里围起来，任何输入尝试都会明确失败，
+    /// 而不是悄悄生效——并行分支只允许识别/等待/查询。
+    /// </summary>
+    public void FenceInput() => Interlocked.Increment(ref _fenceDepth);
+
+    public void UnfenceInput() => Interlocked.Decrement(ref _fenceDepth);
+
+    public bool IsFenced => Volatile.Read(ref _fenceDepth) > 0;
+
     internal void Guard()
     {
+        if (IsFenced) throw new InputBlockedException("parallel-input");
         if (Preflight is null) return;
         var (ok, reason) = Preflight();
         if (!ok) throw new InputBlockedException(reason);

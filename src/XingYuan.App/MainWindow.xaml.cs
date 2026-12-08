@@ -24,6 +24,9 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _readCts;
     private long _requestId;
     private bool _started;
+    private DateTime _lastHeartbeat = DateTime.UtcNow;
+    private bool _recovering;
+    private System.Windows.Threading.DispatcherTimer? _watchdog;
 
     public MainWindow()
     {
@@ -32,6 +35,54 @@ public partial class MainWindow : Window
         Loaded += (_, _) => Append("App 启动。点「启动 Worker」拉起执行进程。");
         Closed += (_, _) => Shutdown();
         NavList.SelectionChanged += OnNavChanged;
+
+        // 心跳看门狗：Worker 卡死/被杀时管道仍然“已连接”，只有心跳会停（评审 P2-6）。
+        _watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _watchdog.Tick += async (_, _) => await CheckHeartbeatAsync();
+        _watchdog.Start();
+    }
+
+    private async Task CheckHeartbeatAsync()
+    {
+        if (!_started || _recovering) return;
+        var age = (DateTime.UtcNow - _lastHeartbeat).TotalSeconds;
+        if (age < 6) return;
+
+        _recovering = true;
+        try
+        {
+            Append($"Worker 心跳中断 {age:F0}s，判定失联，尝试恢复");
+            WorkerStateText.Text = "失联";
+            try
+            {
+                _readCts?.Cancel();
+                _pipe?.Dispose();
+            }
+            catch
+            {
+                // 退出路径不抛异常
+            }
+
+            _pipe = null;
+            _started = false;
+            if (_worker is { HasExited: false }) _worker.Kill(); // 卡死的 Worker 只能重启
+
+            EnsureWorker();
+            await ConnectAsync();
+            _started = true;
+            _lastHeartbeat = DateTime.UtcNow;
+            WorkerStateText.Text = "已连接（已重启 Worker）";
+            Append("Worker 已重启并重新连接");
+        }
+        catch (Exception ex)
+        {
+            Append($"恢复失败：{ex.Message}（请手动点「启动 Worker」）");
+            WorkerStateText.Text = "失联";
+        }
+        finally
+        {
+            _recovering = false;
+        }
     }
 
     private void OnNavChanged(object sender, SelectionChangedEventArgs e)
@@ -148,6 +199,7 @@ public partial class MainWindow : Window
                 break;
 
             case Kinds.Heartbeat:
+                _lastHeartbeat = DateTime.UtcNow;
                 var fps = message.Data?["fps"]?.GetValue<double>() ?? 0;
                 var dropped = message.Data?["dropped"]?.GetValue<long>() ?? 0;
                 FpsText.Text = fps > 0 ? $"{fps:F1}" : "--";
@@ -218,6 +270,7 @@ public partial class MainWindow : Window
 
     private void Shutdown()
     {
+        _watchdog?.Stop();
         // 先请求 Worker 停止（它会 ReleaseAll 按键），再断开、再等待，最后才 Kill。
         // 直接 Kill 会让“按住的 W/鼠标键”留在系统里（Phase 0 评审 P0-4）。
         try

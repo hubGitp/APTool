@@ -236,6 +236,38 @@ Console.WriteLine("9) 时钟统一 / 坐标换算 / 输入守门 / 令牌");
 }
 
 
+Console.WriteLine("10) 并行节点输入围栏 / 续跑策略拒绝");
+{
+    var log = new AgentLog(Path.Combine(Path.GetTempPath(), "xingyuan-test-logs"), "test", recentLimit: 100, toConsole: false);
+    var store = new JsonlRunStore(Path.Combine(Path.GetTempPath(), "xingyuan-test-runs"));
+    using var frames = new FakeFrameSource();
+    var input = new InputArbiter(new FakeInput());
+    var runner = new TaskRunner(log);
+
+    // 并行分支里发键必须被拒（否则两个分支的交错按键会让游戏收到乱序输入）。
+    var ctx = new TaskContext($"run-par-{Guid.NewGuid():N}", frames, input, store, log, () => PositionSnapshot.Unknown);
+    var graph = new TaskGraph("t.parallel", "并行", TaskCategory.Utility, new ParallelNode("par", new TaskNode[]
+    {
+        new ActionNode("wants-input", (c, _) =>
+        {
+            c.InputLease?.KeyPress(0x57);
+            return Task.FromResult(ActionResult.Success);
+        }),
+        new WaitNode("wait", TimeSpan.FromMilliseconds(50)),
+    }));
+
+    var outcome = await runner.RunAsync(graph, ctx, CancellationToken.None);
+    Check(outcome.Status == TaskRunStatus.Failed && outcome.Reason!.Contains("parallel-input"), "并行分支发键被拒");
+
+    // 断点续跑未实现：请求它必须失败，而不是静默从头跑。
+    var ctx2 = new TaskContext($"run-resume-{Guid.NewGuid():N}", frames, input, store, log, () => PositionSnapshot.Unknown);
+    var graph2 = new TaskGraph("t.resume", "续跑", TaskCategory.Utility,
+        new ActionNode("noop", (_, _) => Task.FromResult(ActionResult.Success)),
+        new TaskOptions { Resume = ResumePolicy.FromLastCheckpoint });
+    var outcome2 = await runner.RunAsync(graph2, ctx2, CancellationToken.None);
+    Check(outcome2.Status == TaskRunStatus.Failed && outcome2.Reason == "resume-not-implemented", "未实现的续跑策略被拒绝");
+}
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
