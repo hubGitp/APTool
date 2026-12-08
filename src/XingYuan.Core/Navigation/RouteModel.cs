@@ -100,6 +100,9 @@ public static class RouteGeometry
 
     public static double RemainingDistance(IReadOnlyList<Vec2> polyline, Vec2 position)
     {
+        if (polyline.Count == 0) return double.MaxValue;
+        if (polyline.Count == 1) return Vec2.Distance(polyline[0], position);
+
         var (index, projected, _) = ProjectOnto(polyline, position);
         if (index < 0) return double.MaxValue;
 

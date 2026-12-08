@@ -16,8 +16,9 @@ public readonly record struct SteeringCommand(
 }
 
 /// <summary>
-/// 纯追踪（pure pursuit）：在折线上取“前瞻距离”对应的目标点，输出前进量、横移量和视角差。
-/// 只用位置与朝向，不依赖任何游戏内状态，因此可以离线单测。
+/// 纯追踪（pure pursuit）：在折线上投影出当前位置，再沿折线前进 lookahead 得到目标点，
+/// 输出前进量、横移量和视角差。只用位置与朝向，不依赖任何游戏内状态，因此可以离线单测。
+/// 到达判定按“当前目标索引”逐点判断，调用方命中后自行递增索引（路线上的交互点同样是终点）。
 /// </summary>
 public sealed class PurePursuit
 {
@@ -45,45 +46,94 @@ public sealed class PurePursuit
     /// <param name="polyline">世界坐标折线（米）。</param>
     /// <param name="position">当前世界坐标。</param>
     /// <param name="facingDegrees">当前角色朝向（度）。</param>
-    /// <param name="targetIndex">当前目标点索引，命中前瞻点后递增。</param>
+    /// <param name="targetIndex">当前目标点索引；到达后由调用方递增。</param>
     public SteeringCommand Compute(IReadOnlyList<Vec2> polyline, Vec2 position, double facingDegrees, int targetIndex)
     {
         if (polyline.Count == 0) return new SteeringCommand(0, 0, 0, true, 0);
 
-        // 1) 找前瞻点：从当前目标点往后走，直到距离当前位置 ≥ lookahead。
         var index = Math.Clamp(targetIndex, 0, polyline.Count - 1);
-        while (index < polyline.Count - 1 && Vec2.Distance(polyline[index], position) < LookaheadMeters)
+
+        // 逐点到达：交互点/传送点也是终点，不能只看折线最后一个点。
+        if (Vec2.Distance(polyline[index], position) <= ArriveRadius)
         {
-            index++;
+            return new SteeringCommand(0, 0, 0, true, index);
         }
 
-        // 2) 到达判定：以最后一个点为准，避免“路过中点就算完成”。
-        var last = polyline[^1];
-        if (Vec2.Distance(last, position) <= ArriveRadius)
-        {
-            return new SteeringCommand(0, 0, 0, true, polyline.Count - 1);
-        }
-
-        var target = polyline[index];
-        var toTarget = target - position;
+        var lookaheadPoint = LookaheadPoint(polyline, index, position, LookaheadMeters);
+        var toTarget = lookaheadPoint - position;
         var distance = toTarget.Length;
-        if (distance < 1e-6) return new SteeringCommand(0, 0, 0, false, index);
+        if (distance < 1e-6)
+        {
+            // 投影点与自身重合（站在线上但还离目标点远）：保持当前朝向小步前进，避免原地打转。
+            return new SteeringCommand(0.3, 0, 0, false, index);
+        }
 
         var targetHeading = HeadingOf(toTarget);
         var yawDelta = NormalizeDegrees(targetHeading - facingDegrees);
 
-        // 3) 视角差太大时不前进：先转过去，否则会沿切线打转。
+        // 航向误差太大时不前进：先转过去，否则会沿切线打转。
         if (Math.Abs(yawDelta) > 55)
         {
             return new SteeringCommand(0, 0, yawDelta, false, index);
         }
 
         var forward = Math.Clamp(Math.Cos(yawDelta * Math.PI / 180.0) * 1.4, 0, 1);
-        // 距离过近时降低前进量，避免来回抖动。
-        if (distance < LookaheadMeters * 0.4) forward = Math.Min(forward, 0.4);
-
         var strafe = Math.Clamp(yawDelta / 45.0, -1, 1) * 0.6;
 
         return new SteeringCommand(forward, strafe, yawDelta, false, index);
+    }
+
+    /// <summary>
+    /// 沿折线取前瞻点：先把当前位置投影到 [fromIndex, 末尾] 这一段，再向前走 lookahead 米。
+    /// 旧实现按“顶点到角色的直线距离”推进，在长直段上会原地打转甚至朝反方向走。
+    /// </summary>
+    public static Vec2 LookaheadPoint(IReadOnlyList<Vec2> polyline, int fromIndex, Vec2 position, double lookahead)
+    {
+        var count = polyline.Count;
+        if (count == 0) return position;
+        if (count == 1) return polyline[0];
+
+        var start = Math.Clamp(fromIndex, 0, count - 1);
+
+        // 1) 在 [start, 末尾] 内找最近段并投影
+        var bestDistance = double.MaxValue;
+        var bestPoint = polyline[start];
+        var bestSegment = start == count - 1 ? count - 1 : start;
+
+        for (var i = start; i < count - 1; i++)
+        {
+            var a = polyline[i];
+            var b = polyline[i + 1];
+            var ab = b - a;
+            var lengthSquared = ab.LengthSquared;
+            var t = lengthSquared > 1e-9
+                ? Math.Clamp(Vec2.Dot(position - a, ab) / lengthSquared, 0, 1)
+                : 0;
+            var p = a + ab * t;
+            var d = Vec2.Distance(p, position);
+            if (d < bestDistance)
+            {
+                bestDistance = d;
+                bestPoint = p;
+                bestSegment = i;
+            }
+        }
+
+        // 2) 从投影点沿折线前进 lookahead 米
+        var cursor = bestPoint;
+        var remaining = Math.Max(0, lookahead);
+        for (var i = bestSegment + 1; i < count; i++)
+        {
+            var segmentLength = Vec2.Distance(cursor, polyline[i]);
+            if (segmentLength >= remaining)
+            {
+                return cursor + (polyline[i] - cursor).Normalized() * remaining;
+            }
+
+            remaining -= segmentLength;
+            cursor = polyline[i];
+        }
+
+        return polyline[count - 1];
     }
 }

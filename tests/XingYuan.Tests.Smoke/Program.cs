@@ -69,10 +69,20 @@ Console.WriteLine("4) 纯追踪");
 {
     var path = new[] { new Vec2(0, 0), new Vec2(10, 0), new Vec2(10, 10) };
     var pursuit = new PurePursuit(lookaheadMeters: 4, arriveRadius: 2);
-    var cmd = pursuit.Compute(path, new Vec2(0, 0), facingDegrees: 0, targetIndex: 0);
+    var cmd = pursuit.Compute(path, new Vec2(-8, 0), facingDegrees: 0, targetIndex: 0);
     Check(!cmd.Arrived && cmd.Forward > 0.5 && Math.Abs(cmd.YawDeltaDegrees) < 5, "朝目标前进");
-    var turned = pursuit.Compute(path, new Vec2(0, 0), facingDegrees: 170, targetIndex: 0);
+    var turned = pursuit.Compute(path, new Vec2(-8, 0), facingDegrees: 170, targetIndex: 0);
     Check(turned.RotateOnly && turned.Forward == 0, "航向误差大时只转向");
+
+    // 逐点到达：路线上的交互点也是终点，不能只看折线最后一点。
+    var atWaypoint = pursuit.Compute(path, new Vec2(10, 0), facingDegrees: 0, targetIndex: 1);
+    Check(atWaypoint.Arrived && atWaypoint.TargetIndex == 1, "逐点到达判定");
+
+    // 长直段回归：站在线上、目标点在前方时，必须朝前，旧实现会朝后走。
+    var straight = new[] { new Vec2(0, 0), new Vec2(40, 0) };
+    var onLine = pursuit.Compute(straight, new Vec2(20, 0), facingDegrees: 0, targetIndex: 0);
+    Check(!onLine.RotateOnly && onLine.Forward > 0.5, "长直段不倒退");
+
     var arrived = pursuit.Compute(path, new Vec2(10, 10), facingDegrees: 0, targetIndex: 2);
     Check(arrived.Arrived, "到达终点");
 }
@@ -83,6 +93,8 @@ Console.WriteLine("5) 路线几何");
     var (index, projected, distance) = RouteGeometry.ProjectOnto(line, new Vec2(10, 5));
     Check(index == 0 && Math.Abs(projected.X - 10) < 0.01 && Math.Abs(distance - 5) < 0.01, "投影到折线");
     Check(Math.Abs(RouteGeometry.RemainingDistance(line, new Vec2(10, 0)) - 10) < 0.01, "剩余距离");
+    // 单点路线以前会越界索引 index+1，这里确认不崩且距离合理。
+    Check(Math.Abs(RouteGeometry.RemainingDistance(new[] { new Vec2(3, 4) }, new Vec2(0, 0)) - 5) < 0.01, "单点路线不越界");
 }
 
 Console.WriteLine("6) A* 寻路");

@@ -13,13 +13,13 @@
 | 采集 | BitBlt 已实现（1080p 实测约 26fps）；WGC 待接入 |
 | 输入 | SendInput + 释放兜底 已实现 |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志 |
-| 冒烟测试 | 23 项断言全过；含 IPC 集成模式 |
+| 冒烟测试 | 24 项断言全过；含 IPC 集成模式 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 23 项断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 24 项断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 ```
 
@@ -56,3 +56,4 @@ docs/功能清单.csv            可编辑的功能待办表
 ## 许可
 
 自有代码建议 MIT；参考过的项目均为 GPLv3 / AGPLv3 / 无许可，**只借鉴机制、实现全部重写**。游戏画面、地图与图标版权归权利人所有，第三方素材不进发布包。
+

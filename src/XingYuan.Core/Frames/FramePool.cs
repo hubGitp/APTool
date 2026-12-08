@@ -170,8 +170,10 @@ public sealed class FramePool : IDisposable
     public void Publish(FrameBuffer buffer, FrameMeta meta)
     {
         buffer.Meta = meta with { Sequence = Interlocked.Increment(ref _sequence) };
-        buffer.ReleaseWriter();
+        // 先取池引用再放开写入位：否则存在“已发布但仍可被 Rent 复用”的窗口，
+        // 采集线程会在消费方读取的同时覆盖这块内存。
         buffer.AddPoolReference();
+        buffer.ReleaseWriter();
 
         FrameBuffer? previous;
         lock (_gate)

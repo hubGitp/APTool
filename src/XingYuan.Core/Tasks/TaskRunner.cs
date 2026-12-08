@@ -53,6 +53,11 @@ public sealed class TaskContext
 
     public PositionSnapshot Position => PositionProvider();
 
+    /// <summary>本次运行持有的输入租约；由 TaskRunner 挂载，任务只准通过它发输入。</summary>
+    public InputLease? InputLease { get; private set; }
+
+    internal void AttachLease(InputLease? lease) => InputLease = lease;
+
     /// <summary>取一帧并把 ROI 换算好；拿不到帧时返回 null（任务必须把它当“暂停”而不是失败）。</summary>
     public FrameContext? TryFrame(long staleMs = 400)
     {
@@ -103,6 +108,16 @@ public sealed class TaskRunner
         }
 
         var started = DateTime.UtcNow;
+        var inputLease = ctx.Input.Acquire(graph.Id, TimeSpan.FromSeconds(5));
+        if (inputLease is null)
+        {
+            _runGate.Release();
+            ctx.Log.Warn($"task {graph.Id} 被拒：输入租约被占用");
+            return new TaskOutcome(ctx.RunId, graph.Id, TaskRunStatus.Canceled, "input-busy", TimeSpan.Zero);
+        }
+
+        ctx.AttachLease(inputLease);
+
         try
         {
             ctx.Store.RunStarted(graph.Id, ctx.RunId);
@@ -138,6 +153,8 @@ public sealed class TaskRunner
         }
         finally
         {
+            ctx.AttachLease(null);
+            inputLease.Dispose(); // 内部会 ReleaseAll，异常路径也不会把键按住
             _runGate.Release();
         }
     }

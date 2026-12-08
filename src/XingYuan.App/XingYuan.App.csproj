@@ -12,4 +12,22 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
 
+  <!--
+    App 通过 BaseDirectory 找 Worker.exe：构建和发布都必须把它放到同一个目录，
+    否则“启动 Worker”在打包后必然抛 FileNotFoundException（Phase 0 评审 P0-3）。
+  -->
+  <Target Name="CopyWorkerToAppOutput" AfterTargets="Build">
+    <ItemGroup>
+      <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0\XingYuan.Worker.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyWorkerToPublishOutput" AfterTargets="Publish">
+    <ItemGroup>
+      <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0\XingYuan.Worker.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

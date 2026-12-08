@@ -95,13 +95,15 @@ public sealed class BrightnessUnit : IVisionUnit
         var span = frame.Span;
         var bpp = meta.BytesPerPixel;
         var stride = meta.Stride;
+        // 采样步长：全屏健康检查只取约 2 万个点，避免每次 200 万像素的整帧扫描（那是识别热路径）。
+        var step = Math.Max(1, (int)Math.Sqrt(area.Width * (double)area.Height / 20000.0));
         double sum = 0;
         long count = 0;
 
-        for (var y = area.Y; y < area.Bottom; y++)
+        for (var y = area.Y; y < area.Bottom; y += step)
         {
             var row = y * stride;
-            for (var x = area.X; x < area.Right; x++)
+            for (var x = area.X; x < area.Right; x += step)
             {
                 var offset = row + x * bpp;
                 if (offset + bpp - 1 >= span.Length) continue;

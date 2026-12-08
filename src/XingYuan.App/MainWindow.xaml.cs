@@ -198,10 +198,15 @@ public partial class MainWindow : Window
 
     private void Shutdown()
     {
+        // 先请求 Worker 停止（它会 ReleaseAll 按键），再断开、再等待，最后才 Kill。
+        // 直接 Kill 会让“按住的 W/鼠标键”留在系统里（Phase 0 评审 P0-4）。
         try
         {
-            _readCts?.Cancel();
-            _pipe?.Dispose();
+            if (_pipe is { IsConnected: true })
+            {
+                PipeFraming.WriteAsync(_pipe, WireMessage.Command(++_requestId, Methods.Stop))
+                    .Wait(TimeSpan.FromMilliseconds(500));
+            }
         }
         catch
         {
@@ -210,9 +215,19 @@ public partial class MainWindow : Window
 
         try
         {
+            _readCts?.Cancel();
+            _pipe?.Dispose();
+        }
+        catch
+        {
+            // 同上
+        }
+
+        try
+        {
             if (_worker is { HasExited: false })
             {
-                _worker.Kill();
+                if (!_worker.WaitForExit(500)) _worker.Kill();
             }
         }
         catch

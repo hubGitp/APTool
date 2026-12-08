@@ -15,10 +15,10 @@ internal static class GameWindowFinder
 
     public static (nint Handle, string Reason) Find(string? overrideProcess = null)
     {
-        if (overrideProcess is not null)
-        {
-            ProcessNames.Prepend(overrideProcess);
-        }
+        // 之前 Prepend 的返回值被丢掉了，override 实际无效；这里显式合并。
+        var names = overrideProcess is null
+            ? ProcessNames
+            : new[] { overrideProcess }.Concat(ProcessNames).ToArray();
 
         nint best = 0;
         var bestScore = 0;
@@ -42,7 +42,7 @@ internal static class GameWindowFinder
 
             var title = Title(hWnd);
             var score = 0;
-            if (ProcessNames.Any(n => string.Equals(n, processName, StringComparison.OrdinalIgnoreCase))) score += 10;
+            if (names.Any(n => string.Equals(n, processName, StringComparison.OrdinalIgnoreCase))) score += 10;
             if (TitleKeywords.Any(k => title.Contains(k, StringComparison.OrdinalIgnoreCase))) score += 5;
 
             if (score > bestScore)

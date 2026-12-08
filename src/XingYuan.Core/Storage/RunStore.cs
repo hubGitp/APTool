@@ -57,6 +57,11 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
             }
 
             list.Add(checkpoint);
+            // 长跑任务（8h soak）步骤数可上万，内存里只保留最近一段，检查点以文件为准。
+            if (list.Count > 200)
+            {
+                list.RemoveRange(0, list.Count - 200);
+            }
         }
 
         Append(runId, new RunEvent("step", stepId, runId, status, detail));
