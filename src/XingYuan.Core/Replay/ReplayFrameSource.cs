@@ -118,6 +118,8 @@ public sealed class ReplayFrameSource : IFrameSource
     {
         var frames = _recording.Frames;
         var started = Clock.NowTicks();
+        byte[]? cachedPixels = null;
+        var cachedIndex = -1;
 
         while (_running)
         {
@@ -133,7 +135,7 @@ public sealed class ReplayFrameSource : IFrameSource
                     continue;
                 }
 
-                if (!PublishFrame(source)) { Thread.Sleep(20); continue; }
+                if (!PublishFrame(source, ref cachedPixels, ref cachedIndex)) { Thread.Sleep(20); continue; }
                 SleepTo(Volatile.Read(ref _options), 0);
                 continue;
             }
@@ -153,7 +155,7 @@ public sealed class ReplayFrameSource : IFrameSource
                 continue;
             }
 
-            if (!PublishFrame(source))
+            if (!PublishFrame(source, ref cachedPixels, ref cachedIndex))
             {
                 Thread.Sleep(10);
                 continue;
@@ -178,7 +180,7 @@ public sealed class ReplayFrameSource : IFrameSource
         Thread.Sleep(wait > 1 ? (int)wait : 1);
     }
 
-    private bool PublishFrame(int index)
+    private bool PublishFrame(int index, ref byte[]? cachedPixels, ref int cachedIndex)
     {
         var entry = _recording.Frames[index];
         var target = _pool.Rent((int)entry.Length);
@@ -186,8 +188,13 @@ public sealed class ReplayFrameSource : IFrameSource
 
         try
         {
-            var pixels = _recording.ReadFramePixels(index);
-            pixels.AsSpan().CopyTo(target.Pixels.AsSpan());
+            if (cachedPixels is null || cachedIndex != index)
+            {
+                cachedPixels = _recording.ReadFramePixels(index);
+                cachedIndex = index;
+            }
+
+            cachedPixels.AsSpan().CopyTo(target.Pixels.AsSpan());
         }
         catch
         {

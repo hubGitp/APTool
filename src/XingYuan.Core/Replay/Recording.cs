@@ -138,9 +138,21 @@ public sealed class RecordingWriter : IDisposable
     /// <summary>按第一帧的真实几何建录制（尺寸/格式变了就不再接受后续帧，宁可停止也不混录）。</summary>
     public static RecordingWriter Create(string rootDirectory, string name, FrameMeta meta)
     {
-        var directory = Path.Combine(rootDirectory, "recordings", name);
+        var directory = Path.Combine(rootDirectory, "recordings", SanitizeName(name));
         System.IO.Directory.CreateDirectory(directory);
         return new RecordingWriter(directory, meta.Width, meta.Height, meta.Stride, meta.Format, meta.ClientRect);
+    }
+
+    /// <summary>
+    /// 录制名只允许字母数字与 `-_.`：名字来自 IPC 命令，直接拼进路径就等于允许 `..\..\` 写到任意目录。
+    /// 非法字符一律替换掉，空名给一个时间戳兜底。
+    /// </summary>
+    public static string SanitizeName(string name)
+    {
+        var cleaned = new string((name ?? string.Empty)
+            .Where(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.')
+            .ToArray());
+        return string.IsNullOrWhiteSpace(cleaned) ? $"rec-{DateTime.Now:yyyyMMdd-HHmmss}" : cleaned;
     }
 
     public double NowMs() => Clock.TicksToMs(Clock.NowTicks() - _startedTicks);

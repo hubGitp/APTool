@@ -234,6 +234,12 @@ internal sealed class WorkerHost
     /// </summary>
     private WireMessage SetConfig(WireMessage command)
     {
+        // 回放进行中拒绝改配置：SetConfig 会重建采集源，把回放帧源换掉，正在跑的回放任务立刻断帧。
+        if (State == "replaying")
+        {
+            return WireMessage.Reply(command.RequestId, false, "replay-active");
+        }
+
         var current = _frames.Options;
         if (!CaptureConfig.TryApply(command.Data, current, out var next, out var error))
         {
@@ -351,7 +357,15 @@ internal sealed class WorkerHost
             meta = lease.Meta;
         }
 
-        name = command.Data?["name"]?.ToString() ?? $"rec-{DateTime.Now:yyyyMMdd-HHmmss}";
+        // 带 ROI 的记录里，帧尺寸是 ROI 尺寸、ClientRect 已是 ROI 的屏幕矩形；
+        // 回放会原样带回这个矩形，下游若按“客户区全尺寸”算 ROI 就会错一个偏移。
+        // 与其录一段“看着能跑、其实坐标全偏”的素材，不如当场拒绝。
+        if (_frames.Options.Region is not null)
+        {
+            return WireMessage.Reply(command.RequestId, false, "record-region-unsupported:请先 SetConfig region=null 再录");
+        }
+
+        name = RecordingWriter.SanitizeName(command.Data?["name"]?.ToString() ?? string.Empty);
 
         RecordingWriter writer;
         try
@@ -405,7 +419,9 @@ internal sealed class WorkerHost
                             lastTicks = lease.Meta.TimestampTicks;
                             if (writer.TryAppendFrame(lease.Meta, lease.Span))
                             {
-                                _lastPublishedSeq = lease.Meta.Sequence;
+                                // 动作里记的帧序号必须是“录制内的第几帧”，不能是采集的全局序号：
+                                // 回放的进度是自己从 0 数起的，两个域一比就永远等不到（会白等到超时）。
+                                _lastPublishedSeq = writer.FrameCount;
                             }
                             else
                             {
