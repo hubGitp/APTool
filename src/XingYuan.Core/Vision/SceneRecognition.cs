@@ -216,6 +216,22 @@ public sealed class SceneAnchorSet
         return Similarity(sample, anchor.Gray, anchor.Mean, anchor.Std);
     }
 
+    /// <summary>
+    /// 带缩放与平移的匹配：把锚点矩形按 scale 缩放、再平移 (dx,dy) 后重新采样。
+    /// 登录卡是网页窗口，可以被拖动、也会随窗口大小缩放，固定矩形必然失配（实测 028/031 掉到 0.04）。
+    /// 只在普通匹配失败时对 Login 跑一次小范围搜索，热路径成本不变。
+    /// </summary>
+    public double ScoreShifted(FrameBuffer frame, SceneAnchor anchor, double scale, int dx, int dy)
+    {
+        var rect = anchor.ReferenceRect;
+        var w = (int)Math.Round(rect.Width * scale);
+        var h = (int)Math.Round(rect.Height * scale);
+        if (w < 8 || h < 8) return 0;
+        var shifted = new RectI(rect.X + dx + (rect.Width - w) / 2, rect.Y + dy + (rect.Height - h) / 2, w, h);
+        var sample = SampleGrid(frame, shifted);
+        return Similarity(sample, anchor.Gray, anchor.Mean, anchor.Std);
+    }
+
     public string ToJson()
     {
         var scenes = new JsonArray();
@@ -383,6 +399,45 @@ public sealed class SceneClassifier : IVisionUnit
                 {
                     best = new SceneMatch(scene, score, anchor.Name);
                     bestTier = tier;
+                }
+            }
+        }
+
+        // 登录卡是可拖动、可缩放的网页窗口，固定矩形认不出；只在这一类上补一次小范围搜索。
+        // 只在“一个锚点都没命中”时搜——正常游戏画面都能命中，没必要付这 10 倍成本
+        // （实测开启后单帧 0.24ms → 2.73ms，全帧都搜会把 30fps 的预算吃掉 8% CPU）。
+        if (best.Scene == SceneId.Unknown)
+        {
+            var loginSearch = SearchFloatingPanel(frame, SceneId.Login, _set);
+            if (loginSearch.Score >= _set.ThresholdOf(SceneId.Login)) best = loginSearch;
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// 浮动面板搜索：3 档缩放 × 5×5 平移。
+    /// 登录卡位置漂移几十到上百像素、尺寸缩到 0.75 都见过，所以缩放必须进搜索，
+    /// 但档位只放三档——再多也救不回“窗口被极端拉伸”的情况，成本却翻倍。
+    /// </summary>
+    private static readonly double[] SearchScales = { 1.0, 0.85, 0.72 };
+
+    private static readonly int[] SearchOffsets = { -320, -160, 0, 160, 320 };
+
+    private static SceneMatch SearchFloatingPanel(FrameBuffer frame, SceneId scene, SceneAnchorSet set)
+    {
+        var best = SceneMatch.None;
+        foreach (var anchor in set.AnchorsOf(scene))
+        {
+            foreach (var scale in SearchScales)
+            {
+                foreach (var dy in SearchOffsets)
+                {
+                    foreach (var dx in SearchOffsets)
+                    {
+                        var score = set.ScoreShifted(frame, anchor, scale, dx, dy);
+                        if (score > best.Score) best = new SceneMatch(scene, score, $"{anchor.Name}@{scale:F2}+{dx},{dy}");
+                    }
                 }
             }
         }

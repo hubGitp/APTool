@@ -830,6 +830,8 @@ static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false)
         ["shop"] = SceneId.MainMenu,
         ["loading"] = SceneId.Loading,
         ["combat"] = SceneId.Combat,
+        ["home"] = SceneId.Home,
+        ["dialog"] = SceneId.Dialog,
     };
 
     var pool = new FramePool(2);
@@ -872,8 +874,7 @@ static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false)
                 }
             }
 
-            Console.WriteLine($"  score {label}/{Path.GetFileNameWithoutExtension(file)}: " + string.Join("  ", parts));
-        }
+            Console.WriteLine($"  score {label}/{Path.GetFileNameWithoutExtension(file)}: " + string.Join("  ", parts));        }
 
         lease.Dispose();
 
