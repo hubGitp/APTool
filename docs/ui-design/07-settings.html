@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>星原工具 · 设置与诊断</title><link rel="stylesheet" href="styles.css"></head>
+<body data-page="settings">
+<div class="screen">
+  <header id="titlebar"></header>
+  <div class="shell">
+    <aside id="sidebar"></aside>
+    <main class="main">
+      <div class="page-head">
+        <div><div class="page-title">设置与诊断</div><div class="page-sub">采集、输入、OCR、热键与三进程状态；所有设置本机保存</div></div>
+        <div class="head-actions">
+          <span class="chip green"><span class="dot g"></span> 一键体检通过</span>
+          <button class="btn">恢复默认</button>
+          <button class="btn primary">保存设置</button>
+        </div>
+      </div>
+
+      <section class="settings-layout">
+        <div class="card settings-nav">
+          <div class="sn active"><span class="dot g"></span> 常规</div>
+          <div class="sn"><span class="dot"></span> 画面捕获</div>
+          <div class="sn"><span class="dot"></span> 输入与热键</div>
+          <div class="sn"><span class="dot"></span> 视觉 / OCR</div>
+          <div class="sn"><span class="dot"></span> 路线与定位</div>
+          <div class="sn"><span class="dot"></span> 更新与存储</div>
+          <div class="sn"><span class="dot"></span> 关于</div>
+          <div style="margin-top:auto;padding:9px;background:rgba(239,230,206,.4);border-radius:10px">
+            <div class="hint">配置文件</div>
+            <div class="mono" style="font-size:8px;color:var(--dim);margin-top:3px;word-break:break-all">%AppData%\XingYuan\config.json</div>
+          </div>
+        </div>
+
+        <div class="card settings-body">
+          <div class="set-group">
+            <h3><span class="dot g"></span> 常规</h3>
+            <div class="set-row"><span class="sk">启动时</span><span class="sv">打开总览 · 记忆上次页面</span><span class="switch"></span></div>
+            <div class="set-row"><span class="sk">关闭主窗口</span><span class="sv">最小化到托盘，Worker 保持运行</span><span class="switch"></span></div>
+            <div class="set-row"><span class="sk">语言</span><span class="sv">简体中文（国服）</span><span class="select" style="max-width:150px">简体中文</span></div>
+          </div>
+
+          <div class="set-group">
+            <h3><span class="dot b"></span> 画面捕获</h3>
+            <div class="set-row"><span class="sk">主采集源</span><span class="sv">Windows.Graphics.Capture（WGC）</span><span class="select" style="max-width:150px">WGC</span></div>
+            <div class="set-row"><span class="sk">兜底采集</span><span class="sv">BitBlt · 仅小区域 / 独占全屏</span><span class="select" style="max-width:150px">BitBlt</span></div>
+            <div class="set-row"><span class="sk">目标帧率</span><span class="sv">60 FPS · 帧池 2 · 到达即取</span><span class="select" style="max-width:150px">60 FPS</span></div>
+            <div class="set-row"><span class="sk">窗口选择</span><span class="sv">自动识别 · 支持云游戏窗口</span><button class="btn small">重新选择</button></div>
+          </div>
+
+          <div class="set-group">
+            <h3><span class="dot y"></span> 输入与热键</h3>
+            <div class="set-row"><span class="sk">输入模式</span><span class="sv">SendInput · 前台（推荐）</span><span class="select" style="max-width:150px">前台</span></div>
+            <div class="set-row"><span class="sk">后台模式</span><span class="sv faint">PostMessage · 仅点击/按键，不支持相对移动</span><span class="switch off"></span></div>
+            <div class="set-row"><span class="sk">暂停 / 继续</span><span class="sv"><span class="chip dark">F9</span></span><span class="sk" style="width:80px;text-align:right">停止</span><span class="sv"><span class="chip">F10</span></span></div>
+            <div class="set-row"><span class="sk">切走游戏</span><span class="sv">自动暂停 · 回来核对画面后继续</span><span class="switch"></span></div>
+          </div>
+
+          <div class="set-group" style="margin-bottom:0">
+            <h3><span class="dot g"></span> 视觉 / OCR</h3>
+            <div class="set-row"><span class="sk">OCR 引擎</span><span class="sv">RapidOcrNet · 中文 / 日文 / 韩文</span><span class="select" style="max-width:150px">RapidOcrNet</span></div>
+            <div class="set-row"><span class="sk">推理后端</span><span class="sv">ONNX Runtime · DirectML</span><span class="select" style="max-width:150px">DirectML</span></div>
+            <div class="set-row"><span class="sk">识别基准</span><span class="sv">1920×1080 · 其他分辨率等比归一化</span><span class="tag">已校准</span></div>
+          </div>
+        </div>
+
+        <div class="card diag">
+          <div class="between"><div class="card-title">运行诊断</div><span class="tag g">正常</span></div>
+          <div class="diag-item"><span class="dot g"></span> App 主进程 <b>1.2% CPU</b></div>
+          <div class="diag-item"><span class="dot g"></span> Worker 执行器 <b>已连接</b></div>
+          <div class="diag-item"><span class="dot g"></span> Locator 定位器 <b>25 FPS</b></div>
+          <div class="diag-item"><span class="dot g"></span> WGC 帧池 <b>60 FPS</b></div>
+          <div class="diag-item"><span class="dot b"></span> OCR 延迟 <b>12 ms</b></div>
+          <div class="diag-item"><span class="dot g"></span> 磁盘 / 权限 <b>可写</b></div>
+          <button class="btn primary" style="justify-content:center">重新体检</button>
+          <div class="diag-log">
+            <div><b>09:45:01</b> <span class="ok">[OK]</span> WGC capture session created</div>
+            <div><b>09:45:01</b> <span class="ok">[OK]</span> frame pool 2 · free-threaded</div>
+            <div><b>09:45:02</b> <span class="ok">[OK]</span> worker pipe connected</div>
+            <div><b>09:45:02</b> <span class="ok">[OK]</span> locator tcp 17777 ready</div>
+            <div><b>09:45:03</b> <span class="ok">[OK]</span> ocr model loaded · 12ms</div>
+            <div><b>09:45:03</b> <span class="warn">[INFO]</span> background input disabled</div>
+          </div>
+          <div class="hint">日志目录：%AppData%\XingYuan\logs · 保留 14 天</div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer id="statusbar"></footer>
+</div>
+<script src="app.js"></script>
+</body></html>

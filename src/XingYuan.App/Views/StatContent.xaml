@@ -1,0 +1,15 @@
+<UserControl x:Class="XingYuan.App.Views.StatContent"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root">
+    <StackPanel>
+        <TextBlock Text="{Binding K, ElementName=Root}" Foreground="{StaticResource FaintBrush}" FontSize="9.5" />
+        <TextBlock Margin="0,3,0,0" FontSize="21" FontWeight="Bold" Foreground="{StaticResource InkBrush}">
+            <Run Text="{Binding V, ElementName=Root}" />
+            <Run Text="{Binding Unit, ElementName=Root}" FontSize="10" FontWeight="Normal" Foreground="{StaticResource DimBrush}" />
+            <Run Text="{Binding V2, ElementName=Root}" />
+            <Run Text="{Binding Unit2, ElementName=Root}" FontSize="10" FontWeight="Normal" Foreground="{StaticResource DimBrush}" />
+        </TextBlock>
+        <TextBlock Text="{Binding S, ElementName=Root}" Foreground="{StaticResource DimBrush}" FontSize="9.5" Margin="0,2,0,0" />
+    </StackPanel>
+</UserControl>

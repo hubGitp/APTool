@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/XingYuan.Core/XingYuan.Core.csproj" />
+    <Project Path="src/XingYuan.Worker/XingYuan.Worker.csproj" />
+    <Project Path="src/XingYuan.App/XingYuan.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/XingYuan.Tests.Integration/XingYuan.Tests.Integration.csproj" />
+    <Project Path="tests/XingYuan.Tests.Replay/XingYuan.Tests.Replay.csproj" />
+    <Project Path="tests/XingYuan.Tests.Unit/XingYuan.Tests.Unit.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,47 @@
+{
+  "id": "701",
+  "name": "家园",
+  "calibration": {
+    "imageSize": 2048,
+    "origin": {
+      "x": 0.0,
+      "z": 0.0
+    },
+    "span": {
+      "x": 700.0,
+      "z": 700.0
+    },
+    "rotation": 90
+  },
+  "bounds": {
+    "x": [
+      -69.3,
+      141.7
+    ],
+    "z": [
+      -50.1,
+      -3.0
+    ],
+    "h": [
+      100.2,
+      102.1
+    ]
+  },
+  "basemap": {
+    "display": "_basemap-internal/map_701.jpg",
+    "match": "_basemap-internal/map_701.jpg",
+    "internalOnly": true
+  },
+  "counts": {
+    "points": 4,
+    "byKind": {
+      "landmark": 2,
+      "kibo": 2
+    }
+  },
+  "quality": {
+    "stackedCells": 0,
+    "stackedPoints": 0,
+    "calibrationRoundTripError": 4.557e-05
+  }
+}

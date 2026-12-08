@@ -1,0 +1,27 @@
+<UserControl x:Class="XingYuan.App.Views.StatusRow"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root">
+    <Grid Height="29">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Ellipse Width="7" Height="7" Fill="{Binding Dot, ElementName=Root}" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding Label, ElementName=Root}" Foreground="{StaticResource DimBrush}" FontSize="10.5" Margin="8,0,0,0" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" Text="{Binding Value, ElementName=Root}" Foreground="{StaticResource InkBrush}" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Rectangle Grid.ColumnSpan="3" Height="1" Fill="#73D8CBB0" VerticalAlignment="Bottom">
+            <Rectangle.Style>
+                <Style TargetType="Rectangle">
+                    <Setter Property="Visibility" Value="Visible" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Last, ElementName=Root}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Rectangle.Style>
+        </Rectangle>
+    </Grid>
+</UserControl>

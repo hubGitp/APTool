@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>星原工具 · 地图与路线</title><link rel="stylesheet" href="styles.css"></head>
+<body data-page="map">
+<div class="screen">
+  <header id="titlebar"></header>
+  <div class="shell">
+    <aside id="sidebar"></aside>
+    <main class="main map-main">
+      <div class="map-canvas">
+        <img src="assets/map-bg.png" alt="地图底图">
+        <svg style="position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none" viewBox="0 0 1000 620" preserveAspectRatio="none">
+          <path d="M180 500 C260 440 310 455 360 392 S470 340 520 300 S620 250 690 210 S770 180 835 145" fill="none" stroke="#8a6f4e" stroke-width="2.2" stroke-dasharray="7 6" opacity=".75"/>
+          <circle cx="180" cy="500" r="4" fill="#5e7fa3"/><circle cx="835" cy="145" r="4" fill="#c49a5a"/>
+        </svg>
+
+        <div class="pin gold" style="left:23%;top:38%"><span>1</span></div>
+        <div class="pin" style="left:31%;top:47%"><span>2</span></div>
+        <div class="pin green" style="left:40%;top:43%"><span>3</span></div>
+        <div class="pin" style="left:47%;top:55%"><span>4</span></div>
+        <div class="pin gold" style="left:56%;top:48%"><span>5</span></div>
+        <div class="pin red" style="left:65%;top:39%"><span>6</span></div>
+        <div class="pin" style="left:72%;top:31%"><span>7</span></div>
+        <div class="pin green" style="left:77%;top:24%"><span>8</span></div>
+        <div class="player" style="left:35%;top:57%">▲</div>
+      </div>
+
+      <div class="map-top">
+        <div class="map-tab active">新芽山谷</div><div class="map-tab">夏露露村</div><div class="map-tab">弗利斯城邦</div><div class="map-tab">日渡塔遗迹</div>
+      </div>
+      <div class="map-tools">
+        <span class="chip"><span class="dot g"></span> 实时定位</span>
+        <span class="chip">100%</span>
+        <span class="chip">图层</span>
+      </div>
+
+      <div class="map-panel map-left">
+        <div class="ph"><b>路线库</b><span class="tag">12 条</span></div>
+        <div class="map-search">⌕ 搜索路线 / 点位</div>
+        <div class="route-list">
+          <div class="route-item active">
+            <div class="rn"><span class="dot g"></span> 全收集 · 新芽山谷</div>
+            <div class="rs"><span>8 个点位</span><span>·</span><span>预计 14m</span></div>
+            <div class="bar"><i style="width:62%"></i></div>
+          </div>
+          <div class="route-item">
+            <div class="rn"><span class="dot b"></span> 食材 · 夏露露村</div>
+            <div class="rs"><span>12 个点位</span><span>·</span><span>预计 9m</span></div>
+            <div class="bar"><i style="width:100%"></i></div>
+          </div>
+          <div class="route-item">
+            <div class="rn"><span class="dot y"></span> 矿点 · 弗利斯城邦</div>
+            <div class="rs"><span>16 个点位</span><span>·</span><span>预计 18m</span></div>
+            <div class="bar"><i style="width:22%"></i></div>
+          </div>
+          <div class="route-item">
+            <div class="rn"><span class="dot"></span> 奇波 · 日渡塔遗迹</div>
+            <div class="rs"><span>6 个点位</span><span>·</span><span>预计 11m</span></div>
+            <div class="bar"><i style="width:0%"></i></div>
+          </div>
+        </div>
+        <div style="margin:auto 11px 11px;display:flex;gap:6px">
+          <button class="btn small" style="flex:1;justify-content:center">新建路线</button>
+          <button class="btn small" style="flex:1;justify-content:center">导入</button>
+        </div>
+      </div>
+
+      <div class="map-panel map-right">
+        <div class="ph"><b>全收集 · 新芽山谷</b><span class="tag g">进行中</span></div>
+        <div class="detail-body">
+          <div class="detail-hero"><span class="badge">8 点位 · 3 个宝箱 · 2 个奇波</span></div>
+          <div class="detail-stats">
+            <div class="dstat"><div class="k">已完成</div><div class="v">5 / 8</div></div>
+            <div class="dstat"><div class="k">预计剩余</div><div class="v">5m 12s</div></div>
+            <div class="dstat"><div class="k">成功率</div><div class="v">96%</div></div>
+          </div>
+          <div class="point-row"><span class="idx">01</span><span class="nm">山谷入口 · 宝箱</span><span class="tag g">完成</span></div>
+          <div class="point-row"><span class="idx">02</span><span class="nm">风车旁 · 星结碎片</span><span class="tag g">完成</span></div>
+          <div class="point-row"><span class="idx">03</span><span class="nm">水潭 · 奇波「露露」</span><span class="tag g">完成</span></div>
+          <div class="point-row"><span class="idx">04</span><span class="nm">断桥 · 采集点</span><span class="tag g">完成</span></div>
+          <div class="point-row"><span class="idx">05</span><span class="nm">遗迹 · 宝箱</span><span class="tag g">完成</span></div>
+          <div class="point-row"><span class="idx">06</span><span class="nm">悬崖 · 观景点</span><span class="tag y">前往中</span></div>
+          <div class="point-row"><span class="idx">07</span><span class="nm">瀑布 · 奇波</span><span class="tag">待执行</span></div>
+          <div class="point-row"><span class="idx">08</span><span class="nm">山顶 · 宝箱</span><span class="tag">待执行</span></div>
+          <div class="row" style="margin-top:10px"><button class="btn primary" style="flex:1;justify-content:center">开始跑图</button><button class="btn" style="padding:0 10px">传送</button><button class="btn" style="padding:0 10px">编辑</button></div>
+          <div class="hint" style="margin-top:7px">徒步状态执行；转弯/障碍附近会降速并重新定位。</div>
+        </div>
+      </div>
+
+      <div class="map-bottom">
+        <span class="label">路线进度</span>
+        <div class="p-step"><span class="p">1</span>山谷入口</div><span class="p-line"></span>
+        <div class="p-step"><span class="p">2</span>风车</div><span class="p-line"></span>
+        <div class="p-step"><span class="p">3</span>水潭</div><span class="p-line"></span>
+        <div class="p-step"><span class="p">4</span>断桥</div><span class="p-line"></span>
+        <div class="p-step active"><span class="p">5</span>遗迹</div><span class="p-line"></span>
+        <div class="p-step"><span class="p">6</span>悬崖</div><span class="p-line"></span>
+        <div class="p-step"><span class="p">7</span>瀑布</div><span class="p-line"></span>
+        <div class="p-step"><span class="p">8</span>山顶</div>
+        <div class="right"><span class="chip"><span class="dot g"></span> 定位 25 FPS</span><span class="chip">剩余 5m 12s</span></div>
+      </div>
+    </main>
+  </div>
+  <footer id="statusbar"></footer>
+</div>
+<script src="app.js"></script>
+</body></html>

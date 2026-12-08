@@ -1,0 +1,49 @@
+{
+  "id": "101",
+  "name": "弗利斯城邦",
+  "calibration": {
+    "imageSize": 4096,
+    "origin": {
+      "x": 600.0,
+      "z": 600.0
+    },
+    "span": {
+      "x": 2500.0,
+      "z": 2500.0
+    },
+    "rotation": 0
+  },
+  "bounds": {
+    "x": [
+      -487.1,
+      1549.8
+    ],
+    "z": [
+      -306.6,
+      1611.4
+    ],
+    "h": [
+      35.5,
+      356.4
+    ]
+  },
+  "basemap": {
+    "display": "_basemap-internal/map_101.jpg",
+    "match": "_basemap-internal/map_101.jpg",
+    "internalOnly": true
+  },
+  "counts": {
+    "points": 1505,
+    "byKind": {
+      "landmark": 37,
+      "kibo": 781,
+      "chest": 343,
+      "puzzle": 344
+    }
+  },
+  "quality": {
+    "stackedCells": 1,
+    "stackedPoints": 2,
+    "calibrationRoundTripError": 2e-05
+  }
+}

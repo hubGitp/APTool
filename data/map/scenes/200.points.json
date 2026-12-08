@@ -1,0 +1,2056 @@
+[
+ {
+  "uid": "ap:200:fm_2000001",
+  "srcId": "200_fm_2000001",
+  "kind": "landmark",
+  "sub": "lm_tp",
+  "name": "夏露露村·星脉节点",
+  "pos": {
+   "x": -29.1,
+   "z": -61.4,
+   "h": 22.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "星脉节点（主传送点）",
+  "icon": "icons/nodes/tex_icon_mapnode_csd.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:fm_2001002",
+  "srcId": "200_fm_2001002",
+  "kind": "landmark",
+  "sub": "lm_tp",
+  "name": "新芽山谷",
+  "pos": {
+   "x": 7.8,
+   "z": 84.6,
+   "h": 1.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "跨地图传送入口",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:fm_2005001",
+  "srcId": "200_fm_2005001",
+  "kind": "landmark",
+  "sub": "lm_shop",
+  "name": "缇娜娜果摊",
+  "pos": {
+   "x": 20.3,
+   "z": -1.1,
+   "h": 18.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "由缇娜娜开设的水果小摊，有着你能在狼嚎平原上找到的所有品类水果。\n爱干净的缇娜娜总会不厌其烦地擦拭着摊位上的水果们，直到它们都变得亮晶晶的为止。\n并且缇娜娜还会开动脑筋，以「幸运顾客促销」的方式为亮晶晶们寻找着客人——几乎每个夏露露村民都当过她的幸运顾客。",
+  "icon": "icons/nodes/tex_icon_mapnode_npcshop_grocery.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:fm_2005002",
+  "srcId": "200_fm_2005002",
+  "kind": "landmark",
+  "sub": "lm_shop",
+  "name": "村长的好东西",
+  "pos": {
+   "x": 11.2,
+   "z": -77.1,
+   "h": 31.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "村长爷爷，平时一副和蔼可亲甚至有些迷糊的样子，但有着各种奇妙的传闻，神秘莫测。\n比如，有人说…只要拿着特殊的贝壳去找村长，就能换到别处没有的好东西哦。\n——真的假的？",
+  "icon": "icons/nodes/tex_icon_mapnode_npcshop_grocery.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:fm_2005003",
+  "srcId": "200_fm_2005003",
+  "kind": "landmark",
+  "sub": "lm_shop",
+  "name": "委托·夏露露村",
+  "pos": {
+   "x": 15.3,
+   "z": 28.8,
+   "h": 17.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "记载着夏露露村村民们的请求，可以在这里接取各类夏露露地区的委托任务。\n每位村民都有自己的烦恼或心愿——寻找一枚失踪的贝壳，守护奇波伙伴的安稳午睡…他们将这些小小的期待登记在委托处，等待合适的人伸出援手。而委托完成后，自然少不了一份诚意满满的回报。有时间的话，不妨来看看。",
+  "icon": "icons/nodes/tex_icon_mapnode_jihuisuo.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:fm_2005004",
+  "srcId": "200_fm_2005004",
+  "kind": "landmark",
+  "sub": "lm_shop",
+  "name": "奇波对决中心",
+  "pos": {
+   "x": 15.3,
+   "z": 28.8,
+   "h": 17.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波对决不仅是技艺的比拼，更是人与奇波之间的友谊纽带。奇波与星结者在竞技对抗中彼此倾听、彼此了解，不仅锤炼战术，更指引内心方向。",
+  "icon": "icons/nodes/tex_icon_mapnode_kiboduelpvpcenter.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:plsr_400169_0",
+  "srcId": "200_plsr_400169_0",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": -5.8,
+   "z": -106.3,
+   "h": 40.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "来源：完成「野外互动玩法」后开启",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pl_400169",
+  "srcId": "200_pl_400169",
+  "kind": "puzzle",
+  "sub": "puzzle_challenge",
+  "name": "野外互动玩法",
+  "pos": {
+   "x": -5.8,
+   "z": -106.3,
+   "h": 40.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "完成场景中的野外趣味探索玩法 · 完成奖励：金质宝箱",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_01.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:plsr_1500000_0",
+  "srcId": "200_plsr_1500000_0",
+  "kind": "chest",
+  "sub": "chest_wood",
+  "name": "木质宝箱",
+  "pos": {
+   "x": -28.1,
+   "z": -51.4,
+   "h": 25.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "来源：完成「区域互动挑战」且评级达到 2 后开启",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:plsr_1500000_1",
+  "srcId": "200_plsr_1500000_1",
+  "kind": "chest",
+  "sub": "chest_iron",
+  "name": "铁质宝箱",
+  "pos": {
+   "x": -29.9,
+   "z": -50.4,
+   "h": 25.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "来源：完成「区域互动挑战」且评级达到 3 后开启",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:plsr_1500000_2",
+  "srcId": "200_plsr_1500000_2",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": -29.9,
+   "z": -52.5,
+   "h": 25.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "来源：完成「区域互动挑战」且评级达到 4 后开启",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pl_1500000",
+  "srcId": "200_pl_1500000",
+  "kind": "puzzle",
+  "sub": "puzzle_challenge",
+  "name": "区域互动挑战",
+  "pos": {
+   "x": -29.3,
+   "z": -51.4,
+   "h": 25.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "激活互动装置完成探索玩法，按成绩获取宝箱 · 完成奖励：木质宝箱+铁质宝箱+金质宝箱",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_01.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pz_400001",
+  "srcId": "200_pz_400001",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "缠绕石碑",
+  "pos": {
+   "x": -58.3,
+   "z": -117.5,
+   "h": 15.7
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 缠绕石碑",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pz_400003",
+  "srcId": "200_pz_400003",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "空洞石碑",
+  "pos": {
+   "x": 52.6,
+   "z": 25.0,
+   "h": 19.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 空洞石碑",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pz_400007",
+  "srcId": "200_pz_400007",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "烛台景观",
+  "pos": {
+   "x": 70.7,
+   "z": -22.3,
+   "h": 22.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 烛台景观",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pz_400008",
+  "srcId": "200_pz_400008",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "烛台景观",
+  "pos": {
+   "x": 85.7,
+   "z": -19.0,
+   "h": 24.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 烛台景观",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:sp_400017",
+  "srcId": "200_sp_400017",
+  "kind": "puzzle",
+  "sub": "puzzle_spirit",
+  "name": "木桩息灵",
+  "pos": {
+   "x": -54.0,
+   "z": -130.8,
+   "h": 15.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外息灵解谜 · 木桩息灵",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:sp_400018",
+  "srcId": "200_sp_400018",
+  "kind": "puzzle",
+  "sub": "puzzle_spirit",
+  "name": "木桩息灵",
+  "pos": {
+   "x": -60.7,
+   "z": 0.1,
+   "h": 19.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外息灵解谜 · 木桩息灵",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:sp_400102",
+  "srcId": "200_sp_400102",
+  "kind": "puzzle",
+  "sub": "puzzle_spirit",
+  "name": "木桩息灵",
+  "pos": {
+   "x": 17.4,
+   "z": 54.7,
+   "h": 15.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外息灵解谜 · 木桩息灵",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pz_400154",
+  "srcId": "200_pz_400154",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "空洞石碑",
+  "pos": {
+   "x": 37.8,
+   "z": -49.1,
+   "h": 23.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 空洞石碑",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:wm_400170",
+  "srcId": "200_wm_400170",
+  "kind": "puzzle",
+  "sub": "puzzle_wumi",
+  "name": "乌咪",
+  "pos": {
+   "x": 51.0,
+   "z": -17.2,
+   "h": 20.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "隐藏在野外的乌咪，靠近发现可获得探索度与奖励",
+  "icon": "icons/nodes/tex_icon_mapnode_wumi.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:pz_400171",
+  "srcId": "200_pz_400171",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "空洞石碑",
+  "pos": {
+   "x": -29.5,
+   "z": 16.7,
+   "h": 20.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 空洞石碑",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400172",
+  "srcId": "200_ch_400172",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": -6.4,
+   "z": -0.7,
+   "h": 19.6
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400173",
+  "srcId": "200_ch_400173",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": 54.4,
+   "z": -49.0,
+   "h": 24.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400174",
+  "srcId": "200_ch_400174",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": 28.9,
+   "z": -105.8,
+   "h": 40.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400175",
+  "srcId": "200_ch_400175",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": -26.7,
+   "z": -102.5,
+   "h": 18.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400176",
+  "srcId": "200_ch_400176",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": -71.2,
+   "z": -15.3,
+   "h": 19.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400177",
+  "srcId": "200_ch_400177",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": -39.5,
+   "z": -3.0,
+   "h": 23.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400178",
+  "srcId": "200_ch_400178",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": -7.3,
+   "z": 27.4,
+   "h": 17.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ch_400179",
+  "srcId": "200_ch_400179",
+  "kind": "chest",
+  "sub": "chest_gold",
+  "name": "金质宝箱",
+  "pos": {
+   "x": 32.8,
+   "z": 36.3,
+   "h": 19.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索金质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500042",
+  "srcId": "200_ka_500042",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "哈加",
+  "pos": {
+   "x": 16.1,
+   "z": 61.0,
+   "h": 15.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500120.png",
+  "pets": [
+   500120
+  ],
+  "elems": [
+   2
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500043",
+  "srcId": "200_ka_500043",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "哈加",
+  "pos": {
+   "x": 15.8,
+   "z": 57.9,
+   "h": 16.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500120.png",
+  "pets": [
+   500120
+  ],
+  "elems": [
+   2
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500049",
+  "srcId": "200_ka_500049",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "哈加",
+  "pos": {
+   "x": -24.4,
+   "z": -9.2,
+   "h": 17.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500120.png",
+  "pets": [
+   500120
+  ],
+  "elems": [
+   2
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500050",
+  "srcId": "200_ka_500050",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "哈加",
+  "pos": {
+   "x": -25.1,
+   "z": -11.9,
+   "h": 17.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500120.png",
+  "pets": [
+   500120
+  ],
+  "elems": [
+   2
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500055",
+  "srcId": "200_ka_500055",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加杜",
+  "pos": {
+   "x": -45.3,
+   "z": 7.4,
+   "h": 20.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500134.png",
+  "pets": [
+   500134
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500056",
+  "srcId": "200_ka_500056",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加杜",
+  "pos": {
+   "x": -46.0,
+   "z": 3.3,
+   "h": 20.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500134.png",
+  "pets": [
+   500134
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500057",
+  "srcId": "200_ka_500057",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": -50.8,
+   "z": -31.6,
+   "h": 17.7
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500058",
+  "srcId": "200_ka_500058",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": -12.9,
+   "z": -31.2,
+   "h": 17.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500059",
+  "srcId": "200_ka_500059",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": -63.6,
+   "z": -24.6,
+   "h": 17.6
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500060",
+  "srcId": "200_ka_500060",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": -53.9,
+   "z": -128.8,
+   "h": 16.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500061",
+  "srcId": "200_ka_500061",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": -58.0,
+   "z": -129.3,
+   "h": 15.6
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500063",
+  "srcId": "200_ka_500063",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": 91.1,
+   "z": -54.6,
+   "h": 32.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500065",
+  "srcId": "200_ka_500065",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": -57.7,
+   "z": -123.3,
+   "h": 15.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500066",
+  "srcId": "200_ka_500066",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "嘟噜",
+  "pos": {
+   "x": -60.8,
+   "z": -93.4,
+   "h": 15.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500132.png",
+  "pets": [
+   500132
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500067",
+  "srcId": "200_ka_500067",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "叶冠驼",
+  "pos": {
+   "x": 4.6,
+   "z": 78.2,
+   "h": 15.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500035.png",
+  "pets": [
+   500035
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500068",
+  "srcId": "200_ka_500068",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "叶冠驼",
+  "pos": {
+   "x": 8.9,
+   "z": 74.9,
+   "h": 15.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500035.png",
+  "pets": [
+   500035
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500069",
+  "srcId": "200_ka_500069",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "小雪狼",
+  "pos": {
+   "x": 36.6,
+   "z": 19.5,
+   "h": 18.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500020.png",
+  "pets": [
+   500020
+  ],
+  "elems": [
+   5
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500070",
+  "srcId": "200_ka_500070",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "小雪狼",
+  "pos": {
+   "x": 96.9,
+   "z": -57.6,
+   "h": 31.7
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500020.png",
+  "pets": [
+   500020
+  ],
+  "elems": [
+   5
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500071",
+  "srcId": "200_ka_500071",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "冰速狼",
+  "pos": {
+   "x": 98.7,
+   "z": -54.7,
+   "h": 31.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500021.png",
+  "pets": [
+   500021
+  ],
+  "elems": [
+   5
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500072",
+  "srcId": "200_ka_500072",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "火灵偶",
+  "pos": {
+   "x": 52.3,
+   "z": -3.3,
+   "h": 20.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500006.png",
+  "pets": [
+   500006
+  ],
+  "elems": [
+   1
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500073",
+  "srcId": "200_ka_500073",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "菜鸡",
+  "pos": {
+   "x": -57.6,
+   "z": 9.7,
+   "h": 20.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500076",
+  "srcId": "200_ka_500076",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "菜鸡",
+  "pos": {
+   "x": 63.2,
+   "z": -24.3,
+   "h": 20.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500078",
+  "srcId": "200_ka_500078",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "菜鸡",
+  "pos": {
+   "x": 84.7,
+   "z": -62.8,
+   "h": 31.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500088",
+  "srcId": "200_ka_500088",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "苗鸡",
+  "pos": {
+   "x": -59.1,
+   "z": 8.6,
+   "h": 20.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500023.png",
+  "pets": [
+   500023
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500093",
+  "srcId": "200_ka_500093",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "苗鸡",
+  "pos": {
+   "x": 86.5,
+   "z": -60.0,
+   "h": 31.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500023.png",
+  "pets": [
+   500023
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500094",
+  "srcId": "200_ka_500094",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "苗鸡",
+  "pos": {
+   "x": 87.5,
+   "z": -65.0,
+   "h": 31.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500023.png",
+  "pets": [
+   500023
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500095",
+  "srcId": "200_ka_500095",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "苗鸡",
+  "pos": {
+   "x": 6.4,
+   "z": -54.0,
+   "h": 25.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500023.png",
+  "pets": [
+   500023
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500096",
+  "srcId": "200_ka_500096",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "苗鸡",
+  "pos": {
+   "x": 3.9,
+   "z": -54.2,
+   "h": 25.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500023.png",
+  "pets": [
+   500023
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500101",
+  "srcId": "200_ka_500101",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加多利",
+  "pos": {
+   "x": -40.8,
+   "z": 8.4,
+   "h": 20.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500133.png",
+  "pets": [
+   500133
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500102",
+  "srcId": "200_ka_500102",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加多利",
+  "pos": {
+   "x": -45.4,
+   "z": 5.3,
+   "h": 20.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500133.png",
+  "pets": [
+   500133
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500103",
+  "srcId": "200_ka_500103",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加多利",
+  "pos": {
+   "x": -42.0,
+   "z": 10.3,
+   "h": 20.1
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500133.png",
+  "pets": [
+   500133
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500104",
+  "srcId": "200_ka_500104",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加多利",
+  "pos": {
+   "x": 48.4,
+   "z": -58.4,
+   "h": 24.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500133.png",
+  "pets": [
+   500133
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500105",
+  "srcId": "200_ka_500105",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加多利",
+  "pos": {
+   "x": 45.9,
+   "z": -59.2,
+   "h": 24.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500133.png",
+  "pets": [
+   500133
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500106",
+  "srcId": "200_ka_500106",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "加多利",
+  "pos": {
+   "x": 46.9,
+   "z": -54.6,
+   "h": 23.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500133.png",
+  "pets": [
+   500133
+  ],
+  "elems": [
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500107",
+  "srcId": "200_ka_500107",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "乌尔",
+  "pos": {
+   "x": 17.2,
+   "z": 24.5,
+   "h": 17.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500072.png",
+  "pets": [
+   500072
+  ],
+  "elems": [
+   5
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_500108",
+  "srcId": "200_ka_500108",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "苗鸡",
+  "pos": {
+   "x": 65.0,
+   "z": -25.1,
+   "h": 20.6
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500023.png",
+  "pets": [
+   500023
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_600831",
+  "srcId": "200_ka_600831",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "乌尔",
+  "pos": {
+   "x": 6.9,
+   "z": 55.1,
+   "h": 14.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500072.png",
+  "pets": [
+   500072
+  ],
+  "elems": [
+   5
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800072",
+  "srcId": "200_ka_800072",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "拱拱",
+  "pos": {
+   "x": 40.4,
+   "z": -58.0,
+   "h": 23.6
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500091.png",
+  "pets": [
+   500091
+  ],
+  "elems": [
+   7,
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800073",
+  "srcId": "200_ka_800073",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "拱拱",
+  "pos": {
+   "x": -50.4,
+   "z": -104.8,
+   "h": 16.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500091.png",
+  "pets": [
+   500091
+  ],
+  "elems": [
+   7,
+   3
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800082",
+  "srcId": "200_ka_800082",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "菜鸡",
+  "pos": {
+   "x": -65.7,
+   "z": 3.6,
+   "h": 20.8
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800085",
+  "srcId": "200_ka_800085",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "菜鸡",
+  "pos": {
+   "x": -62.9,
+   "z": 10.8,
+   "h": 20.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800086",
+  "srcId": "200_ka_800086",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "菜鸡",
+  "pos": {
+   "x": -78.1,
+   "z": -12.4,
+   "h": 18.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800087",
+  "srcId": "200_ka_800087",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "菜鸡",
+  "pos": {
+   "x": -43.4,
+   "z": 35.1,
+   "h": 21.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800089",
+  "srcId": "200_ka_800089",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "哈加",
+  "pos": {
+   "x": 44.2,
+   "z": 13.8,
+   "h": 18.6
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500120.png",
+  "pets": [
+   500120
+  ],
+  "elems": [
+   2
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:ka_800120",
+  "srcId": "200_ka_800120",
+  "kind": "kibo",
+  "sub": "kibo_ambient",
+  "name": "乌尔",
+  "pos": {
+   "x": -20.1,
+   "z": -59.6,
+   "h": 22.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "常驻/环境互动奇波",
+  "icon": "icons/pets/tex_icon_pet_500072.png",
+  "pets": [
+   500072
+  ],
+  "elems": [
+   5
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:rb_101201",
+  "srcId": "200_rb_101201",
+  "kind": "chest",
+  "sub": "chest_silver",
+  "name": "银质宝箱候选点",
+  "pos": {
+   "x": 34.7,
+   "z": -75.9,
+   "h": 28.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外随机刷新银质宝箱（同组共 3 处候选点，随机刷新 1 处）",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:rb_101202",
+  "srcId": "200_rb_101202",
+  "kind": "chest",
+  "sub": "chest_silver",
+  "name": "银质宝箱候选点",
+  "pos": {
+   "x": 14.7,
+   "z": -99.0,
+   "h": 40.3
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外随机刷新银质宝箱（同组共 3 处候选点，随机刷新 1 处）",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:200:rb_101203",
+  "srcId": "200_rb_101203",
+  "kind": "chest",
+  "sub": "chest_silver",
+  "name": "银质宝箱候选点",
+  "pos": {
+   "x": -22.4,
+   "z": -22.7,
+   "h": 18.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外随机刷新银质宝箱（同组共 3 处候选点，随机刷新 1 处）",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ }
+]

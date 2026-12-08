@@ -1,0 +1,267 @@
+[
+ {
+  "uid": "ap:102:kb_200001",
+  "srcId": "102_kb_200001",
+  "kind": "kibo",
+  "sub": "kibo_wild",
+  "name": "水灵偶 / 水灵仔",
+  "pos": {
+   "x": 492.5,
+   "z": 299.9,
+   "h": 104.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外奇波刷新点",
+  "icon": "icons/pets/tex_icon_pet_500003.png",
+  "pets": [
+   500003,
+   500002
+  ],
+  "elems": [
+   6
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:kb_200002",
+  "srcId": "102_kb_200002",
+  "kind": "kibo",
+  "sub": "kibo_wild",
+  "name": "木灵朵 / 木灵苞",
+  "pos": {
+   "x": 507.0,
+   "z": 327.1,
+   "h": 104.3
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外奇波刷新点",
+  "icon": "icons/pets/tex_icon_pet_500047.png",
+  "pets": [
+   500047,
+   500046
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:kb_200003",
+  "srcId": "102_kb_200003",
+  "kind": "kibo",
+  "sub": "kibo_wild",
+  "name": "水灵偶 / 水灵仔",
+  "pos": {
+   "x": 563.4,
+   "z": 333.4,
+   "h": 103.7
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外奇波刷新点",
+  "icon": "icons/pets/tex_icon_pet_500003.png",
+  "pets": [
+   500003,
+   500002
+  ],
+  "elems": [
+   6
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:kb_200005",
+  "srcId": "102_kb_200005",
+  "kind": "kibo",
+  "sub": "kibo_wild",
+  "name": "菜鸡 / 苗鸡",
+  "pos": {
+   "x": 519.3,
+   "z": 290.3,
+   "h": 105.2
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外奇波刷新点",
+  "icon": "icons/pets/tex_icon_pet_500024.png",
+  "pets": [
+   500024,
+   500023
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:ch_200006",
+  "srcId": "102_ch_200006",
+  "kind": "chest",
+  "sub": "chest_wood",
+  "name": "木质宝箱",
+  "pos": {
+   "x": 518.9,
+   "z": 369.9,
+   "h": 103.6
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索木质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:ch_200023",
+  "srcId": "102_ch_200023",
+  "kind": "chest",
+  "sub": "chest_wood",
+  "name": "木质宝箱",
+  "pos": {
+   "x": 478.5,
+   "z": 364.9,
+   "h": 104.9
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索木质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:pz_200026",
+  "srcId": "102_pz_200026",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "花苞",
+  "pos": {
+   "x": 496.3,
+   "z": 315.0,
+   "h": 104.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 花苞",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:kb_200056",
+  "srcId": "102_kb_200056",
+  "kind": "kibo",
+  "sub": "kibo_wild",
+  "name": "木灵朵 / 木灵苞",
+  "pos": {
+   "x": 536.5,
+   "z": 394.5,
+   "h": 103.5
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外奇波刷新点",
+  "icon": "icons/pets/tex_icon_pet_500047.png",
+  "pets": [
+   500047,
+   500046
+  ],
+  "elems": [
+   4
+  ],
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:ch_300000",
+  "srcId": "102_ch_300000",
+  "kind": "chest",
+  "sub": "chest_iron",
+  "name": "铁质宝箱",
+  "pos": {
+   "x": 540.5,
+   "z": 337.7,
+   "h": 110.0
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "野外探索铁质宝箱",
+  "icon": null,
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ },
+ {
+  "uid": "ap:102:pz_300003",
+  "srcId": "102_pz_300003",
+  "kind": "puzzle",
+  "sub": "puzzle_kibo",
+  "name": "石壶嫩苗",
+  "pos": {
+   "x": 540.6,
+   "z": 331.7,
+   "h": 103.4
+  },
+  "layer": 0,
+  "layerSource": "auto",
+  "area": null,
+  "note": "奇波属性解谜机关 · 石壶嫩苗",
+  "icon": "icons/nodes/tex_icon_mapnode_playable_02.png",
+  "pets": null,
+  "elems": null,
+  "source": "external:nga-offline",
+  "confidence": 1.0,
+  "state": "active",
+  "firstSeen": null,
+  "lastVerified": null
+ }
+]

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>星原工具 · 页面设计总览</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;width:1440px;height:900px;overflow:hidden;background:#f9f4e1;color:#483423;
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
+  .wrap{padding:26px 30px 20px;height:100%;display:flex;flex-direction:column}
+  .head{display:flex;align-items:flex-end;gap:14px;margin-bottom:16px}
+  .logo{width:38px;height:38px;border-radius:12px;background:#483423;color:#f6edd8;display:grid;place-items:center;font-size:22px}
+  h1{font-size:25px;margin:0;letter-spacing:.6px}
+  .sub{font-size:11px;color:#7c644f;margin-top:5px}
+  .meta{margin-left:auto;display:flex;gap:7px}
+  .chip{font-size:9.5px;color:#7c644f;background:#efe6ce;border:1px solid #d8cbb0;border-radius:12px;padding:5px 9px}
+  .chip.dark{background:#483423;color:#fdfbf3;border-color:#483423}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;flex:1;min-height:0}
+  .gcard{position:relative;background:linear-gradient(145deg,#fffdf7,#f8f2e2);border:1px solid #d8cbb0;border-radius:16px;
+    box-shadow:0 8px 20px rgba(92,72,48,.08);overflow:hidden;text-decoration:none;color:inherit;display:flex;flex-direction:column;min-height:0}
+  .gcard img{width:100%;height:100%;object-fit:cover;object-position:top left;display:block}
+  .cap{position:absolute;left:0;right:0;bottom:0;padding:9px 12px 10px;display:flex;align-items:center;gap:7px;
+    background:rgba(255,253,247,.92);border-top:1px solid #e7dcc5;backdrop-filter:blur(6px)}
+  .cap b{font-size:11.5px}
+  .cap span{font-size:8.5px;color:#9a8570;margin-left:auto}
+  .num{width:20px;height:20px;border-radius:7px;background:#efe6ce;display:grid;place-items:center;font-size:8px;color:#8a6f4e}
+  .spec{padding:14px;display:flex;flex-direction:column;gap:9px}
+  .spec h2{font-size:12px;margin:0}
+  .swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+  .sw{height:32px;border-radius:7px;border:1px solid rgba(72,52,35,.08);display:flex;align-items:flex-end;padding:3px;font-size:6.5px;color:#fff}
+  .type{font-size:10px;line-height:1.6;color:#5e4630}
+  .type b{display:block;font-size:18px;line-height:1.1;margin-bottom:3px}
+  .rule{height:1px;background:#e7dcc5}
+  .foot{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:9px;color:#9a8570}
+  .foot b{color:#5e4630;font-weight:600}
+  .foot .right{margin-left:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="logo">✦</div>
+    <div><h1>星原工具 · 页面设计总览</h1><div class="sub">基于三进程框架与现有地图视觉语言 · 1440×900 · 首版 7 页</div></div>
+    <div class="meta"><span class="chip">WPF / .NET 10</span><span class="chip">WGC + OCR</span><span class="chip dark">v0.9 预览</span></div>
+  </div>
+
+  <div class="grid">
+    <a class="gcard" href="01-overview.html"><img src="01-总览.png"><div class="cap"><span class="num">01</span><b>总览</b><span>Dashboard</span></div></a>
+    <a class="gcard" href="02-onedragon.html"><img src="02-一条龙.png"><div class="cap"><span class="num">02</span><b>一条龙</b><span>TaskGraph</span></div></a>
+    <a class="gcard" href="03-realtime.html"><img src="03-实时辅助.png"><div class="cap"><span class="num">03</span><b>实时辅助</b><span>Overlay</span></div></a>
+    <a class="gcard" href="04-map.html"><img src="04-地图与路线.png"><div class="cap"><span class="num">04</span><b>地图与路线</b><span>Map / Route</span></div></a>
+    <a class="gcard" href="05-home.html"><img src="05-家园自动化.png"><div class="cap"><span class="num">05</span><b>家园自动化</b><span>Home</span></div></a>
+    <a class="gcard" href="06-gacha.html"><img src="06-抽卡分析.png"><div class="cap"><span class="num">06</span><b>抽卡分析</b><span>Gacha</span></div></a>
+    <a class="gcard" href="07-settings.html"><img src="07-设置与诊断.png"><div class="cap"><span class="num">07</span><b>设置与诊断</b><span>Settings</span></div></a>
+    <div class="gcard spec">
+      <h2>设计规范</h2>
+      <div class="swatches">
+        <div class="sw" style="background:#f9f4e1;color:#7c644f">F9F4E1</div>
+        <div class="sw" style="background:#fffdf7;color:#7c644f">FFFDF7</div>
+        <div class="sw" style="background:#483423">483423</div>
+        <div class="sw" style="background:#8a6f4e">8A6F4E</div>
+        <div class="sw" style="background:#d8cbb0;color:#5e4630">D8CBB0</div>
+      </div>
+      <div class="type"><b>Aa 星原</b>Microsoft YaHei UI<br>标题 24/700 · 卡片 12.5/700<br>正文 10.5–11 · 辅助 8.5–9.5</div>
+      <div class="rule"></div>
+      <div class="type" style="font-size:9px">圆角：窗口 12 · 卡片 16 · 胶囊 14<br>阴影：暖色低透明 · 边框 1px<br>状态：正常 / 等待 / 错误 / 信息</div>
+      <div style="margin-top:auto;display:flex;gap:5px"><span class="chip" style="font-size:8px">App</span><span class="chip" style="font-size:8px">Worker</span><span class="chip" style="font-size:8px">Locator</span></div>
+    </div>
+  </div>
+
+  <div class="foot"><span><b>交互原型：</b>直接点击任意页面打开 HTML</span><span>·</span><span>设计稿与源码分离，未改业务代码</span><span class="right">2026-12-07 · 星原工具</span></div>
+</div>
+</body></html>

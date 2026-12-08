@@ -1,0 +1,129 @@
+{
+  "schema": "aptool.map/1",
+  "game": "azurpromilia",
+  "gameVersion": "3278633",
+  "generatedAt": "2026-12-08T01:56:08",
+  "coordinateSystem": {
+    "plane": [
+      "x",
+      "z"
+    ],
+    "height": "h",
+    "unit": "world",
+    "note": "点位只存世界坐标；像素由 scenes/<id>.calibration 现算，底图可替换。"
+  },
+  "source": {
+    "name": "external:nga-offline-map",
+    "gameVersion": "3278633",
+    "internalOnly": true,
+    "note": "外部数据集，仅本地开发对照；对外分发前须自行重建点位。"
+  },
+  "scenes": [
+    {
+      "id": "100",
+      "name": "新芽山谷",
+      "meta": "scenes/100.json",
+      "points": "scenes/100.points.json",
+      "routes": "scenes/100.routes.json",
+      "counts": {
+        "points": 1341,
+        "byKind": {
+          "landmark": 40,
+          "kibo": 608,
+          "chest": 346,
+          "puzzle": 347
+        }
+      }
+    },
+    {
+      "id": "101",
+      "name": "弗利斯城邦",
+      "meta": "scenes/101.json",
+      "points": "scenes/101.points.json",
+      "routes": "scenes/101.routes.json",
+      "counts": {
+        "points": 1505,
+        "byKind": {
+          "landmark": 37,
+          "kibo": 781,
+          "chest": 343,
+          "puzzle": 344
+        }
+      }
+    },
+    {
+      "id": "200",
+      "name": "夏露露村",
+      "meta": "scenes/200.json",
+      "points": "scenes/200.points.json",
+      "routes": "scenes/200.routes.json",
+      "counts": {
+        "points": 78,
+        "byKind": {
+          "landmark": 6,
+          "chest": 15,
+          "puzzle": 12,
+          "kibo": 45
+        }
+      }
+    },
+    {
+      "id": "701",
+      "name": "家园",
+      "meta": "scenes/701.json",
+      "points": "scenes/701.points.json",
+      "routes": "scenes/701.routes.json",
+      "counts": {
+        "points": 4,
+        "byKind": {
+          "landmark": 2,
+          "kibo": 2
+        }
+      }
+    },
+    {
+      "id": "102",
+      "name": "未知林地",
+      "meta": "scenes/102.json",
+      "points": "scenes/102.points.json",
+      "routes": "scenes/102.routes.json",
+      "counts": {
+        "points": 10,
+        "byKind": {
+          "kibo": 5,
+          "chest": 3,
+          "puzzle": 2
+        }
+      }
+    }
+  ],
+  "totals": {
+    "points": 2938,
+    "scenes": 5
+  },
+  "basemaps": {
+    "maps/map_100.jpg": {
+      "file": "map_100.jpg",
+      "bytes": 3453170
+    },
+    "maps/map_101.jpg": {
+      "file": "map_101.jpg",
+      "bytes": 4440573
+    },
+    "maps/map_102.jpg": {
+      "file": "map_102.jpg",
+      "bytes": 348336
+    },
+    "maps/map_200.jpg": {
+      "file": "map_200.jpg",
+      "bytes": 853153
+    },
+    "maps/map_701.jpg": {
+      "file": "map_701.jpg",
+      "bytes": 776464
+    }
+  },
+  "issues": {
+    "duplicateUids": 0
+  }
+}

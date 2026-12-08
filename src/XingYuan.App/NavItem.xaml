@@ -1,0 +1,17 @@
+<UserControl x:Class="XingYuan.App.NavItem"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root">
+    <Border Height="38" CornerRadius="12" Margin="0,0,0,4" Background="Transparent">
+        <Grid Margin="11,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Label, ElementName=Root}" Foreground="{StaticResource Ink2Brush}" FontSize="12.5" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Background="{StaticResource ChipBrush}" CornerRadius="8" Padding="6,2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Badge, ElementName=Root}" FontSize="9" Foreground="{StaticResource DimBrush}" />
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

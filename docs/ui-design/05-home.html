@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>星原工具 · 家园自动化</title><link rel="stylesheet" href="styles.css"></head>
+<body data-page="home">
+<div class="screen">
+  <header id="titlebar"></header>
+  <div class="shell">
+    <aside id="sidebar"></aside>
+    <main class="main">
+      <div class="page-head">
+        <div><div class="page-title">家园自动化</div><div class="page-sub">收菜 · 补饲料 · 孵化 · 订单：按队列执行，奇波按岗位自动排班</div></div>
+        <div class="head-actions">
+          <span class="chip green"><span class="dot g"></span> 今日可收 12 项</span>
+          <span class="chip">下次成熟 08:12</span>
+          <button class="btn primary">开始收菜</button>
+        </div>
+      </div>
+
+      <section class="home-layout">
+        <div class="card home-map">
+          <img src="assets/home-scene.png" alt="家园场景">
+          <div class="home-chip" style="left:8%;top:12%"><b>农田区</b><span>3 块成熟 · 2 块生长中</span></div>
+          <div class="home-chip" style="left:38%;top:9%"><b>工坊</b><span>待收 2 项 · 可一键领取</span></div>
+          <div class="home-chip" style="right:12%;top:17%"><b>牧场</b><span>12 只奇波 · 饱食度 82%</span></div>
+          <div class="home-chip" style="left:32%;bottom:18%"><b>孵化棚</b><span>2 枚蛋 · 1 枚可收取</span></div>
+          <div class="home-chip" style="right:18%;bottom:12%"><b>订单看板</b><span>3 个可交付 · 预计 +2,400</span></div>
+          <div class="home-legend">
+            <span class="chip"><span class="dot g"></span> 可收取 7</span>
+            <span class="chip"><span class="dot y"></span> 生长中 4</span>
+            <span class="chip"><span class="dot"></span> 空闲 2</span>
+          </div>
+        </div>
+
+        <div class="home-side">
+          <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
+            <div class="card-head"><div class="card-title">收菜队列</div><span class="tag g">7 项可执行</span><span class="hint" style="margin-left:auto">自动排序</span></div>
+            <div class="queue" style="margin-top:4px">
+              <div class="q-row"><span class="qi">田</span><div><div class="qn">3 号田 · 金麦</div><div class="qs">成熟 · 预计 6 个</div></div><span class="tag g">就绪</span></div>
+              <div class="q-row"><span class="qi">田</span><div><div class="qn">1 号田 · 糖心包菜</div><div class="qs">成熟 · 预计 4 个</div></div><span class="tag g">就绪</span></div>
+              <div class="q-row"><span class="qi">牧</span><div><div class="qn">牧场 · 蛋 / 奶</div><div class="qs">可收取 3 项</div></div><span class="tag g">就绪</span></div>
+              <div class="q-row"><span class="qi">孵</span><div><div class="qn">孵化棚 · 2 号蛋</div><div class="qs">可收取 · 奇波「露露」</div></div><span class="tag g">就绪</span></div>
+              <div class="q-row"><span class="qi">坊</span><div><div class="qn">工坊 · 木板 / 砖</div><div class="qs">可领取 2 项</div></div><span class="tag g">就绪</span></div>
+              <div class="q-row"><span class="qi">订</span><div><div class="qn">订单 · 波波饼 ×8</div><div class="qs">可交付 · +1,200</div></div><span class="tag y">待确认</span></div>
+            </div>
+            <div style="margin-top:auto;padding:0 13px 8px">
+              <div class="hint" style="margin-bottom:5px">自动化策略</div>
+              <div class="kv" style="font-size:9.5px;margin-bottom:4px"><span>收菜后自动补种</span><b>高星种子优先</b></div>
+              <div class="kv" style="font-size:9.5px;margin-bottom:4px"><span>孵化后自动放蛋</span><b>已开启</b></div>
+              <div class="kv" style="font-size:9.5px"><span>饲料低于 30%</span><b>自动补充波波饼</b></div>
+            </div>
+            <div style="padding:0 13px 12px;display:flex;gap:6px">
+              <button class="btn primary" style="flex:1;justify-content:center">全部收取</button>
+              <button class="btn">跳过订单</button>
+            </div>
+          </div>
+
+          <div class="card" style="flex:0 0 272px;display:flex;flex-direction:column;min-height:0">
+            <div class="card-head"><div class="card-title">奇波排班</div><span class="tag">12 只在岗</span><span class="hint" style="margin-left:auto">按岗位</span></div>
+            <div class="roster">
+              <div class="kibo"><span class="av">木</span><div><div class="kn">河狸 · 木木</div><div class="ks">锯木台 · 生产值 82</div></div><span class="state">在岗</span></div>
+              <div class="kibo"><span class="av">水</span><div><div class="kn">水灵 · 露露</div><div class="ks">农田 · 浇水增益</div></div><span class="state">在岗</span></div>
+              <div class="kibo"><span class="av">手</span><div><div class="kn">巧手 · 阿砖</div><div class="ks">武器台 · 材料损耗 -8%</div></div><span class="state">在岗</span></div>
+              <div class="kibo"><span class="av">照</span><div><div class="kn">照料 · 绵绵</div><div class="ks">牧场 · 收集效率 +12%</div></div><span class="state">在岗</span></div>
+            </div>
+            <div style="padding:0 13px 12px"><button class="btn small" style="width:100%;justify-content:center">调整排班</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer id="statusbar"></footer>
+</div>
+<script src="app.js"></script>
+</body></html>

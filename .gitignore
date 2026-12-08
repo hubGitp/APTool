@@ -1,0 +1,23 @@
+# 构建产物
+bin/
+obj/
+artifacts/
+*.user
+
+# IDE / 编辑器
+.vs/
+.codebuddy/
+.idea/
+
+# 内置 Python 运行时（scripts/prepare-locator.ps1 可再生，不 Tracking）
+assets/python/
+
+# 第三方竞品源码（GPL，避免进入仓库历史；公开分发前按 docs/APC竞品对标优化方案.md §6 处理）
+vendor/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# 日志 / 临时
+*.log

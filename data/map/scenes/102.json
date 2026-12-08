@@ -1,0 +1,48 @@
+{
+  "id": "102",
+  "name": "未知林地",
+  "calibration": {
+    "imageSize": 2048,
+    "origin": {
+      "x": 350.0,
+      "z": 320.0
+    },
+    "span": {
+      "x": 1000.0,
+      "z": 1000.0
+    },
+    "rotation": 0
+  },
+  "bounds": {
+    "x": [
+      478.5,
+      563.4
+    ],
+    "z": [
+      290.3,
+      394.5
+    ],
+    "h": [
+      103.4,
+      110.0
+    ]
+  },
+  "basemap": {
+    "display": "_basemap-internal/map_102.jpg",
+    "match": "_basemap-internal/map_102.jpg",
+    "internalOnly": true
+  },
+  "counts": {
+    "points": 10,
+    "byKind": {
+      "kibo": 5,
+      "chest": 3,
+      "puzzle": 2
+    }
+  },
+  "quality": {
+    "stackedCells": 0,
+    "stackedPoints": 0,
+    "calibrationRoundTripError": 5e-05
+  }
+}

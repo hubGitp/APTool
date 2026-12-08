@@ -1,0 +1,1544 @@
+[
+ {
+  "id": 1,
+  "name": "星脉传送点",
+  "icon": "tex_icon_mapnode_csd",
+  "explored": true,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "星脉节点",
+    "icon": "tex_icon_mapnode_csd"
+   },
+   {
+    "id": 2,
+    "name": "简易节点",
+    "icon": "tex_icon_mapnode_cjcsd"
+   },
+   {
+    "id": 3,
+    "name": "跨地图传送点",
+    "icon": "tex_icon_mapnode_csd"
+   }
+  ]
+ },
+ {
+  "id": 2,
+  "name": "地图标记",
+  "icon": "tex_icon_mapnode_abbys_mapmark",
+  "explored": false,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "日度尘影·日渡塔遗迹",
+    "icon": "tex_icon_mapnode_abbys_mapmark"
+   },
+   {
+    "id": 2,
+    "name": "商人",
+    "icon": "tex_icon_mapnode_npcshop_grocery"
+   },
+   {
+    "id": 3,
+    "name": "地区委托",
+    "icon": "tex_icon_mapnode_jihuisuo"
+   },
+   {
+    "id": 4,
+    "name": "奇波对决中心",
+    "icon": "tex_icon_mapnode_kiboduelpvpcenter"
+   }
+  ]
+ },
+ {
+  "id": 3,
+  "name": "首领强敌",
+  "icon": "tex_icon_mapnode_400064",
+  "explored": true,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "强敌挑战",
+    "icon": "tex_icon_mapnode_320023"
+   },
+   {
+    "id": 2,
+    "name": "幻域兽挑战",
+    "icon": "tex_icon_mapnode_400085"
+   }
+  ]
+ },
+ {
+  "id": 4,
+  "name": "每日随机宝箱",
+  "icon": "tex_icon_mapnode_box",
+  "explored": false,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "每日随机宝箱",
+    "icon": "tex_icon_mapnode_box"
+   },
+   {
+    "id": 2,
+    "name": "宝箱怪",
+    "icon": "tex_icon_mapnode_box"
+   }
+  ]
+ },
+ {
+  "id": 5,
+  "name": "奇波栖息地",
+  "icon": "tex_icon_pet_500024_1",
+  "explored": false,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "010·嘟噜",
+    "icon": "tex_icon_pet_500132_1"
+   },
+   {
+    "id": 2,
+    "name": "012·苗鸡",
+    "icon": "tex_icon_pet_500023_1"
+   },
+   {
+    "id": 3,
+    "name": "013·菜鸡",
+    "icon": "tex_icon_pet_500024_1"
+   },
+   {
+    "id": 4,
+    "name": "014·椒鸡",
+    "icon": "tex_icon_pet_500817_1"
+   },
+   {
+    "id": 5,
+    "name": "015·辣鸡",
+    "icon": "tex_icon_pet_500818_1"
+   },
+   {
+    "id": 6,
+    "name": "016·蒜绒",
+    "icon": "tex_icon_pet_500896_1"
+   },
+   {
+    "id": 7,
+    "name": "017·蒜鸟",
+    "icon": "tex_icon_pet_500897_1"
+   },
+   {
+    "id": 8,
+    "name": "018·目绒兔",
+    "icon": "tex_icon_pet_500093_1"
+   },
+   {
+    "id": 9,
+    "name": "019·菇噜噜",
+    "icon": "tex_icon_pet_500213_1"
+   },
+   {
+    "id": 10,
+    "name": "020·火灵仔",
+    "icon": "tex_icon_pet_500005_1"
+   },
+   {
+    "id": 11,
+    "name": "021·火灵偶",
+    "icon": "tex_icon_pet_500006_1"
+   },
+   {
+    "id": 12,
+    "name": "022·焰灵偶",
+    "icon": "tex_icon_pet_500007_1"
+   },
+   {
+    "id": 13,
+    "name": "023·风灵仔",
+    "icon": "tex_icon_pet_500126_1"
+   },
+   {
+    "id": 14,
+    "name": "024·风灵偶",
+    "icon": "tex_icon_pet_500127_1"
+   },
+   {
+    "id": 15,
+    "name": "025·岚灵偶",
+    "icon": "tex_icon_pet_500128_1"
+   },
+   {
+    "id": 16,
+    "name": "026·木灵仔",
+    "icon": "tex_icon_pet_500147_1"
+   },
+   {
+    "id": 17,
+    "name": "027·木灵偶",
+    "icon": "tex_icon_pet_500148_1"
+   },
+   {
+    "id": 18,
+    "name": "028·蔓灵偶",
+    "icon": "tex_icon_pet_500149_1"
+   },
+   {
+    "id": 19,
+    "name": "029·冰灵仔",
+    "icon": "tex_icon_pet_500114_1"
+   },
+   {
+    "id": 20,
+    "name": "030·冰灵偶",
+    "icon": "tex_icon_pet_500115_1"
+   },
+   {
+    "id": 21,
+    "name": "031·霜灵偶",
+    "icon": "tex_icon_pet_500116_1"
+   },
+   {
+    "id": 22,
+    "name": "032·水灵仔",
+    "icon": "tex_icon_pet_500002_1"
+   },
+   {
+    "id": 23,
+    "name": "033·水灵偶",
+    "icon": "tex_icon_pet_500003_1"
+   },
+   {
+    "id": 24,
+    "name": "034·汐灵偶",
+    "icon": "tex_icon_pet_500004_1"
+   },
+   {
+    "id": 25,
+    "name": "035·雷灵仔",
+    "icon": "tex_icon_pet_500173_1"
+   },
+   {
+    "id": 26,
+    "name": "036·雷灵偶",
+    "icon": "tex_icon_pet_500174_1"
+   },
+   {
+    "id": 27,
+    "name": "037·电灵偶",
+    "icon": "tex_icon_pet_500175_1"
+   },
+   {
+    "id": 28,
+    "name": "038·哈加",
+    "icon": "tex_icon_pet_500120_1"
+   },
+   {
+    "id": 29,
+    "name": "039·叶冠驼",
+    "icon": "tex_icon_pet_500035_1"
+   },
+   {
+    "id": 30,
+    "name": "040·风灵苞",
+    "icon": "tex_icon_pet_500123_1"
+   },
+   {
+    "id": 31,
+    "name": "041·风灵朵",
+    "icon": "tex_icon_pet_500124_1"
+   },
+   {
+    "id": 32,
+    "name": "042·岚音花",
+    "icon": "tex_icon_pet_500125_1"
+   },
+   {
+    "id": 33,
+    "name": "043·木灵苞",
+    "icon": "tex_icon_pet_500046_1"
+   },
+   {
+    "id": 34,
+    "name": "044·木灵朵",
+    "icon": "tex_icon_pet_500047_1"
+   },
+   {
+    "id": 35,
+    "name": "045·蔓音花",
+    "icon": "tex_icon_pet_500048_1"
+   },
+   {
+    "id": 36,
+    "name": "046·雷灵苞",
+    "icon": "tex_icon_pet_500164_1"
+   },
+   {
+    "id": 37,
+    "name": "047·雷灵朵",
+    "icon": "tex_icon_pet_500165_1"
+   },
+   {
+    "id": 38,
+    "name": "048·电音花",
+    "icon": "tex_icon_pet_500166_1"
+   },
+   {
+    "id": 39,
+    "name": "049·火花雀",
+    "icon": "tex_icon_pet_500156_1"
+   },
+   {
+    "id": 40,
+    "name": "050·焰火雀",
+    "icon": "tex_icon_pet_500157_1"
+   },
+   {
+    "id": 41,
+    "name": "051·火烈鹰",
+    "icon": "tex_icon_pet_500158_1"
+   },
+   {
+    "id": 42,
+    "name": "052·柔风鹰",
+    "icon": "tex_icon_pet_500064_1"
+   },
+   {
+    "id": 43,
+    "name": "053·旋风鹰",
+    "icon": "tex_icon_pet_500353_1"
+   },
+   {
+    "id": 44,
+    "name": "054·风剪鹰",
+    "icon": "tex_icon_pet_500065_1"
+   },
+   {
+    "id": 45,
+    "name": "055·伶牙狼",
+    "icon": "tex_icon_pet_500092_1"
+   },
+   {
+    "id": 46,
+    "name": "056·迅狼",
+    "icon": "tex_icon_pet_500001_1"
+   },
+   {
+    "id": 47,
+    "name": "057·加多利",
+    "icon": "tex_icon_pet_500133_1"
+   },
+   {
+    "id": 48,
+    "name": "058·加杜",
+    "icon": "tex_icon_pet_500134_1"
+   },
+   {
+    "id": 49,
+    "name": "058·星彩加杜",
+    "icon": "tex_icon_pet_500134_1"
+   },
+   {
+    "id": 50,
+    "name": "059·棕木鹿",
+    "icon": "tex_icon_pet_500207_1"
+   },
+   {
+    "id": 51,
+    "name": "060·松野鹿",
+    "icon": "tex_icon_pet_500208_1"
+   },
+   {
+    "id": 52,
+    "name": "061·森境鹿",
+    "icon": "tex_icon_pet_500209_1"
+   },
+   {
+    "id": 53,
+    "name": "062·驮驮龙",
+    "icon": "tex_icon_pet_500206_1"
+   },
+   {
+    "id": 54,
+    "name": "063·萤萤",
+    "icon": "tex_icon_pet_500365_1"
+   },
+   {
+    "id": 55,
+    "name": "064·闪闪萤",
+    "icon": "tex_icon_pet_500366_1"
+   },
+   {
+    "id": 56,
+    "name": "065·晶晶萤",
+    "icon": "tex_icon_pet_500367_1"
+   },
+   {
+    "id": 57,
+    "name": "066·呼姆猴",
+    "icon": "tex_icon_pet_500129_1"
+   },
+   {
+    "id": 58,
+    "name": "067·环尾猴",
+    "icon": "tex_icon_pet_500130_1"
+   },
+   {
+    "id": 59,
+    "name": "068·环影猴",
+    "icon": "tex_icon_pet_500131_1"
+   },
+   {
+    "id": 60,
+    "name": "069·雾粘蛙",
+    "icon": "tex_icon_pet_500095_1"
+   },
+   {
+    "id": 61,
+    "name": "070·雾球蛙",
+    "icon": "tex_icon_pet_500096_1"
+   },
+   {
+    "id": 62,
+    "name": "071·小音浮",
+    "icon": "tex_icon_pet_500368_1"
+   },
+   {
+    "id": 63,
+    "name": "072·乐乐蛙",
+    "icon": "tex_icon_pet_500369_1"
+   },
+   {
+    "id": 64,
+    "name": "073·音霸蛙",
+    "icon": "tex_icon_pet_500370_1"
+   },
+   {
+    "id": 65,
+    "name": "074·噼啪丁",
+    "icon": "tex_icon_pet_500819_1"
+   },
+   {
+    "id": 66,
+    "name": "075·雷雷云",
+    "icon": "tex_icon_pet_500820_1"
+   },
+   {
+    "id": 67,
+    "name": "076·啵啵丁",
+    "icon": "tex_icon_pet_500357_1"
+   },
+   {
+    "id": 68,
+    "name": "077·绒绒云",
+    "icon": "tex_icon_pet_500358_1"
+   },
+   {
+    "id": 69,
+    "name": "078·焰羊羊",
+    "icon": "tex_icon_pet_500037_1"
+   },
+   {
+    "id": 70,
+    "name": "079·尾火羊",
+    "icon": "tex_icon_pet_500038_1"
+   },
+   {
+    "id": 71,
+    "name": "080·炎灼角羊",
+    "icon": "tex_icon_pet_500039_1"
+   },
+   {
+    "id": 72,
+    "name": "084·小岩蹄",
+    "icon": "tex_icon_pet_500467_1"
+   },
+   {
+    "id": 73,
+    "name": "085·重岩蹄",
+    "icon": "tex_icon_pet_500468_1"
+   },
+   {
+    "id": 74,
+    "name": "086·摩空球",
+    "icon": "tex_icon_pet_500371_1"
+   },
+   {
+    "id": 75,
+    "name": "087·焰翎龙",
+    "icon": "tex_icon_pet_500058_1"
+   },
+   {
+    "id": 76,
+    "name": "088·长尾啾",
+    "icon": "tex_icon_pet_500605_1"
+   },
+   {
+    "id": 77,
+    "name": "089·飞信雀",
+    "icon": "tex_icon_pet_500606_1"
+   },
+   {
+    "id": 78,
+    "name": "090·跳跳稻草人",
+    "icon": "tex_icon_pet_500469_1"
+   },
+   {
+    "id": 79,
+    "name": "091·秋日守望者",
+    "icon": "tex_icon_pet_500470_1"
+   },
+   {
+    "id": 80,
+    "name": "092·幽幽稻草人",
+    "icon": "tex_icon_pet_500815_1"
+   },
+   {
+    "id": 81,
+    "name": "093·暗夜守望者",
+    "icon": "tex_icon_pet_500816_1"
+   },
+   {
+    "id": 82,
+    "name": "095·茸茸鼠",
+    "icon": "tex_icon_pet_500247_1"
+   },
+   {
+    "id": 83,
+    "name": "096·球飞鼠",
+    "icon": "tex_icon_pet_500248_1"
+   },
+   {
+    "id": 84,
+    "name": "097·绒翼鼠",
+    "icon": "tex_icon_pet_500249_1"
+   },
+   {
+    "id": 85,
+    "name": "098·普隆",
+    "icon": "tex_icon_pet_500135_1"
+   },
+   {
+    "id": 86,
+    "name": "099·磐甲兽",
+    "icon": "tex_icon_pet_500137_1"
+   },
+   {
+    "id": 87,
+    "name": "100·滚地犰",
+    "icon": "tex_icon_pet_500083_1"
+   },
+   {
+    "id": 88,
+    "name": "101·覆甲犰",
+    "icon": "tex_icon_pet_500084_1"
+   },
+   {
+    "id": 89,
+    "name": "102·熔岩犰",
+    "icon": "tex_icon_pet_500085_1"
+   },
+   {
+    "id": 90,
+    "name": "103·岩甲蜥",
+    "icon": "tex_icon_pet_500051_1"
+   },
+   {
+    "id": 91,
+    "name": "104·穿甲蜥",
+    "icon": "tex_icon_pet_500052_1"
+   },
+   {
+    "id": 92,
+    "name": "105·钻山蜥",
+    "icon": "tex_icon_pet_500053_1"
+   },
+   {
+    "id": 93,
+    "name": "106·红宝虫",
+    "icon": "tex_icon_pet_500138_1"
+   },
+   {
+    "id": 94,
+    "name": "107·赤晶甲",
+    "icon": "tex_icon_pet_500139_1"
+   },
+   {
+    "id": 95,
+    "name": "108·炎晶甲",
+    "icon": "tex_icon_pet_500140_1"
+   },
+   {
+    "id": 96,
+    "name": "109·蓝宝刺",
+    "icon": "tex_icon_pet_500713_1"
+   },
+   {
+    "id": 97,
+    "name": "110·蓝角刺",
+    "icon": "tex_icon_pet_500714_1"
+   },
+   {
+    "id": 98,
+    "name": "111·蓝晶刺",
+    "icon": "tex_icon_pet_500715_1"
+   },
+   {
+    "id": 99,
+    "name": "112·兔耳鳐",
+    "icon": "tex_icon_pet_500066_1"
+   },
+   {
+    "id": 100,
+    "name": "113·飞鳐",
+    "icon": "tex_icon_pet_500067_1"
+   },
+   {
+    "id": 101,
+    "name": "114·星鳐",
+    "icon": "tex_icon_pet_500068_1"
+   },
+   {
+    "id": 102,
+    "name": "115·小星喵",
+    "icon": "tex_icon_pet_500117_1"
+   },
+   {
+    "id": 103,
+    "name": "116·落星猫",
+    "icon": "tex_icon_pet_500118_1"
+   },
+   {
+    "id": 104,
+    "name": "117·小暮鸮",
+    "icon": "tex_icon_pet_500354_1"
+   },
+   {
+    "id": 105,
+    "name": "118·夜猫鸮",
+    "icon": "tex_icon_pet_500355_1"
+   },
+   {
+    "id": 106,
+    "name": "119·竖耳蝠",
+    "icon": "tex_icon_pet_500179_1"
+   },
+   {
+    "id": 107,
+    "name": "120·嘻哈蝠",
+    "icon": "tex_icon_pet_500180_1"
+   },
+   {
+    "id": 108,
+    "name": "121·笑面蝠",
+    "icon": "tex_icon_pet_500181_1"
+   },
+   {
+    "id": 109,
+    "name": "122·小黑小白",
+    "icon": "tex_icon_pet_500557_1"
+   },
+   {
+    "id": 110,
+    "name": "123·黑白无安",
+    "icon": "tex_icon_pet_500558_1"
+   },
+   {
+    "id": 111,
+    "name": "124·燃喵",
+    "icon": "tex_icon_pet_500214_1"
+   },
+   {
+    "id": 112,
+    "name": "125·炎豹",
+    "icon": "tex_icon_pet_500215_1"
+   },
+   {
+    "id": 113,
+    "name": "126·烈豹",
+    "icon": "tex_icon_pet_500216_1"
+   },
+   {
+    "id": 114,
+    "name": "127·浮云",
+    "icon": "tex_icon_pet_500399_1"
+   },
+   {
+    "id": 115,
+    "name": "128·咩嗷仔",
+    "icon": "tex_icon_pet_500599_1"
+   },
+   {
+    "id": 116,
+    "name": "129·咩呜狼",
+    "icon": "tex_icon_pet_500600_1"
+   },
+   {
+    "id": 117,
+    "name": "130·羊面悍狼",
+    "icon": "tex_icon_pet_500601_1"
+   },
+   {
+    "id": 118,
+    "name": "131·火岩灵",
+    "icon": "tex_icon_pet_500211_1"
+   },
+   {
+    "id": 119,
+    "name": "132·火岩卫",
+    "icon": "tex_icon_pet_500212_1"
+   },
+   {
+    "id": 120,
+    "name": "133·水岩灵",
+    "icon": "tex_icon_pet_500097_1"
+   },
+   {
+    "id": 121,
+    "name": "134·水岩卫",
+    "icon": "tex_icon_pet_500098_1"
+   },
+   {
+    "id": 122,
+    "name": "135·耶罗达",
+    "icon": "tex_icon_pet_500932_1"
+   },
+   {
+    "id": 123,
+    "name": "136·黄羽阿尔比",
+    "icon": "tex_icon_pet_500933_1"
+   },
+   {
+    "id": 124,
+    "name": "137·布鲁达",
+    "icon": "tex_icon_pet_500186_1"
+   },
+   {
+    "id": 125,
+    "name": "138·蓝羽西格尼",
+    "icon": "tex_icon_pet_500187_1"
+   },
+   {
+    "id": 126,
+    "name": "139·粒粒蜥",
+    "icon": "tex_icon_pet_500419_1"
+   },
+   {
+    "id": 127,
+    "name": "140·粒扎德",
+    "icon": "tex_icon_pet_500420_1"
+   },
+   {
+    "id": 128,
+    "name": "141·粒粒大王",
+    "icon": "tex_icon_pet_500421_1"
+   },
+   {
+    "id": 129,
+    "name": "142·稚牙虎",
+    "icon": "tex_icon_pet_500254_1"
+   },
+   {
+    "id": 130,
+    "name": "143·尖牙虎",
+    "icon": "tex_icon_pet_500255_1"
+   },
+   {
+    "id": 131,
+    "name": "144·利牙虎",
+    "icon": "tex_icon_pet_500256_1"
+   },
+   {
+    "id": 132,
+    "name": "145·猪古力",
+    "icon": "tex_icon_pet_500057_1"
+   },
+   {
+    "id": 133,
+    "name": "146·拉加野猪",
+    "icon": "tex_icon_pet_500025_1"
+   },
+   {
+    "id": 134,
+    "name": "147·铁鬃霸主",
+    "icon": "tex_icon_pet_500231_1"
+   },
+   {
+    "id": 135,
+    "name": "148·猪勇力",
+    "icon": "tex_icon_pet_500812_1"
+   },
+   {
+    "id": 136,
+    "name": "149·灼加野猪",
+    "icon": "tex_icon_pet_500813_1"
+   },
+   {
+    "id": 137,
+    "name": "150·炎鬃霸主",
+    "icon": "tex_icon_pet_500814_1"
+   },
+   {
+    "id": 138,
+    "name": "151·木兜兜",
+    "icon": "tex_icon_pet_500516_1"
+   },
+   {
+    "id": 139,
+    "name": "152·林蓬蓬",
+    "icon": "tex_icon_pet_500517_1"
+   },
+   {
+    "id": 140,
+    "name": "153·森浮浮",
+    "icon": "tex_icon_pet_500518_1"
+   },
+   {
+    "id": 141,
+    "name": "154·爆爆鲨",
+    "icon": "tex_icon_pet_500293_1"
+   },
+   {
+    "id": 142,
+    "name": "155·烈猛鲨",
+    "icon": "tex_icon_pet_500294_1"
+   },
+   {
+    "id": 143,
+    "name": "156·猎燃狂鲨",
+    "icon": "tex_icon_pet_500295_1"
+   },
+   {
+    "id": 144,
+    "name": "160·铁球蜥",
+    "icon": "tex_icon_pet_500040_1"
+   },
+   {
+    "id": 145,
+    "name": "161·三角蜥",
+    "icon": "tex_icon_pet_500041_1"
+   },
+   {
+    "id": 146,
+    "name": "162·角斗蜥",
+    "icon": "tex_icon_pet_500042_1"
+   },
+   {
+    "id": 147,
+    "name": "163·雷咚咚",
+    "icon": "tex_icon_pet_500576_1"
+   },
+   {
+    "id": 148,
+    "name": "164·雷冠牦",
+    "icon": "tex_icon_pet_500082_1"
+   },
+   {
+    "id": 149,
+    "name": "168·小浮蝶",
+    "icon": "tex_icon_pet_500043_1"
+   },
+   {
+    "id": 150,
+    "name": "169·浮蝶",
+    "icon": "tex_icon_pet_500044_1"
+   },
+   {
+    "id": 151,
+    "name": "170·幻蝶",
+    "icon": "tex_icon_pet_500045_1"
+   },
+   {
+    "id": 152,
+    "name": "171·森彩灵蝶",
+    "icon": "tex_icon_pet_500185_1"
+   },
+   {
+    "id": 153,
+    "name": "172·小夜蝠",
+    "icon": "tex_icon_pet_500573_1"
+   },
+   {
+    "id": 154,
+    "name": "173·夜蝠",
+    "icon": "tex_icon_pet_500574_1"
+   },
+   {
+    "id": 155,
+    "name": "174·影蝠",
+    "icon": "tex_icon_pet_500575_1"
+   },
+   {
+    "id": 156,
+    "name": "175·怯影之翼",
+    "icon": "tex_icon_pet_500360_1"
+   },
+   {
+    "id": 157,
+    "name": "187·库库",
+    "icon": "tex_icon_pet_500304_1"
+   },
+   {
+    "id": 158,
+    "name": "188·库库尔",
+    "icon": "tex_icon_pet_500305_1"
+   },
+   {
+    "id": 159,
+    "name": "189·库库尔克",
+    "icon": "tex_icon_pet_500306_1"
+   },
+   {
+    "id": 160,
+    "name": "196·柯瑞夏",
+    "icon": "tex_icon_pet_500537_1"
+   },
+   {
+    "id": 161,
+    "name": "197·阿玛尔蒂亚",
+    "icon": "tex_icon_pet_500364_1"
+   },
+   {
+    "id": 162,
+    "name": "199·星云伊欧",
+    "icon": "tex_icon_pet_500220_1"
+   },
+   {
+    "id": 163,
+    "name": "200·绒心布里尼",
+    "icon": "tex_icon_pet_500313_1"
+   }
+  ]
+ },
+ {
+  "id": 6,
+  "name": "奇波蛋",
+  "icon": "tex_icon_mapnode_kiboegg",
+  "explored": false,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "神秘的蛋",
+    "icon": "tex_icon_mapnode_kiboegg"
+   },
+   {
+    "id": 2,
+    "name": "普通的恩赞奇波蛋",
+    "icon": "tex_icon_petegg_11"
+   },
+   {
+    "id": 3,
+    "name": "火花雀蛋",
+    "icon": "tex_icon_petegg_huo02"
+   },
+   {
+    "id": 4,
+    "name": "苗鸡蛋",
+    "icon": "tex_icon_petegg_mu02"
+   },
+   {
+    "id": 5,
+    "name": "小浮蝶蛋",
+    "icon": "tex_icon_petegg_feng02"
+   },
+   {
+    "id": 6,
+    "name": "目绒兔蛋",
+    "icon": "tex_icon_petegg_guang02"
+   },
+   {
+    "id": 7,
+    "name": "岩甲蜥蛋",
+    "icon": "tex_icon_petegg_di02"
+   },
+   {
+    "id": 8,
+    "name": "柔风鹰蛋",
+    "icon": "tex_icon_petegg_feng02"
+   },
+   {
+    "id": 9,
+    "name": "菇噜噜蛋",
+    "icon": "tex_icon_petegg_an02"
+   },
+   {
+    "id": 10,
+    "name": "铁球蜥蛋",
+    "icon": "tex_icon_petegg_di02"
+   },
+   {
+    "id": 11,
+    "name": "嘟噜蛋",
+    "icon": "tex_icon_petegg_di02"
+   },
+   {
+    "id": 12,
+    "name": "加多利蛋",
+    "icon": "tex_icon_petegg_di02"
+   },
+   {
+    "id": 13,
+    "name": "布鲁达蛋",
+    "icon": "tex_icon_petegg_shui02"
+   }
+  ]
+ },
+ {
+  "id": 7,
+  "name": "生活采集",
+  "icon": "tex_icon_item_crop03",
+  "explored": false,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "食材",
+    "icon": "tex_icon_item_crop03",
+    "items": [
+     {
+      "id": 1,
+      "name": "普通糖心包菜",
+      "icon": "tex_icon_item_crop03"
+     },
+     {
+      "id": 2,
+      "name": "普通新月薯",
+      "icon": "tex_icon_item_crop07"
+     },
+     {
+      "id": 3,
+      "name": "普通狼椒",
+      "icon": "tex_icon_item_crop08"
+     },
+     {
+      "id": 4,
+      "name": "普通丰盈玉米",
+      "icon": "tex_icon_item_crop02"
+     },
+     {
+      "id": 5,
+      "name": "普通红茄",
+      "icon": "tex_icon_item_crop10"
+     },
+     {
+      "id": 6,
+      "name": "普通脆心红萝",
+      "icon": "tex_icon_item_crop05"
+     },
+     {
+      "id": 7,
+      "name": "普通金麦",
+      "icon": "tex_icon_item_crop01"
+     },
+     {
+      "id": 8,
+      "name": "鹰咬豆",
+      "icon": "tex_icon_item_eaglebeans"
+     },
+     {
+      "id": 9,
+      "name": "普通水灵瓜",
+      "icon": "tex_icon_item_crop06"
+     },
+     {
+      "id": 10,
+      "name": "普通派派",
+      "icon": "tex_icon_item_crop13"
+     },
+     {
+      "id": 11,
+      "name": "普通金沙南瓜",
+      "icon": "tex_icon_item_crop04"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "name": "建材",
+    "icon": "tex_icon_item_ore13",
+    "items": [
+     {
+      "id": 1,
+      "name": "焰光石原石",
+      "icon": "tex_icon_item_ore13"
+     },
+     {
+      "id": 2,
+      "name": "尘石",
+      "icon": "tex_icon_item_stone01"
+     },
+     {
+      "id": 3,
+      "name": "软木",
+      "icon": "tex_icon_item_wood01"
+     },
+     {
+      "id": 4,
+      "name": "细碎的星结之辉",
+      "icon": "tex_icon_item_capturematerial01"
+     },
+     {
+      "id": 5,
+      "name": "纤维",
+      "icon": "tex_icon_item_fibre05"
+     },
+     {
+      "id": 6,
+      "name": "闪硝矿",
+      "icon": "tex_icon_item_stone05"
+     },
+     {
+      "id": 7,
+      "name": "苍火黄矿",
+      "icon": "tex_icon_item_ore16"
+     },
+     {
+      "id": 8,
+      "name": "镜铁矿",
+      "icon": "tex_icon_item_ore03"
+     },
+     {
+      "id": 9,
+      "name": "空铁矿",
+      "icon": "tex_icon_item_ore17"
+     },
+     {
+      "id": 10,
+      "name": "坚岩",
+      "icon": "tex_icon_item_stone02"
+     },
+     {
+      "id": 11,
+      "name": "云棉",
+      "icon": "tex_icon_item_crop12"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "name": "浆果",
+    "icon": "tex_icon_item_fruit07",
+    "items": [
+     {
+      "id": 1,
+      "name": "斑红菇",
+      "icon": "tex_icon_item_fruit07"
+     },
+     {
+      "id": 2,
+      "name": "汁石",
+      "icon": "tex_icon_item_fruit01"
+     },
+     {
+      "id": 3,
+      "name": "红果",
+      "icon": "tex_icon_item_fruit04"
+     },
+     {
+      "id": 4,
+      "name": "苦阳果",
+      "icon": "tex_icon_item_fruit03"
+     },
+     {
+      "id": 5,
+      "name": "桃荔子",
+      "icon": "tex_icon_item_fruit05"
+     },
+     {
+      "id": 6,
+      "name": "赤化汁石",
+      "icon": "tex_icon_item_fieldxysg02"
+     },
+     {
+      "id": 7,
+      "name": "清月果",
+      "icon": "tex_icon_item_fruit06"
+     },
+     {
+      "id": 8,
+      "name": "晶幽莓",
+      "icon": "tex_icon_item_fruit02"
+     },
+     {
+      "id": 9,
+      "name": "雾荧蕈",
+      "icon": "tex_icon_item_fieldxysg01"
+     }
+    ]
+   },
+   {
+    "id": 4,
+    "name": "药材",
+    "icon": "tex_icon_item_drug07",
+    "items": [
+     {
+      "id": 1,
+      "name": "喵须草",
+      "icon": "tex_icon_item_drug07"
+     },
+     {
+      "id": 2,
+      "name": "空之莲",
+      "icon": "tex_icon_item_drug04"
+     },
+     {
+      "id": 3,
+      "name": "夜明菇",
+      "icon": "tex_icon_item_drug08"
+     },
+     {
+      "id": 4,
+      "name": "曼德龙草",
+      "icon": "tex_icon_item_drug01"
+     },
+     {
+      "id": 5,
+      "name": "水霖花",
+      "icon": "tex_icon_item_drug02"
+     },
+     {
+      "id": 6,
+      "name": "震雷果",
+      "icon": "tex_icon_item_drug06"
+     },
+     {
+      "id": 7,
+      "name": "霜狼茅",
+      "icon": "tex_icon_item_drug05"
+     },
+     {
+      "id": 8,
+      "name": "余烬菇",
+      "icon": "tex_icon_item_drug03"
+     },
+     {
+      "id": 9,
+      "name": "薰影草",
+      "icon": "tex_icon_item_drug09"
+     }
+    ]
+   },
+   {
+    "id": 5,
+    "name": "花卉",
+    "icon": "tex_icon_item_collection037",
+    "items": [
+     {
+      "id": 1,
+      "name": "岚灵花",
+      "icon": "tex_icon_item_collection037"
+     },
+     {
+      "id": 2,
+      "name": "飞燕花",
+      "icon": "tex_icon_item_collection038"
+     },
+     {
+      "id": 3,
+      "name": "金露花",
+      "icon": "tex_icon_item_collection036"
+     },
+     {
+      "id": 4,
+      "name": "加杜莲",
+      "icon": "tex_icon_item_collection039"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": 8,
+  "name": "奇波对决",
+  "icon": "tex_icon_hero_m_700283",
+  "explored": true,
+  "subcategories": []
+ },
+ {
+  "id": 9,
+  "name": "阅读物",
+  "icon": "tex_icon_readings_charlulu03",
+  "explored": true,
+  "subcategories": []
+ },
+ {
+  "id": 10,
+  "name": "野外采集建筑",
+  "icon": "tex_icon_mapnode_wood03",
+  "explored": true,
+  "subcategories": []
+ },
+ {
+  "id": 11,
+  "name": "修复建筑",
+  "icon": "tex_icon_build_hud_repair",
+  "explored": true,
+  "subcategories": []
+ },
+ {
+  "id": 12,
+  "name": "乌咪",
+  "icon": "tex_icon_mapnode_wumi",
+  "explored": true,
+  "subcategories": []
+ },
+ {
+  "id": 13,
+  "name": "星律",
+  "icon": "tex_icon_mapnode_oculus",
+  "explored": true,
+  "subcategories": []
+ },
+ {
+  "id": 14,
+  "name": "探索挑战",
+  "icon": "tex_icon_mapnode_playable_01",
+  "explored": true,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "坐骑挑战",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 2,
+    "name": "苏亚化挑战",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 3,
+    "name": "指路草引路",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 4,
+    "name": "巡灵踏板",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 5,
+    "name": "辉印祭坛",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 6,
+    "name": "奇波群落",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 7,
+    "name": "寻觅潜影",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 8,
+    "name": "拍照点",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 9,
+    "name": "解救奇波",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 10,
+    "name": "怪物宝箱",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 11,
+    "name": "息灵的游戏",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 12,
+    "name": "变身菜鸡",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 13,
+    "name": "祭火之坛",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 14,
+    "name": "遗碑方阵",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 15,
+    "name": "列序石柱",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 16,
+    "name": "洄洇鸟",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 17,
+    "name": "祖赞卡之梯",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 18,
+    "name": "花灵演奏",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 19,
+    "name": "锁芯校准",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 20,
+    "name": "鸣雷之门",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 21,
+    "name": "嘟噜回巢",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 22,
+    "name": "涌现的息灵",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 23,
+    "name": "滚地飞犰",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 24,
+    "name": "深藏器中·乌咪",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 25,
+    "name": "守护稻草人",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 26,
+    "name": "数浮云",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 27,
+    "name": "隐藏宝箱",
+    "icon": "tex_icon_mapnode_playable_01"
+   },
+   {
+    "id": 28,
+    "name": "奇波好伙伴",
+    "icon": "tex_icon_mapnode_playable_01"
+   }
+  ]
+ },
+ {
+  "id": 15,
+  "name": "奇波解谜",
+  "icon": "tex_icon_mapnode_playable_02",
+  "explored": true,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "木桩息灵",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 2,
+    "name": "石壶嫩苗",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 3,
+    "name": "缠绕石碑",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 4,
+    "name": "许愿池",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 5,
+    "name": "花苞",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 6,
+    "name": "空洞石碑",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 7,
+    "name": "烛台景观",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 8,
+    "name": "缺损壁画",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 9,
+    "name": "碎裂雕像",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 10,
+    "name": "菜鸡喷泉",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 11,
+    "name": "石堆息灵",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 12,
+    "name": "流水神龛",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 13,
+    "name": "传送石门",
+    "icon": "tex_icon_mapnode_playable_02"
+   },
+   {
+    "id": 14,
+    "name": "未分类",
+    "icon": "tex_icon_mapnode_playable_02"
+   }
+  ]
+ },
+ {
+  "id": 16,
+  "name": "固定宝箱",
+  "icon": "tex_icon_mapnode_firstchest",
+  "explored": true,
+  "subcategories": [
+   {
+    "id": 1,
+    "name": "木质宝箱",
+    "icon": "tex_icon_mapnode_firstchest"
+   },
+   {
+    "id": 2,
+    "name": "铁质宝箱",
+    "icon": "tex_icon_mapnode_firstchest"
+   },
+   {
+    "id": 3,
+    "name": "金质宝箱",
+    "icon": "tex_icon_mapnode_firstchest"
+   },
+   {
+    "id": 4,
+    "name": "锁链宝箱",
+    "icon": "tex_icon_mapnode_firstchest"
+   }
+  ]
+ }
+]

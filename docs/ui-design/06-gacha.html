@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>星原工具 · 抽卡分析</title><link rel="stylesheet" href="styles.css"></head>
+<body data-page="gacha">
+<div class="screen">
+  <header id="titlebar"></header>
+  <div class="shell">
+    <aside id="sidebar"></aside>
+    <main class="main">
+      <div class="page-head">
+        <div><div class="page-title">抽卡分析</div><div class="page-sub">导入记录 · 保底统计 · 出金曲线 · 不读取网络、不接触账号</div></div>
+        <div class="head-actions">
+          <span class="chip">卡池：绯影入怀</span>
+          <span class="chip green"><span class="dot g"></span> 已同步 186 抽</span>
+          <button class="btn">导出报告</button>
+        </div>
+      </div>
+
+      <section class="gacha-stats">
+        <div class="card stat"><div class="k">总抽数</div><div class="v">186</div><div class="s">限定池 142 · 常驻 44</div></div>
+        <div class="card stat"><div class="k">五星</div><div class="v" style="color:#a97a35">3</div><div class="s">出金率 1.61%</div></div>
+        <div class="card stat"><div class="k">平均出金</div><div class="v">62<small>抽</small></div><div class="s">最欧 21 · 最非 78</div></div>
+        <div class="card stat"><div class="k">下个保底</div><div class="v">14<small>抽</small></div><div class="s">当前垫 66 / 80</div></div>
+      </section>
+
+      <section class="gacha-main">
+        <div class="card chart-card">
+          <div class="between"><div><div class="card-title">出金分布</div><div class="card-sub">按抽数区间统计 · 最近 186 抽</div></div><span class="tag y">五星 3</span></div>
+          <div class="bars">
+            <div class="bar-col"><div class="bar" style="height:18%"></div><span class="lbl">1-10</span></div>
+            <div class="bar-col"><div class="bar" style="height:30%"></div><span class="lbl">11-20</span></div>
+            <div class="bar-col"><div class="bar gold" style="height:82%"></div><span class="lbl">21-30</span></div>
+            <div class="bar-col"><div class="bar" style="height:40%"></div><span class="lbl">31-40</span></div>
+            <div class="bar-col"><div class="bar" style="height:26%"></div><span class="lbl">41-50</span></div>
+            <div class="bar-col"><div class="bar gold" style="height:64%"></div><span class="lbl">51-60</span></div>
+            <div class="bar-col"><div class="bar" style="height:34%"></div><span class="lbl">61-70</span></div>
+            <div class="bar-col"><div class="bar gold" style="height:94%"></div><span class="lbl">71-80</span></div>
+            <div class="bar-col"><div class="bar" style="height:16%"></div><span class="lbl">81+</span></div>
+          </div>
+          <div class="legend"><span><i style="background:#c49a5a"></i>五星出金</span><span><i style="background:#8a6f4e"></i>其他</span><span style="margin-left:auto;color:var(--faint)">保底线 80 抽</span></div>
+          <div class="hr" style="margin:11px 0 0"></div>
+          <div class="history" style="margin-top:2px">
+            <div class="hrow head"><span>角色 / 物品</span><span>卡池</span><span>抽数</span><span class="pity">垫抽</span></div>
+            <div class="hrow"><span class="name">花之舞（猛攻）</span><span>绯影入怀</span><span class="rarity">78</span><span class="pity">78</span></div>
+            <div class="hrow"><span class="name">折纸寄情（猛攻）</span><span>绯影入怀</span><span>42</span><span class="pity">42</span></div>
+            <div class="hrow"><span class="name">未来之星（增幅）</span><span>常驻</span><span class="rarity">21</span><span class="pity">21</span></div>
+            <div class="hrow"><span class="name">星彩·浮云</span><span>常驻</span><span>66</span><span class="pity">66</span></div>
+            <div class="hrow"><span class="name">花之舞（猛攻）</span><span>绯影入怀</span><span>74</span><span class="pity">74</span></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px">
+            <div class="dstat"><div class="k">本池已投入</div><div class="v">142 抽</div></div>
+            <div class="dstat"><div class="k">距保底</div><div class="v">14 抽</div></div>
+            <div class="dstat"><div class="k">预计星石</div><div class="v">2,240</div></div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:13px;min-height:0">
+          <div class="card import-card" style="flex:0 0 238px">
+            <div class="between"><div class="card-title">导入抽卡记录</div><span class="tag b">本地解析</span></div>
+            <div class="dropzone">
+              <div class="di">⇩</div>
+              <b>拖入 JSON / CSV，或选择文件</b>
+              <span>支持官方导出、截图识别结果<br>不读取游戏网络与账号凭证</span>
+            </div>
+            <div class="row" style="margin-top:9px"><button class="btn primary" style="flex:1;justify-content:center">选择文件</button><button class="btn">从截图识别</button></div>
+            <div class="import-note">最近导入：2026-12-06 22:14 · 186 条 · 校验通过。重复记录会自动去重。</div>
+          </div>
+
+          <div class="card" style="flex:1;padding:13px;display:flex;flex-direction:column;min-height:0">
+            <div class="between"><div class="card-title">欧非趋势</div><span class="tag">近 6 个卡池</span></div>
+            <div style="margin-top:9px;display:flex;flex-direction:column;gap:8px">
+              <div><div class="between" style="font-size:9.5px;margin-bottom:3px"><span>绯影入怀</span><span class="faint">62 抽 / 五星</span></div><div class="progress"><i style="width:78%"></i></div></div>
+              <div><div class="between" style="font-size:9.5px;margin-bottom:3px"><span>常驻 · 星彩</span><span class="faint">66 抽 / 五星</span></div><div class="progress"><i style="width:82%"></i></div></div>
+              <div><div class="between" style="font-size:9.5px;margin-bottom:3px"><span>新手池</span><span class="faint">21 抽 / 五星</span></div><div class="progress"><i style="width:26%"></i></div></div>
+            </div>
+            <div class="hr" style="margin:11px 0"></div>
+            <div class="hint">统计口径：五星出金按“获得五星时的累计抽数”计算；跨池保底按官方规则合并。数据仅保存在本机 SQLite。</div>
+            <div style="margin-top:12px;background:rgba(239,230,206,.4);border:1px solid var(--line2);border-radius:10px;padding:9px">
+              <div class="between" style="font-size:9.5px"><span>距离保底</span><b style="color:#a97a35">14 抽</b></div>
+              <div class="hint" style="margin-top:4px">按当前星石与每日产出，约 3 天可补足；建议先保留，不跨池垫抽。</div>
+            </div>
+            <div style="margin-top:auto"><button class="btn small" style="width:100%;justify-content:center">查看完整记录</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer id="statusbar"></footer>
+</div>
+<script src="app.js"></script>
+</body></html>
