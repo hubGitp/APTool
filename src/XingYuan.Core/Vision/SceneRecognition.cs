@@ -113,6 +113,11 @@ public sealed class SceneAnchorSet
     /// <summary>
     /// 把帧上的一块矩形采样成统一网格的灰度图。矩形是参考系坐标，先按帧宽高等比投影，
     /// 天然支持 1080p / 4K / 窗口化后的任意客户区尺寸。
+    ///
+    /// 采样的是「格尺度梯度幅度」而不是亮度本身：HUD 上的图标、文字在格尺度上有陡峭边缘，
+    /// 而背后的 3D 场景在同一尺度上是低频的。直接用亮度做 ZNCC，同一排图标在草地/岩壁/
+    /// 紫花背景下分数能从 1.00 掉到 0.13——差异全来自背景不是 HUD；换成粗梯度后，
+    /// 背景被高通滤掉，HUD 结构主导分数。
     /// </summary>
     public static byte[] SampleGrid(FrameBuffer frame, RectI referenceRect)
     {
@@ -129,27 +134,46 @@ public sealed class SceneAnchorSet
         var fw = referenceRect.Width * sx;
         var fh = referenceRect.Height * sy;
 
-        for (var gy = 0; gy < GridHeight; gy++)
+        // 先取 (32+1)×(18+1) 个格点亮度，再在相邻格点间求差，得到 32×18 的梯度幅度。
+        var cw = fw / GridWidth;
+        var ch = fh / GridHeight;
+        var points = new double[(GridWidth + 1) * (GridHeight + 1)];
+        for (var py = 0; py <= GridHeight; py++)
         {
-            var y = (int)Math.Round(fy + (gy + 0.5) * fh / GridHeight);
+            var y = (int)Math.Round(fy + py * ch);
             if (y < 0) y = 0;
             if (y >= meta.Height) y = meta.Height - 1;
-
-            for (var gx = 0; gx < GridWidth; gx++)
+            for (var px = 0; px <= GridWidth; px++)
             {
-                var x = (int)Math.Round(fx + (gx + 0.5) * fw / GridWidth);
+                var x = (int)Math.Round(fx + px * cw);
                 if (x < 0) x = 0;
                 if (x >= meta.Width) x = meta.Width - 1;
 
                 var offset = y * stride + x * bpp;
-                if (offset + bpp - 1 >= span.Length) continue;
+                if (offset + bpp - 1 >= span.Length)
+                {
+                    points[py * (GridWidth + 1) + px] = 0;
+                    continue;
+                }
 
                 // BGR / BGRA 的通道顺序一致，灰度按 ITU-R BT.601 权重取。
-                grid[gy * GridWidth + gx] = meta.Format switch
+                points[py * (GridWidth + 1) + px] = meta.Format switch
                 {
                     PixelFormat.Gray8 => span[offset],
-                    _ => (byte)Math.Clamp(0.299 * span[offset + 2] + 0.587 * span[offset + 1] + 0.114 * span[offset], 0, 255),
+                    _ => 0.299 * span[offset + 2] + 0.587 * span[offset + 1] + 0.114 * span[offset],
                 };
+            }
+        }
+
+        for (var gy = 0; gy < GridHeight; gy++)
+        {
+            for (var gx = 0; gx < GridWidth; gx++)
+            {
+                var p = points[gy * (GridWidth + 1) + gx];
+                var dx = points[gy * (GridWidth + 1) + gx + 1] - p;
+                var dy = points[(gy + 1) * (GridWidth + 1) + gx] - p;
+                var magnitude = Math.Abs(dx) + Math.Abs(dy);
+                grid[gy * GridWidth + gx] = (byte)Math.Clamp(magnitude, 0, 255);
             }
         }
 
@@ -344,21 +368,41 @@ public sealed class SceneClassifier : IVisionUnit
     public SceneMatch Classify(FrameBuffer frame)
     {
         var best = SceneMatch.None;
+        var bestTier = int.MaxValue;
         foreach (var (scene, list) in _set.All)
         {
             var threshold = _set.ThresholdOf(scene);
+            var tier = Specificity(scene);
             foreach (var anchor in list)
             {
                 var score = _set.Score(frame, anchor);
-                if (score > best.Score && score >= threshold)
+                if (score < threshold) continue;
+
+                // 更具体的场景一票优先；同档才比分数。
+                if (tier < bestTier || (tier == bestTier && score > best.Score))
                 {
                     best = new SceneMatch(scene, score, anchor.Name);
+                    bestTier = tier;
                 }
             }
         }
 
         return best;
     }
+
+    /// <summary>数字越小越具体。World 是兜底档，同档内比分数。</summary>
+    private static int Specificity(SceneId scene) => scene switch
+    {
+        // 战斗界面复用野外那排 HUD，只有 boss 血条/锁定框是它独有的，必须先判。
+        SceneId.Combat => 0,
+        SceneId.Home => 1,
+        SceneId.Dialog => 1,
+        SceneId.Map => 1,
+        SceneId.MainMenu => 1,
+        SceneId.Login => 1,
+        SceneId.World => 2,
+        _ => 3,
+    };
 
     public AnalysisResult Analyze(FrameBuffer frame)
     {

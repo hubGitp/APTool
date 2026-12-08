@@ -38,7 +38,7 @@ if (evalIndex >= 0 && evalIndex + 1 < args.Length)
         return 2;
     }
 
-    return EvalScenes(args[evalIndex + 1], anchorsArg);
+    return EvalScenes(args[evalIndex + 1], anchorsArg, args.Contains("--verbose"));
 }
 
 var failures = new List<string>();
@@ -595,16 +595,17 @@ Console.WriteLine("15) 诊断包与遥测");
 
 Console.WriteLine("16) 场景识别（锚点 + 迟滞 + 健康检查）");
 {
-    // 合成帧：每个场景一组合成条纹（不同波长 + 不同相位），跨场景相关度接近 0。
-    // 之所以用平滑的正弦而不是随机噪声：缩放测试要验证“等比投影后仍能对上”，
-    // 噪声图案在 1280→1920 重采样时会因为边界对齐差一两像素就整体失配。
+    // 合成帧：每个场景一组“硬边方块波”，周期与相位都不同。
+    // 之所以不用平滑正弦：锚点特征已经改成格尺度梯度（|dx|+|dy|），
+    // 正弦的梯度幅度只跟斜率有关，不同场景振幅相同就会撞在一起；
+    // 硬边条纹的梯度集中在边沿，周期/相位不同 → 梯度网格天然可分。
+    // 也不用随机噪声：缩放测试要求 1280→1920 重采样后仍能对上，噪声会整体失配。
     byte Pattern(int scene, int x, int y)
     {
-        var phase = scene * 1.3;
-        var lambdaX = scene == 99 ? 90.0 : 300.0 + scene * 80;
-        var lambdaY = scene == 99 ? 70.0 : 200.0 + scene * 60;
-        var v = 128 + 70 * Math.Sin(2 * Math.PI * (x / lambdaX + y / lambdaY) + phase);
-        return (byte)Math.Clamp((int)Math.Round(v), 0, 255);
+        var px = scene == 99 ? 47 : 96 + scene * 18;
+        var py = scene == 99 ? 33 : 72 + scene * 14;
+        var phase = scene * 7;
+        return ((x + phase) / px + (y + phase) / py) % 2 == 0 ? (byte)200 : (byte)40;
     }
 
     var pool = new FramePool(3);
@@ -817,7 +818,7 @@ return 1;
 /// 引导集回放：把离线导出的 Gray8 裸帧塞进真实分类器，输出每类准确率与错判样例。
 /// 这是“锚点选得对不对”的唯一客观证据；合成帧断言只证明算法链路没坏。
 /// </summary>
-static int EvalScenes(string grayDir, string anchorsPath)
+static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false)
 {
     var set = SceneAnchorSet.Load(anchorsPath);
     var classifier = new SceneClassifier(set);
@@ -828,6 +829,7 @@ static int EvalScenes(string grayDir, string anchorsPath)
         ["map"] = SceneId.Map,
         ["shop"] = SceneId.MainMenu,
         ["loading"] = SceneId.Loading,
+        ["combat"] = SceneId.Combat,
     };
 
     var pool = new FramePool(2);
@@ -856,6 +858,23 @@ static int EvalScenes(string grayDir, string anchorsPath)
         SceneId got;
         if (!SceneHealth.IsUsable(lease.Buffer, out _)) got = SceneId.Loading;
         else got = classifier.Classify(lease.Buffer).Scene;
+
+        if (verbose)
+        {
+            // 逐帧打印每个场景的最高分与对应锚点名：调锚点矩形时唯一看得见的东西。
+            var parts = new List<string>();
+            foreach (var scene in set.Scenes)
+            {
+                foreach (var a in set.AnchorsOf(scene))
+                {
+                    var s = set.Score(lease.Buffer, a);
+                    parts.Add($"{scene}.{a.Name}={s:F2}");
+                }
+            }
+
+            Console.WriteLine($"  score {label}/{Path.GetFileNameWithoutExtension(file)}: " + string.Join("  ", parts));
+        }
+
         lease.Dispose();
 
         var acc = perLabel.GetValueOrDefault(label, (0, 0));
