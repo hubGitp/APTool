@@ -7,5 +7,8 @@
     <!-- 像素打包需要 unsafe 行指针；只有 PixelPacker 用它，Core 其余部分仍是纯托管 -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
-
+  <ItemGroup>
+    <!-- 1-9：运行台账默认落 SQLite（WAL）。版本固定，不用浮动范围：发布包里带的是同一份原生库。 -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
 </Project>
