@@ -77,6 +77,9 @@ public sealed class DialogRunner
         _lastClickTicks = NeverClicked;
         _startTicks = -1;
         _lastControlTicks = -1;
+        // 稳定计数也要清：留着旧指纹会让恢复后首帧就凑够「连续两帧」，选项的定型闸被跳过（深审 M2）。
+        _settleHash = 0;
+        _settleCount = 0;
     }
 
     public DialogTick Tick(FrameBuffer frame, long nowTicks, Action<Vec2>? click = null)
@@ -141,6 +144,11 @@ public sealed class DialogRunner
             point = autoHit.Click;
         }
 
+        // 时长/预算闸门排在最前：否则「控件在但点不动」「指纹一直抖」这两类等待会把它们挡在后面，
+        // 只能等外层 ActionNode 取消，终态被记成框架超时、连 dialog.summary 都不写（深审 M1）。
+        if (nowTicks - _startTicks >= MsToTicks(_limits.MaxDurationMs)) return Finish("timeout");
+        if (Clicks >= _limits.MaxClicks) return Finish("budget");
+
         if (target is null)
         {
             // 选项在但页面还在抖：不许点，但也不算「没控件」（否则 6s 后会把选项页当剧情页收工）。
@@ -149,8 +157,6 @@ public sealed class DialogRunner
             return DialogTick.Wait("no-control");
         }
 
-        if (nowTicks - _startTicks >= MsToTicks(_limits.MaxDurationMs)) return Finish("timeout");
-        if (Clicks >= _limits.MaxClicks) return Finish("budget");
         if (nowTicks - _lastClickTicks < MsToTicks(_limits.DelayMs)) return DialogTick.Wait("cooldown");
 
         var samePage = probe.PageHash == _pageHash;

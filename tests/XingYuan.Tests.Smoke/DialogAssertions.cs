@@ -14,6 +14,7 @@ internal static class DialogAssertions
         Options(check);
         Priority(check);
         Budgets(check);
+        Regressions(check);
         DialogDataAssertions.Run(check);
     }
 
@@ -209,5 +210,37 @@ internal static class DialogAssertions
         check(reset.Tick(pageA, T(500), resetClicks.Add).Kind == DialogKind.Waited, "Reset 前同页被压");
         reset.Reset();
         check(reset.Tick(pageA, T(1000), resetClicks.Add).Kind == DialogKind.Clicked, "Reset 后同页可再点");
+    }
+    /// <summary>深审 M1/M2 的回归：卡住页必须能自己收工；Reset 必须连稳定计数一起清。</summary>
+    private static void Regressions(Action<bool, string> check)
+    {
+        var controls = DialogFixtures.Controls();
+
+        // M1：同页补点次数用尽后不能再「永久等待」，必须到时长上限收工 timeout（以前只能等外层取消）。
+        var stuck = new DialogRunner(controls, new DialogLimits(MaxDurationMs: 20_000), DialogChoice.First);
+        var stuckClicks = new List<Vec2>();
+        var stuckPage = DialogFixtures.Frame("page.a", null, [DialogControls.SkipControl]);
+        stuck.Tick(stuckPage, T(0), stuckClicks.Add);
+        stuck.Tick(stuckPage, T(3000), stuckClicks.Add);
+        stuck.Tick(stuckPage, T(6000), stuckClicks.Add);
+        var blocked = stuck.Tick(stuckPage, T(6500), stuckClicks.Add);
+        check(blocked.Kind == DialogKind.Waited && blocked.Reason == "page-clicked",
+            $"补点用尽后先压住：{blocked.Kind}/{blocked.Reason} clicks={stuck.Clicks}");
+        var unstuck = stuck.Tick(stuckPage, T(20_500), stuckClicks.Add);
+        check(unstuck.Kind == DialogKind.Finished && unstuck.Reason == "timeout",
+            $"卡住页自己收工 timeout：{unstuck.Kind}/{unstuck.Reason} clicks={stuck.Clicks}");
+
+        // M2：Reset 漏清稳定计数的话，恢复后首帧就能凑够「连续两帧定型」，选项定型闸被跳过。
+        var optionPage = DialogFixtures.Frame("page.a", [0, 1], []);
+        var settle = new DialogRunner(controls, new DialogLimits(), DialogChoice.First);
+        var settleClicks = new List<Vec2>();
+        var s0 = settle.Tick(optionPage, T(0), settleClicks.Add);
+        var s1 = settle.Tick(optionPage, T(500), settleClicks.Add);
+        check(s0.Reason == "option-unsettled" && s1.Kind == DialogKind.Clicked,
+            $"选项页两帧才定型：{s0.Reason} → {s1.Kind}/{s1.Reason}");
+        settle.Reset();
+        var afterReset = settle.Tick(optionPage, T(1000), settleClicks.Add);
+        check(afterReset.Kind == DialogKind.Waited,
+            $"Reset 后首帧不许点选项：{afterReset.Kind}/{afterReset.Reason}");
     }
 }

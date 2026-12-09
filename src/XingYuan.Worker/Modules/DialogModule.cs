@@ -208,19 +208,32 @@ internal sealed record DialogArgs(
 {
     public static DialogArgs Parse(JsonNode? args)
     {
-        var timeoutMs = Clamp(Int(args, "timeoutMs") ?? 900_000, 5_000, 1_800_000);
+        var maxClicks = Clamp(Int(args, "maxClicks") ?? 200, 0, DialogLimits.MaxClicksCap);
+        var idleFinishMs = Clamp(Int(args, "idleFinishMs") ?? 6000, 500, 600_000);
+        var maxDurationMs = Clamp(Int(args, "maxDurationMs") ?? 900_000, 1000, 6 * 3_600_000);
+
+        // 外层步超时必须比 runner 自己的时长上限宽：相等时框架取消会抢在 Finished("timeout") 前面，
+        // 终态被记成框架超时、连 dialog.summary 都不写，点击计数全丢（深审 M3）。
+        var timeoutMs = Clamp(Int(args, "timeoutMs") ?? (maxDurationMs + 30_000), 5_000, 1_800_000);
+        if (timeoutMs <= maxDurationMs) maxDurationMs = Math.Max(1000, timeoutMs - 20_000);
+
+        // 「没有新帧」必须比「空闲收工」判得晚：画面静止时既识别不了也点不了（点击要求 ≤400ms 新鲜帧），
+        // 5s 就判死会和 6s 正常收工的口径打架；多给一个窗口等画面重新动起来（深审 M4）。
+        var noFrameTimeoutMs = Clamp(
+            Int(args, "noFrameTimeoutMs") ?? Math.Max(30_000, idleFinishMs * 3), 500, 60_000);
+
         return new DialogArgs(
             Text(args, "anchors"),
             Text(args, "choice"),
             new DialogLimits(
-                Clamp(Int(args, "maxClicks") ?? 200, 0, DialogLimits.MaxClicksCap),
+                maxClicks,
                 Clamp(Int(args, "delayMs") ?? DialogLimits.MinDelayMs, 100, 5000),
                 Clamp(Int(args, "retryMs") ?? 3000, 500, 60_000),
                 Clamp(Int(args, "maxRetries") ?? 2, 0, 5),
-                Clamp(Int(args, "idleFinishMs") ?? 6000, 500, 600_000),
-                Clamp(Int(args, "maxDurationMs") ?? 900_000, 1000, 6 * 3_600_000)),
+                idleFinishMs,
+                maxDurationMs),
             Clamp(Int(args, "delayMs") ?? 120, 10, 5000),
-            Clamp(Int(args, "noFrameTimeoutMs") ?? 5000, 500, 60_000),
+            noFrameTimeoutMs,
             TimeSpan.FromMilliseconds(timeoutMs));
     }
 
