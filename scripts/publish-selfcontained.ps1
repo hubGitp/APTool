@@ -1,6 +1,11 @@
-# 发布脚本：一次产出可分发目录 out\app（自包含 + R2R，目标机无需装 .NET）。
+﻿# 发布脚本：一次产出可分发目录 out\app（自包含 + R2R，目标机无需装 .NET）。
 # 用法： pwsh scripts\publish-selfcontained.ps1            # Release, win-x64
 #        pwsh scripts\publish-selfcontained.ps1 -Out out\app-debug -Configuration Debug
+#
+# 自测任务（demo.actions / capture.smoke / capture.longrun）由 Worker 的 --selftest 开关控制，默认**开着**：
+# 8 个 IPC 集成场景与 App 的「冒烟」按钮都依赖它们。发布包若不想携带「绕过前台守门、真发鼠标点击」的
+# demo.actions，就必须让 App 拉起 Worker 时带上 `--selftest off`——注意这样做之后 App 的「冒烟」按钮会收到
+# unknown-task。这是个需要先给 App 换一个常驻任务（如 capture.probe）才能关的取舍，本轮只登记、不改默认。
 param(
     [string]$Out = "out\app",
     [string]$Configuration = "Release",

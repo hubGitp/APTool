@@ -58,7 +58,10 @@ if (stale.Keys.Length > 0 || stale.Buttons.Length > 0)
     SendInputBackend.ReleaseStale(heldStore);
 }
 
-var host = new WorkerHost(log, dataDirectory, heldStore);
+// 自测任务默认注册：8 个集成场景依赖 capture.smoke / capture.longrun / demo.actions。
+// 发布包若不想带“会真发鼠标事件”的自测图，启动参数加 --selftest off 即可（ReplayRun 仍常驻）。
+var includeSelfTest = !IsOff(ArgValue("--selftest"));
+var host = new WorkerHost(log, dataDirectory, heldStore, includeSelfTest);
 
 // F10 紧急停止：独立线程装消息循环，避免和采集/任务线程抢锁。
 var hotkeyThread = new Thread(() =>
@@ -147,3 +150,10 @@ string? ArgValue(string name)
 
     return null;
 }
+
+// 认 off/false/0/no 四种写法：启动脚本里写 --selftest false 也能关掉，不必记是哪种布尔字面量。
+static bool IsOff(string? value) =>
+    value is not null && (value.Equals("off", StringComparison.OrdinalIgnoreCase)
+                          || value.Equals("false", StringComparison.OrdinalIgnoreCase)
+                          || value.Equals("0", StringComparison.Ordinal)
+                          || value.Equals("no", StringComparison.OrdinalIgnoreCase));

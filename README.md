@@ -45,7 +45,12 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.wgc   # WGC 出帧/ROI/格式热更/降级往返
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.perf  # WGC vs BitBlt 性能对比（需前台可见窗口）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.determinism  # 录制→回放 5 次，校验动作序列一致
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.stop       # 回放中 Stop ≤1s 生效 + 未知 taskId 被拒绝
 ```
+
+集成场景依赖 Worker 的自测任务（`capture.smoke` / `capture.longrun` / `demo.actions`）：它们由 `--selftest` 控制、
+**默认注册**，`--selftest off` 可关。App 拉起 Worker 时只传 `--pipe`，所以发布包默认也带着它们——
+真要关掉得先给 App 的「冒烟」按钮换一个常驻任务（见 `scripts/publish-selfcontained.ps1` 头部说明）。
 
 录制/回放（0-6 骨架，用于“改识别前先复现”）：
 
@@ -73,6 +78,7 @@ python tools/dump_gray.py data/scenes/raw D:\Download\_gray
 tests/XingYuan.Tests.Smoke/bin/Release/net10.0/XingYuan.Tests.Smoke.exe --eval-scenes D:\Download\_gray --anchors=data/scenes/anchors.json
 scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
+docs/界面设计约定.md          WPF 壳的色板/字体/组件/交互约定（改界面前先看）
 docs/功能清单.csv            可编辑的功能待办表
 docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与处置结果）
 ```

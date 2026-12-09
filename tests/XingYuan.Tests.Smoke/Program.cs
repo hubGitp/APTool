@@ -328,6 +328,27 @@ Console.WriteLine("11) 暂停闸门 / 配置补丁 / 在途请求表");
     await pause.WaitIfPausedAsync(CancellationToken.None);
     Check(!pause.IsPaused, "取消后闸门仍可复用");
 
+    // 运行所有权（RunOwnership）：Stop / F10 之后，晚到的收尾不再有权写状态字。
+    // 这三条守的是 0-8 评审 M3：回放被 Stop 取消后，它的 finally 不能把随后新任务的 running 改回 idle。
+    var ownership = new RunOwnership();
+    var epoch1 = ownership.Begin();
+    var wrote1 = false;
+    Check(ownership.TryEnd(epoch1, () => wrote1 = true) && wrote1, "持有代次时收尾生效");
+
+    var epoch2 = ownership.Begin();
+    ownership.Invalidate(); // 等价于 Stop / F10 接管状态
+    var lateWrote = false;
+    Check(!ownership.TryEnd(epoch2, () => lateWrote = true) && !lateWrote,
+        "代次被 Stop 推进后，晚到的收尾被拒且不提交");
+
+    var epoch3 = ownership.Begin();
+    ownership.Invalidate();
+    ownership.Invalidate();
+    var epoch4 = ownership.Begin();
+    var wrote4 = false;
+    Check(epoch4 > epoch3 && ownership.TryEnd(epoch4, () => wrote4 = true) && wrote4,
+        "代次单调递增，反复 Stop 之后新运行仍能正常收尾");
+
     var current = new CaptureOptions { TargetFps = 30, Mode = CaptureMode.BitBlt };
     Check(CaptureConfig.TryApply(new System.Text.Json.Nodes.JsonObject { ["targetFps"] = 15 }, current, out var next15, out _)
           && next15.TargetFps == 15, "合法 fps 补丁生效");
@@ -1015,15 +1036,20 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         }
     });
 
-    async Task<WireMessage?> Send(string method, System.Text.Json.Nodes.JsonNode? data = null, int timeoutMs = 5000)
+    async Task<(long Id, Task<WireMessage> Reply)> Begin(string method, System.Text.Json.Nodes.JsonNode? data = null)
     {
         long id;
-        lock (gate) id = ++seq;
         var tcs = new TaskCompletionSource<WireMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (gate) pending[id] = tcs;
+        lock (gate) { id = ++seq; pending[id] = tcs; }
         await PipeFraming.WriteAsync(pipe, WireMessage.Command(id, method, data));
-        var winner = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
-        return winner == tcs.Task ? tcs.Task.Result : null;
+        return (id, tcs.Task);
+    }
+
+    async Task<WireMessage?> Send(string method, System.Text.Json.Nodes.JsonNode? data = null, int timeoutMs = 5000)
+    {
+        var (_, reply) = await Begin(method, data);
+        var winner = await Task.WhenAny(reply, Task.Delay(timeoutMs));
+        return winner == reply ? await reply : null;
     }
 
     void Check(bool ok, string name) { Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {name}"); if (!ok) failures.Add(name); }
@@ -1102,6 +1128,9 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         var resumed = await Send(Methods.QueryState);
         var fpsAfterResume = resumed?.Data?["fps"]?.GetValue<double>() ?? 0;
         Check(resumed?.Data?["paused"]?.GetValue<bool>() == false, "paused 标志已清除");
+        // Resume 必须回到 running：写成 idle 会让运行中的任务与状态自相矛盾，
+        // 还能让 StartTask 的 idle→starting 迁移成功，在运行中再起一个任务拆掉采集源。
+        Check(Text(resumed?.Data, "state") == "running", $"Resume 后状态回到 running（{Text(resumed?.Data, "state")}）");
         Check(fpsAfterResume > 0, $"恢复后重新出帧（fps={fpsAfterResume:F1}）");
 
         await Send(Methods.Stop);
@@ -1351,6 +1380,104 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         Check(hashes.Count == 5 && hashes.Distinct().Count() == 1, $"5 次回放动作序列一致（{string.Join(",", hashes)}）");
         Check(expectedHash is not null && hashes.Count > 0 && hashes[0] == expectedHash,
             $"回放动作序列等于录制动作序列（{hashes.FirstOrDefault()} vs {expectedHash}）");
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+    else if (scenario == "replay.stop")
+    {
+        // 0-8 现象 B 门禁：回放是长命令，起跑后读循环必须还能收 Stop。
+        // 拆分前 ReplayRun 在读循环里同步跑完，那 10 秒里 Stop / QueryState 全排在管道里进不来。
+        using var window = new TestWindow(640, 360);
+        Console.WriteLine($"scenario: replay.stop  test window=0x{window.Handle:X} client={window.ClientWidth}x{window.ClientHeight}");
+
+        // 顺手验收任务注册表：拼错的 id 必须明确拒绝，不能静默落回采集冒烟还报成功。
+        var typo = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke.typo",
+            ["hwnd"] = $"0x{window.Handle:X}",
+        });
+        Check(typo?.Error?.StartsWith("unknown-task:", StringComparison.Ordinal) == true,
+            $"拼错 taskId 被拒绝（{typo?.Error}）");
+
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.smoke",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 15,
+        });
+        Check(start?.Error is null, $"启动采集（{start?.Error}）");
+        await Task.Delay(1500);
+
+        var recordingName = $"replay-stop-{DateTime.Now:HHmmss}";
+        var recordStart = await Send(Methods.RecordStart, new System.Text.Json.Nodes.JsonObject { ["name"] = recordingName });
+        Check(recordStart?.Error is null, $"开始录制（{recordStart?.Error}）");
+        var recordingDir = Text(recordStart?.Data, "directory");
+
+        // 复用固定动作脚本录一小段：回放里 500ms 一定跑不完，才测得到“中途 Stop”。
+        var demo = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "demo.actions",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 15,
+        });
+        Check(demo?.Error is null, $"执行录制动作（{demo?.Error}）");
+        await Task.Delay(3000);
+
+        var recordStop = await Send(Methods.RecordStop);
+        Check(recordStop?.Error is null, $"停止录制（{recordStop?.Error}）");
+        var recordedActions = Int(recordStop?.Data, "actions");
+        Check(recordedActions >= 10, $"录到动作 actions={recordedActions}");
+
+        // 起回放但不等它完成；500ms 后再发 Stop，这是拆分前会卡死的时序。
+        var replay = await Begin(Methods.ReplayRun, new System.Text.Json.Nodes.JsonObject
+        {
+            ["recording"] = recordingDir,
+            ["timeoutMs"] = 15000,
+        });
+        await Task.Delay(500);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var stop = await Send(Methods.Stop, null, 3000);
+        stopwatch.Stop();
+        Check(stop?.Error is null, $"回放期间 Stop 被受理（{stop?.Error}）");
+        Check(stopwatch.ElapsedMilliseconds <= 1000, $"Stop 回包 ≤1s（{stopwatch.ElapsedMilliseconds}ms）");
+
+        // 回放自己的请求也必须收到完成包：取消不是“让请求悬着”。
+        var replayReply = await Task.WhenAny(replay.Reply, Task.Delay(5000)) == replay.Reply
+            ? await replay.Reply
+            : null;
+        Check(replayReply is not null, "ReplayRun 收到完成包（未悬空）");
+        var replayError = replayReply?.Error ?? string.Empty;
+        Check(replayError.Contains("cancel", StringComparison.OrdinalIgnoreCase),
+            $"回放被取消（{replayError}）");
+
+        // 假输入停在中断处：已执行动作数必须小于录制动作总数（真跑完就会相等）。
+        var actions = Int(replayReply?.Data, "actions");
+        var expectedActions = Int(replayReply?.Data, "expectedActions");
+        Check(expectedActions > 0 && actions < expectedActions,
+            $"假输入停在中断处（{actions}/{expectedActions}）");
+
+        var state = await Send(Methods.QueryState);
+        Check(Text(state?.Data, "state") == "idle", $"状态回 idle（{Text(state?.Data, "state")}）");
+        Check(state?.Data?["runningTask"] is null, "没有残留运行任务");
+
+        // M3 门禁：Stop 之后立刻开新任务，晚到的回放收尾不能把 running 改回 idle。
+        // （时间窗很小，这条不是确定性复现，但能挡住“无条件写状态”这类明显回退。）
+        var relaunch = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "capture.longrun",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 15,
+        });
+        Check(relaunch?.Error is null, $"Stop 后立刻重启任务（{relaunch?.Error}）");
+        await Task.Delay(300);
+        var liveState = await Send(Methods.QueryState);
+        Check(Text(liveState?.Data, "state") == "running",
+            $"新任务的 running 没被晚到的收尾改回 idle（{Text(liveState?.Data, "state")}）");
 
         await Send(Methods.Stop);
         await Task.Delay(500);

@@ -2,6 +2,15 @@
 
   <ItemGroup>
     <ProjectReference Include="..\XingYuan.Core\XingYuan.Core.csproj" />
+    <!--
+      只建立构建顺序，不引入程序集引用（ReferenceOutputAssembly=false）：App 从不直接调 Worker 的代码，
+      但下面的 CopyWorkerToAppOutput 是 AfterTargets="Build"，没有这条依赖时 clean checkout 上的首次
+      构建可能先跑 App 的复制、后建 Worker，结果 App 目录里没有 XingYuan.Worker.exe，
+      表现是“第一次运行必然找不到 Worker”。
+    -->
+    <ProjectReference Include="..\XingYuan.Worker\XingYuan.Worker.csproj"
+                      ReferenceOutputAssembly="false" Private="false"
+                      SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -18,7 +27,12 @@
   -->
   <Target Name="CopyWorkerToAppOutput" AfterTargets="Build">
     <ItemGroup>
-      <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0\XingYuan.Worker.*" />
+      <!-- Worker 只产出 Windows TFM；这里沿用同一个 TFM，否则会复制到早期的 net10.0 残留目录（旧二进制，
+           握手后 QueryState 直接 MissingMethodException，表现为看门狗反复重启）。
+           必须整目录复制：WGC 采集依赖 Microsoft.Windows.SDK.NET / WinRT.Runtime / Vortice 这些投影与互操作程序集，
+           只复制 XingYuan.Worker.* 会让 Worker 能握手、但 StartTask 时报"找不到 Microsoft.Windows.SDK.NET"。 -->
+      <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*"
+                          Exclude="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
@@ -26,7 +40,10 @@
   <Target Name="CopyWorkerToPublishOutput" AfterTargets="Publish"
           Condition="!Exists('$(PublishDir)worker\XingYuan.Worker.exe')">
     <ItemGroup>
-      <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0\XingYuan.Worker.*" />
+      <!-- 与上面 CopyWorkerToAppOutput 的 Include 必须同源：只复制 XingYuan.Worker.* 会产出“能启动、一开采集就
+           capture-failed”的包（缺 Microsoft.Windows.SDK.NET / WinRT.Runtime / Vortice）。改一处等于改两处。 -->
+      <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*"
+                          Exclude="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(PublishDir)worker" SkipUnchangedFiles="true" />
   </Target>

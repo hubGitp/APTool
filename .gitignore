@@ -6,6 +6,9 @@ obj/
 .vs/
 TestResults/
 
+# 自包含发布产物（scripts/publish-selfcontained.ps1 的默认输出目录，约 270MB）
+out/
+
 # 运行态与本地数据
 logs/
 runs/
@@ -13,6 +16,10 @@ data/runtime/
 *.db
 *.db-wal
 *.db-shm
+
+# 本地 Agent / 会话工作目录（不进仓库）
+.pi/
+.workbuddy/
 
 # 素材与模型（体积大 / 有版权，单独分发）
 models/
