@@ -102,7 +102,10 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 8. **采集帧格式由 `capture.outputFormat` 决定**（`bgr24` 默认 / `bgra32`），不再固定：BGR24 在采集线程一次打包完成（1080p 约 1.2ms），下游直接按 3 字节步进读；需要灰度仍由 ROI 消费方自己转。
 9. **暂停是两件事**：采集停出帧（`fps=0`）、任务停在节点边界；`Resume` 后必须先等到一帧新鲜的再动作，不许拿暂停前那帧做判断。
 10. **配置改动一律可拒绝**：`SetConfig` 非法值/未知键/越界区域必须回明确错误名，禁止“看起来成功其实没生效”。
-11. **Worker 失联判定是两段**：2.0s 疑似 → 探活 0.5s → 判死；判死前先判进程是否还活着（活着才值得走优雅 Stop），5 分钟内自动重启 3 次即停手。`n12. **`FrameMeta.ClientRect` 必须含 ROI 偏移**：WGC/BitBlt 两个实现都要把「客户区原点 + region 起点」写进 ClientRect，`Coordinates.FrameToScreen` 才在任何 ROI 下成立。`n13. **降级必须留痕**：WGC 起不来就退 BitBlt，但 `state` 里要带 `captureFallback` 原因；显式指定 `captureMode=Wgc` 时，降级原因要回给调用方，不许静默降级。`n14. **定时器精度只在 Worker 生命周期内提高**：`timeBeginPeriod(1)` 在启动时设、退出时必然恢复（`timeEndPeriod`），否则 30fps 会被 Sleep 粒度压到 21fps，而常驻高精度会显著费电。
+11. **Worker 失联判定是两段**：2.0s 疑似 → 探活 0.5s → 判死；判死前先判进程是否还活着（活着才值得走优雅 Stop），5 分钟内自动重启 3 次即停手。
+12. **`FrameMeta.ClientRect` 必须含 ROI 偏移**：WGC/BitBlt 两个实现都要把「客户区原点 + region 起点」写进 ClientRect，`Coordinates.FrameToScreen` 才在任何 ROI 下成立。
+13. **降级必须留痕**：WGC 起不来就退 BitBlt，但 `state` 里要带 `captureFallback` 原因；显式指定 `captureMode=Wgc` 时，降级原因要回给调用方，不许静默降级。
+14. **定时器精度只在 Worker 生命周期内提高**：`timeBeginPeriod(1)` 在启动时设、退出时必然恢复（`timeEndPeriod`），否则 30fps 会被 Sleep 粒度压到 21fps，而常驻高精度会显著费电。
 15. **回放只允许假输入**：回放走 `FakeInputBackend` 并把 `Preflight` 置空——回放绝不能对真实窗口发键；一致性判定用 `kind|A|B` 序列哈希，时间与帧序号不参与，否则永远判不一致。
 16. **中断是“等回来”，暂停是“等到你让我继续”**：窗口最小化 / 窗口消失 / 失焦 / 采集自报故障 → 关口闸门、任务停在节点边界、期间不发任何输入；恢复要求「窗口在前台 + 有一帧新鲜的」连续成立约 200ms 才开闸，开闸代次 +1（中断前的场景结论一律作废）。等待上限默认 120s（`StartTask` 的 `maxInterruptionMs` 可覆盖），超时才以 `interrupted:<原因>` 失败。**只有“没有新帧”不算中断**——WGC 只在画面变化时出帧，静止画面本来就是 0 新帧。
 17. **检查点以磁盘为准**：`LoadCheckpoints` 读「文件全量 ∪ 内存增量」（磁盘是真相，内存只是正在写的那半截），单 run 超 20 万行 / 8MB 直接判 `resume-unavailable:ledger-too-large` 而不是截断。续跑只跳过「前序已成功且可逆」的步骤——图里只要有一个不可逆步骤，`CanSkip` 恒 false，整条重跑；判断/并行节点需要重算语义，含这类节点的图**整条拒绝**（`resume-unsupported:<节点>`），不许静默从头跑。没有 `run.end` 的台账视为 `interrupted` 且可续。
