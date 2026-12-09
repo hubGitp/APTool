@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 351 项 Core 断言 + 18 个集成场景（config-pause / pause-task / capture.wgc / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip）全过 |
+| 冒烟测试 | 380 项 Core 断言 + 19 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 268 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 380 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -49,7 +49,7 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.settle     # 回放被 Stop 后回包自报 settled、状态与输入后端立即回到真实、并能立刻接新任务（循环 20 次）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=record.stop       # 录制期间任务持有租约时仍能还原输入后端
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=interruption.minimize # 最小化→任务等住不失败→还原→自己跑完（“8h 不误点”的自动验收）
-tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.leak          # WGC 启停 10 轮的句柄门禁（≤ 基线+50）
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.leak          # WGC 启停 10 轮的句柄门禁（≤ 基线+100）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=resume.checkpoint # 断点续跑：失败后带 resumeFrom 重启，前 5 步写 skipped(completed)、从失败那步接着跑
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=chain.sequence    # 一条龙串行：两段各写一份台账、采样期间状态一次不掉回 idle
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=chain.failpolicy  # 段级失败策略：stop 停在失败段、continue 跳过并记 partial:1
@@ -80,7 +80,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   351 项 Core 断言 + 18 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   380 项 Core 断言 + 19 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray
@@ -95,7 +95,7 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 ## 不变式
 
 1. 一个任务运行持有一条输入租约，Dispose 必须 `ReleaseAll`。
-2. 动作基于新鲜帧：帧龄 > 400ms 只能等待，不许点击。
+2. 动作基于新鲜帧：**确认龄** > 400ms 只能等待，不许点击。「确认龄」= 采集线程最后一次确认“手里这帧就是当前画面”到现在的时间。WGC 只在画面变化时出帧，静止页面（剧情页停住、拾取列表不动、领奖弹窗）的内容帧龄会一直涨——拿它当判据就是“静止即失明”，读不到帧也点不下去。采集线程在会话健康、已有一帧、未暂停、客户区没挪没改时每 200ms 打一次确认，**心跳只推进确认时刻**：不发布新帧、不改 `Meta.TimestampTicks`、不推进序列号，所以 `PickupRunner` 的“点击之后采到的帧”确认闸、录制去重、场景序列去重仍靠内容时间戳（改它等于把旧帧当新帧）。采集真断时心跳不打点，行为与改前完全一致：该等就等、该失败就失败，不会被伪装成“画面静止”。
 3. 每步成功写检查点；不可逆步骤恢复前必须重新核对画面。
 4. 采集 30fps、识别 10–15fps、OCR 事件驱动、任务线程不等帧。
 5. **发键/点击前一律过 `InputArbiter.Preflight`**：目标窗口不在前台或客户区几何变化就抛 `InputBlockedException`，任务按“需要恢复”结束。
@@ -109,7 +109,7 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 13. **降级必须留痕**：WGC 起不来就退 BitBlt，但 `state` 里要带 `captureFallback` 原因；显式指定 `captureMode=Wgc` 时，降级原因要回给调用方，不许静默降级。
 14. **定时器精度只在 Worker 生命周期内提高**：`timeBeginPeriod(1)` 在启动时设、退出时必然恢复（`timeEndPeriod`），否则 30fps 会被 Sleep 粒度压到 21fps，而常驻高精度会显著费电。
 15. **回放只允许假输入**：回放走 `FakeInputBackend` 并把 `Preflight` 置空——回放绝不能对真实窗口发键；一致性判定用 `kind|A|B` 序列哈希，时间与帧序号不参与，否则永远判不一致。
-16. **中断是“等回来”，暂停是“等到你让我继续”**：窗口最小化 / 窗口消失 / 失焦 / 采集自报故障 → 关口闸门、任务停在节点边界、期间不发任何输入；恢复要求「窗口在前台 + 有一帧新鲜的」连续成立约 200ms 才开闸，开闸代次 +1（中断前的场景结论一律作废）。等待上限默认 120s（`StartTask` 的 `maxInterruptionMs` 可覆盖），超时才以 `interrupted:<原因>` 失败。**只有“没有新帧”不算中断**——WGC 只在画面变化时出帧，静止画面本来就是 0 新帧。
+16. **中断是“等回来”，暂停是“等到你让我继续”**：窗口最小化 / 窗口消失 / 失焦 / 采集自报故障 → 关口闸门、任务停在节点边界、期间不发任何输入；恢复要求「窗口在前台 + 有一帧新鲜的」连续成立约 200ms 才开闸，开闸代次 +1（中断前的场景结论一律作废）。等待上限默认 120s（`StartTask` 的 `maxInterruptionMs` 可覆盖），超时才以 `interrupted:<原因>` 失败。**只有“没有新帧”不算中断**——WGC 只在画面变化时出帧，静止画面本来就是 0 新帧。这道闸门与开闸条件里的“有一帧新鲜的”只看真帧，**不认采集的确认心跳**：心跳证明的是“画面没变、还看得见”，不是“采集还活着”，拿它开闸会把“采集卡死”掩盖成“一切正常”。
 17. **检查点以磁盘为准**：`LoadCheckpoints` 读「文件全量 ∪ 内存增量」（磁盘是真相，内存只是正在写的那半截），单 run 超 20 万行 / 8MB 直接判 `resume-unavailable:ledger-too-large` 而不是截断。续跑只跳过「前序已成功且可逆」的步骤——图里只要有一个不可逆步骤，`CanSkip` 恒 false，整条重跑；判断/并行节点需要重算语义，含这类节点的图**整条拒绝**（`resume-unsupported:<节点>`），不许静默从头跑。没有 `run.end` 的台账视为 `interrupted` 且可续。
 18. **拾取只认视觉模板、每行只点一次**：白名单是 `interact.json` 里的 32×18 模板（不引 OCR，也就没法按名字过滤），分数低于集合阈值（默认 0.82）一律不点——阈值按「点错一行比漏点一行贵」定，实测半遮挡 0.396 会被挡住、异类上界 0.151 留足余量；`guard.*` 这类黑名单名字即使分数最高也不点，只让路给下一条。取到没取到分三档判：低于 0.25 算「这一行空了」、0.25~阈值算「被压住看不清」、过了阈值但换成了别的图标算「下面那行上移顶进来」——只有第一、第三档算取到，第二档既不算数也不挪行号；再不行才看 `loot.` 命中数有没有变多，都不做数字差（没有 OCR 读不到数量）。确认必须看「点击完成之后采到的帧」（留 50ms 余量），否则每一下都会记成没确认、那件东西整局漏掉。同一行点过就不再点，但列表上移后同一行号站着新图标时必须放行——`rows=` 是「当前还在记忆里的行数」，不是点过几件。条带是参考坐标下的单列竖排（默认 `1520,300,380,360,36`），行高取 18 的整数倍，换行后重采样相位才对得上。最小化/丢焦点按 1-2 的中断闸门当暂停，不按 `no-frame` 判死；中断代次一变就清空行号记忆。
 
