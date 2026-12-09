@@ -3,11 +3,13 @@ using XingYuan.Core.Frames;
 using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
 
-namespace XingYuan.Worker.Selftest;
+namespace XingYuan.Worker.Modules;
 
 /// <summary>
 /// Phase 0 的验收任务：确认能拿到新鲜帧、画布尺寸合理、帧不黑。
-/// 从 WorkerHost 搬出来是为了让生产路径不再依赖自测脚本（见 docs/计划-0-8 §2.1）。
+///
+/// 它只验帧、不发输入，是产品功能（App 的「冒烟」按钮就用它），所以常驻注册，
+/// 住在 Modules 而不是 Selftest。
 /// </summary>
 internal sealed class CaptureSmokeModule : ITaskModule
 {

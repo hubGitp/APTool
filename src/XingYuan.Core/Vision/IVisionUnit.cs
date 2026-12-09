@@ -44,7 +44,8 @@ public interface IVisionUnit
 /// </summary>
 public sealed class FrameContext : IDisposable
 {
-    private readonly ConcurrentDictionary<string, AnalysisResult> _cache = new();
+    // key 用元组而不是 $"{unit.Id}#{Sequence}" 拼串：识别是每帧热路径，拼串就是每帧一次分配。
+    private readonly ConcurrentDictionary<(string Unit, long Sequence), AnalysisResult> _cache = new();
 
     public FrameContext(FrameLease lease)
     {
@@ -59,7 +60,7 @@ public sealed class FrameContext : IDisposable
     {
         if (Lease.Buffer is null) return AnalysisResult.Miss("no-frame");
 
-        var key = $"{unit.Id}#{Sequence}";
+        var key = (Unit: unit.Id, Sequence: Sequence);
         return _cache.GetOrAdd(key, _ => unit.Analyze(Lease.Buffer));
     }
 

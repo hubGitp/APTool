@@ -13,7 +13,7 @@ namespace XingYuan.Core.Tasks;
 /// - <see cref="TryEnd"/> 只在代次没被别人推进过时才提交收尾（提交一次，绝不重复）；
 /// - <see cref="Invalidate"/> 用于 Stop / F10：让所有在途收尾一律作废。
 ///
-/// 故意放在 Core：纯状态机、无 IO、无线程，147 条断言能直接覆盖它。
+/// 故意放在 Core：纯状态机、无 IO、无线程，150 条断言能直接覆盖它。
 /// 命名与 <c>PauseToken</c> 同风格，宿主只依赖这一个入口。
 /// </summary>
 public sealed class RunOwnership
@@ -49,9 +49,11 @@ public sealed class RunOwnership
         }
     }
 
-    /// <summary>作废所有在途收尾（Stop / F10 / 关机）。不改变当前状态字本身。</summary>
-    public void Invalidate()
+    /// <summary>作废所有在途收尾（Stop / F10 / 关机），返回作废后的代次。不改变当前状态字本身。</summary>
+    public long Invalidate()
     {
-        lock (_gate) _epoch++;
+        // 返回新代次而不是让调用方再读 Current：读 Current 会取到别人随后 Begin 代次，
+        // F10 就会拿自己的 TryEnd 去提交别人的运行（把 running 覆盖成 idle）。
+        lock (_gate) return ++_epoch;
     }
 }

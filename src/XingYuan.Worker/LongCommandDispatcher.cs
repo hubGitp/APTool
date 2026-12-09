@@ -25,6 +25,8 @@ internal sealed class LongCommandDispatcher
     private readonly object _gate = new();
     private string _current = string.Empty;
     private CancellationTokenSource? _cts;
+    /// <summary>在途长命令的外层 Task（含回包写出与单飞槽释放）。Stop 要等的是它，不是控制器 RunAsync。</summary>
+    private Task? _inflight;
     // “停止代次”：每次 Cancel() 自增。用来闭合「抢到槽 → 赋值 _cts」这段窗口里的丢失取消。
     private long _cancelMark;
 
@@ -43,7 +45,7 @@ internal sealed class LongCommandDispatcher
     /// <summary>读循环用这个判定“要不要交出控制权”。</summary>
     public static bool IsLongCommand(string? method) =>
         method is Methods.RecordStart or Methods.RecordStop or Methods.ReplayRun
-            or Methods.InputProbe or Methods.ExportDiagnostics;
+            or Methods.ExportDiagnostics;
 
     public void Dispatch(
         NamedPipeServerStream stream,
@@ -81,7 +83,7 @@ internal sealed class LongCommandDispatcher
             cts.Cancel();
         }
 
-        _ = Task.Run(async () =>
+        var inflight = Task.Run(async () =>
         {
             try
             {
@@ -115,6 +117,10 @@ internal sealed class LongCommandDispatcher
                 try { cts.Dispose(); } catch (ObjectDisposedException) { /* 已被 Cancel 抢用 */ }
             }
         });
+
+        // 记下外层 Task：它在 finally 里释放单飞槽。只等控制器 RunAsync 会在「回包已写、槽还没放」
+        // 之间留一个窗口，Stop 之后紧接着来的 RecordStart 仍可能撞上 busy。
+        lock (_gate) _inflight = inflight;
     }
 
     /// <summary>
@@ -136,6 +142,55 @@ internal sealed class LongCommandDispatcher
         }
     }
 
+    /// <summary>
+    /// 取消在途长命令并等它真正收摊（含回包写出与单飞槽释放），上限 <paramref name="budget"/>。
+    /// 返回的 Task 在创建时就已同步调用 <see cref="Cancel"/>：调用方可以「先发起、再去做别的收尾、最后才等」。
+    /// </summary>
+    public async Task<SettleResult> CancelAndWaitAsync(TimeSpan budget)
+    {
+        Cancel();
+
+        Task? inflight;
+        string name;
+        lock (_gate)
+        {
+            inflight = _inflight;
+            name = _current;
+            // 先不松手：第二条连接再发 Stop 时还要靠它判断「刚取消、还没收摊」。
+        }
+
+        if (inflight is null || inflight.IsCompleted) return new SettleResult(true, 0, null);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        // 定时器用可取消的 CTS：收完就取消，不每次 Stop 都留一个 1 秒悬挂定时器。
+        // 另外两件事几乎同时完成时 WhenAny 可能先报倒计时，必须再复核一次 IsCompleted，
+        // 否则会把已经收尾的命令误判成 settled=false（写 ERROR + 让 replay.settle 假红）。
+        using var deadline = new CancellationTokenSource();
+        var expired = await Task.WhenAny(inflight, Task.Delay(budget, deadline.Token)).ConfigureAwait(false) != inflight;
+        deadline.Cancel();
+        if (expired && !inflight.IsCompleted)
+        {
+            return new SettleResult(false, (int)watch.ElapsedMilliseconds, name);
+        }
+
+        try
+        {
+            await inflight.ConfigureAwait(false);
+        }
+        catch
+        {
+            // 收尾异常已在派发线程里记过日志，这里只关心「有没有结束」。
+        }
+
+        // 收干净了才松手：既不长期留住上一条命令的闭包与管道引用，也不让下一次 Stop 误判 settled。
+        lock (_gate)
+        {
+            if (ReferenceEquals(_inflight, inflight)) _inflight = null;
+        }
+
+        return new SettleResult(true, (int)watch.ElapsedMilliseconds, null);
+    }
+
     private string Current
     {
         get { lock (_gate) return _current; }
@@ -150,7 +205,7 @@ internal sealed class LongCommandDispatcher
             Methods.RecordStart => Task.Run(() => _recording.Start(command), ct),
             Methods.RecordStop => Task.Run(() => _recording.Stop(command), ct),
             Methods.ReplayRun => _replay.RunAsync(command, ct),
-            Methods.InputProbe => Task.Run(() => _diagnostics.InputProbe(command), ct),
+            // InputProbe 已归同步命令（60fps 回读窗口量级），不再走这里。
             Methods.ExportDiagnostics => Task.Run(() => _diagnostics.Export(command), ct),
             _ => Task.FromResult(WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}")),
         };
@@ -172,3 +227,9 @@ internal sealed class LongCommandDispatcher
         }
     }
 }
+
+/// <summary>
+/// 一次「取消并等待收尾」的结果：有没有在上限内收完、花了多久、谁没收完。
+/// <c>Settled=false</c> 不是错误——Stop 不能因为某个节点不响应取消就失败，但必须让人在回包和日志里看见。
+/// </summary>
+internal readonly record struct SettleResult(bool Settled, int SettleMs, string? Pending);

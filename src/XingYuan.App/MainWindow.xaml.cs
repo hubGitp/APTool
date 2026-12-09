@@ -615,7 +615,8 @@ public partial class MainWindow : Window
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            Arguments = $"--pipe {_pipeName}",
+            // 自测开关默认是开的：不带 off 的话发布包里会带着会真发鼠标事件的 demo.actions。
+            Arguments = $"--pipe {_pipeName} --selftest off",
         }) ?? throw new InvalidOperationException("Worker 启动失败");
 
         // 挂进 Job Object：App 异常退出/被杀时由内核收尸，避免 Worker 常驻。

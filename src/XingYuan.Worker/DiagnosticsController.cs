@@ -25,6 +25,7 @@ internal sealed class DiagnosticsController
     private readonly WorkerState _state;
     private readonly string _dataDirectory;
     private readonly Func<JsonObject> _stateJson;
+    private readonly Func<bool> _isRecording;
 
     public DiagnosticsController(
         AgentLog log,
@@ -34,7 +35,8 @@ internal sealed class DiagnosticsController
         HeldKeyStore? heldKeys,
         WorkerState state,
         string dataDirectory,
-        Func<JsonObject> stateJson)
+        Func<JsonObject> stateJson,
+        Func<bool> isRecording)
     {
         _log = log;
         _switcher = switcher;
@@ -44,6 +46,7 @@ internal sealed class DiagnosticsController
         _state = state;
         _dataDirectory = dataDirectory;
         _stateJson = stateJson;
+        _isRecording = isRecording;
     }
 
     /// <summary>
@@ -132,6 +135,12 @@ internal sealed class DiagnosticsController
     /// </summary>
     public WireMessage InputProbe(WireMessage command)
     {
+        if (_isRecording())
+        {
+            // 录制期间探虚拟光标会被录制线程照记进 actions.jsonl，回放哈希基线就废了。
+            return WireMessage.Reply(command.RequestId, false, "busy: recording");
+        }
+
         if (!_state.IsIdle)
         {
             return WireMessage.Reply(command.RequestId, false, $"busy: {_state.Value}");

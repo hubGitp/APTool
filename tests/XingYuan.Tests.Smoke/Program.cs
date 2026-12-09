@@ -8,6 +8,7 @@ using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Navigation;
+using XingYuan.Core.Replay;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
@@ -837,6 +838,52 @@ Console.WriteLine("16) 场景识别（锚点 + 迟滞 + 健康检查）");
     }
 }
 
+Console.WriteLine("11) 输入后端还原：谁装谁拆，不看租约");
+{
+    var real = new FakeInputBackend(() => 0);
+    var installed = new FakeInputBackend(() => 0);
+    var other = new FakeInputBackend(() => 0);
+    using var arbiter = new InputArbiter(real);
+
+    Check(arbiter.TryReplaceBackend(installed, out var previous) && ReferenceEquals(previous, real), "装上要还原的后端");
+    Check(arbiter.TryRestoreBackend(installed, real) && ReferenceEquals(arbiter.Backend, real), "没有租约时还原成功");
+
+    Check(arbiter.TryReplaceBackend(installed, out _), "再次装上要还原的后端");
+    var lease = arbiter.Acquire("输入后端还原", TimeSpan.FromMilliseconds(100));
+    Check(lease is not null && ReferenceEquals(lease.Backend, installed), "租约绑在装上的那个后端");
+    Check(arbiter.TryRestoreBackend(installed, real), "有租约时还原也成功（不征求租约同意）");
+    Check(ReferenceEquals(lease!.Backend, installed), "旧租约仍用它拿到的那个对象");
+    lease.Dispose();
+
+    Check(!arbiter.TryRestoreBackend(other, real), "installed 不是当前后端时拒绝");
+    Check(ReferenceEquals(arbiter.Backend, real), "拒绝时不改动当前后端");
+}
+
+{
+    // 录制装饰器在 writer 关闭后仍要原样转发：关掉之后 AppendAction 静默返回，绝不能抛。
+    var inner = new FakeInputBackend(() => 0);
+    var dir = Path.Combine(Path.GetTempPath(), "xy-inputbackend-" + Guid.NewGuid().ToString("N")[..8]);
+    var writer = RecordingWriter.Create(dir, "t",
+        new FrameMeta(0, Clock.NowTicks(), new RectI(0, 0, 8, 8), 8, 8, 8 * 3, PixelFormat.Bgr24));
+    var decorated = new RecordingInputBackend(inner, writer, () => 0);
+    writer.Close();
+
+    var threw = false;
+    try
+    {
+        decorated.KeyDown(Keys.W);
+        decorated.MouseMove(4, 5);
+        decorated.ReleaseAll();
+    }
+    catch
+    {
+        threw = true;
+    }
+
+    Check(!threw && inner.Actions.Count == 3, $"录制关闭后装饰器仍转发且不抛（转发 {inner.Actions.Count} 条）");
+    try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败无所谓 */ }
+}
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -1481,6 +1528,17 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
 
         await Send(Methods.Stop);
         await Task.Delay(500);
+    }
+
+    else if (scenario == "replay.settle")
+    {
+        // 场景实现在 ReplayScenarios.cs：这个文件已经两千多行，新逻辑不再往里堆。
+        await ReplayScenarios.ReplaySettleAsync(new ScenarioIo(Send, Begin, Check));
+    }
+
+    else if (scenario == "record.stop")
+    {
+        await ReplayScenarios.RecordStopAsync(new ScenarioIo(Send, Begin, Check));
     }
 
     else if (scenario == "input.drift")

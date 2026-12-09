@@ -91,9 +91,15 @@ internal sealed class ReplayController
         var runEpoch = _ownership.Begin();
 
         var timeoutMs = command.Data?["timeoutMs"]?.GetValue<int>() ?? 10000;
+        // 令牌提前建好：准备段（拆帧源、开文件、换帧源、换后端）也必须可取消。
+        // 建在准备段之后的话，Stop 落在这几十毫秒里就只能干等回放自己跑完。
+        using var timeout = new CancellationTokenSource(timeoutMs);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, commandToken, _shutdown);
+        var ct = linked.Token;
         var fake = new FakeInputBackend(_publishedSeq);
         var savedPreflight = _input.Preflight;
         var savedBackend = _input.Backend;
+        var fakeInstalled = false;
         Recording? recording = null;
         ReplayFrameSource? source = null;
         var hash = string.Empty;
@@ -105,44 +111,49 @@ internal sealed class ReplayController
         // Stop 取消回放后会立刻回包，客户端可能马上 StartTask 并挂上新采集源；
         // 这时回放线程稍后执行的 finally 若无条件 Teardown，会把新采集源一起拆掉。
         var generation = -1;
+        var swapped = false;
 
         try
         {
-            _switcher.Teardown();
-            generation = _switcher.Generation;
+            ct.ThrowIfCancellationRequested();
+            // 先把录制文件开起来，再拆采集源：TryStart 失败（文件坏/格式不认）时不能把用户正在用的
+            // 采集源先拆掉——那样失败之后 capture.smoke / CapturePreview 全 no-frame，而状态已回到 idle。
             recording = Recording.Open(recordingPath);
             source = new ReplayFrameSource(recording);
             if (!source.TryStart(0, source.Options, out var failureReason))
             {
-                _state.Set(WorkerState.Idle);
                 return WireMessage.Reply(command.RequestId, false, $"replay-start-failed:{failureReason}");
             }
+
+            _switcher.Teardown();
+            generation = _switcher.Generation;
 
             // 回放期间“录制动作 vs 期望动作”在开头就取好：收尾时 recording 已经释放。
             expectedHash = ActionSequence.Hash(source.Actions);
             expectedActions = source.Actions.Count;
 
+            ct.ThrowIfCancellationRequested();
             _switcher.Swap(source);
+            swapped = true;
             generation = _switcher.Generation;
             // 回放不该被“窗口不在前台”拦住：它根本不碰真窗口
+            ct.ThrowIfCancellationRequested();
             _input.Preflight = null;
             if (!_input.TryReplaceBackend(fake, out _))
             {
-                _state.Set(WorkerState.Idle);
                 return WireMessage.Reply(command.RequestId, false, "replay-input-busy");
             }
+
+            fakeInstalled = true;
 
             var runId = $"{DateTime.Now:yyyyMMdd-HHmmss}-replay";
             var ctx = new TaskContext(runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause);
             if (!_catalog.TryBuild("replay", ctx, command.Data, out var graph))
             {
-                _state.Set(WorkerState.Idle);
                 return WireMessage.Reply(command.RequestId, false, "unknown-task:replay");
             }
 
-            using var timeout = new CancellationTokenSource(timeoutMs);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, commandToken, _shutdown);
-            var outcome = await _runner.RunAsync(graph, ctx, linked.Token).ConfigureAwait(false);
+            var outcome = await _runner.RunAsync(graph, ctx, ct).ConfigureAwait(false);
             hash = ActionSequence.Hash(fake.Actions);
             actions = fake.Actions.Count;
             if (outcome.Status != TaskRunStatus.Succeeded)
@@ -169,11 +180,22 @@ internal sealed class ReplayController
         finally
         {
             _input.Preflight = savedPreflight;
-            _input.TryReplaceBackend(savedBackend, out _);
-            // 只在帧源仍是我们换上的那一代时才拆；被 Stop 之后的新采集源不能误伤。
-            if (generation >= 0 && _switcher.Generation == generation)
+            // 谁装谁拆：假后端是我们装上去的，租约也是在它上面发的，收回它不需要征求租约同意。
+            // stop 超时的兜底路径可能已经替我们还原过——那就别再写一条会误导排障的 ERROR。
+            if (fakeInstalled && !_input.TryRestoreBackend(fake, savedBackend) && !ReferenceEquals(_input.Backend, savedBackend))
+            {
+                _log.Error($"回放收尾没能还原输入后端（当前={_input.Backend.Name}）：假后端可能仍挂在链上");
+            }
+            // 帧源分两种收法：换上去的交给 Teardown（只拆自己那一代，别误伤 Stop 之后的新源）；
+            // 还没换上去就被取消的（TryStart 已经起了线程）没人会替它停，必须自己停，
+            // 否则那条 replay-frames 线程会对着已释放的 Recording 空转到进程退出。
+            if (swapped && _switcher.Generation == generation)
             {
                 _switcher.Teardown();
+            }
+            else if (!swapped)
+            {
+                source?.Stop();
             }
 
             recording?.Dispose();

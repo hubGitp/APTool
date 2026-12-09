@@ -25,6 +25,8 @@ internal sealed class RecordingController
     private volatile bool _recording;
     private volatile int _lastPublishedSeq;
     private string _recordingDirectory = string.Empty;
+    /// <summary>本次录制装上去的输入装饰器：还原时只认它，不看租约（谁装谁拆）。</summary>
+    private RecordingInputBackend? _installed;
 
     /// <summary>
     /// 录制启停的串行闸门。命令异步化后 RecordStart/RecordStop 跑在任务线程上，
@@ -109,6 +111,7 @@ internal sealed class RecordingController
             writer.Dispose();
             return WireMessage.Reply(command.RequestId, false, "record-input-busy");
         }
+        _installed = recordingBackend;
 
         _recorder = writer;
         _recordingDirectory = writer.Directory;
@@ -176,6 +179,8 @@ internal sealed class RecordingController
     {
         if (_recorder is null)
         {
+            // 录制早已结束，但装饰器可能因为某次还原失败残留在链上：这里再兜一次。
+            TryRestoreInstalled("录制停止时");
             return WireMessage.Reply(command.RequestId, false, "record-not-running");
         }
 
@@ -195,11 +200,8 @@ internal sealed class RecordingController
             return WireMessage.Reply(command.RequestId, false, $"record-close-failed:{ex.Message}");
         }
 
-        // 把输入后端换回真实后端（录制装饰器只保留记录职责，不能继续持有）
-        if (_input.Backend is RecordingInputBackend decorated && _input.TryReplaceBackend(decorated.Inner, out _))
-        {
-            // 恢复成功：装饰器随录制一起结束
-        }
+        // 谁装谁拆：装饰器是我们装上去的，租约也是在它上面发的，收回它不需要征求租约同意。
+        TryRestoreInstalled("录制收尾时");
 
         _log.Info($"recording stopped: frames={meta.FrameCount} actions={meta.ActionCount} dir={writer.Directory}");
         return WireMessage.Reply(command.RequestId, true, null, new JsonObject
@@ -221,13 +223,35 @@ internal sealed class RecordingController
 
     private void StopForShutdownCore()
     {
-        if (_recorder is null) return;
+        if (_recorder is null)
+        {
+            // 同 StopCore：录制已结束也要把残留装饰器收回来，这是「谁装谁拆」的最后一道。
+            TryRestoreInstalled("录制停止时");
+            return;
+        }
 
         _recording = false;
         _recordThread?.Join(TimeSpan.FromSeconds(2));
         _recordThread = null;
         try { _recorder.Close(); } catch { /* 停止路径不能因为录制报错而中断 */ }
         _recorder = null;
-        if (_input.Backend is RecordingInputBackend decorated) _input.TryReplaceBackend(decorated.Inner, out _);
+        TryRestoreInstalled("录制停止时");
+    }
+
+    /// <summary>
+    /// 还原自己装上去的装饰器。用 TryReplaceBackend 会被「任务持有租约」挡回，装饰器就静默留在链上；
+    /// 这里不看租约、也不要求录制还在跑，失败只记 Error 让人能看见。
+    /// </summary>
+    private bool TryRestoreInstalled(string when)
+    {
+        if (_installed is not { } installed) return true;
+        if (_input.TryRestoreBackend(installed, installed.Inner))
+        {
+            _installed = null;
+            return true;
+        }
+
+        _log.Error($"{when}没能还原输入后端（当前={_input.Backend.Name}）：录制装饰器可能仍挂在链上");
+        return false;
     }
 }

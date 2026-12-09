@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 147 项 Core 断言 + 8 个集成场景（config-pause / pause-task / capture.wgc / capture.perf / replay.determinism / input.drift / input.heldkeys / diagnostics）全过 |
+| 冒烟测试 | 150 项 Core 断言 + 11 个集成场景（原有 9 个：config-pause / pause-task / capture.wgc / capture.perf / replay.determinism / replay.stop / input.drift / input.heldkeys / diagnostics，新增 `replay.settle` / `record.stop`）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 147 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 150 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -45,12 +45,14 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.wgc   # WGC 出帧/ROI/格式热更/降级往返
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.perf  # WGC vs BitBlt 性能对比（需前台可见窗口）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.determinism  # 录制→回放 5 次，校验动作序列一致
-tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.stop       # 回放中 Stop ≤1s 生效 + 未知 taskId 被拒绝
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.stop       # 回放期间 Stop 被受理（回包 ≤1s）+ 未知 taskId 被拒绝
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.settle     # 回放被 Stop 后回包自报 settled、状态与输入后端立即回到真实、并能立刻接新任务（循环 20 次）
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=record.stop       # 录制期间任务持有租约时仍能还原输入后端
 ```
 
-集成场景依赖 Worker 的自测任务（`capture.smoke` / `capture.longrun` / `demo.actions`）：它们由 `--selftest` 控制、
-**默认注册**，`--selftest off` 可关。App 拉起 Worker 时只传 `--pipe`，所以发布包默认也带着它们——
-真要关掉得先给 App 的「冒烟」按钮换一个常驻任务（见 `scripts/publish-selfcontained.ps1` 头部说明）。
+集成场景依赖 Worker 的任务：`capture.smoke` 是产品功能、常驻注册（只验帧、不发输入），`capture.longrun` / `demo.actions`
+仍由 `--selftest` 控制。App 拉起 Worker 现在带 `--selftest off`，所以发布包不再携带会真发鼠标事件的 `demo.actions`，
+而「冒烟」按钮（只发 `capture.smoke`）仍可用。
 
 录制/回放（0-6 骨架，用于“改识别前先复现”）：
 
@@ -71,7 +73,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   147 项 Core 断言 + 8 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   150 项 Core 断言 + 11 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray

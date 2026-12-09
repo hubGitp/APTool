@@ -8,6 +8,7 @@ using XingYuan.Core.Logging;
 using XingYuan.Core.Replay;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
+using XingYuan.Worker.Modules;
 using XingYuan.Worker.Selftest;
 
 namespace XingYuan.Worker;
@@ -38,6 +39,7 @@ internal sealed class WorkerHost
     private readonly CancellationTokenSource _shutdown = new();
     private readonly TaskCatalog _catalog = new();
     private readonly RunOwnership _ownership = new();
+    private static readonly TimeSpan SettleBudget = TimeSpan.FromSeconds(1);
 
     private readonly CaptureController _capture;
     private readonly RecordingController _recording;
@@ -71,7 +73,7 @@ internal sealed class WorkerHost
             () => _recording.RecordingDirectory,
             _shutdown.Token);
         _diagnostics = new DiagnosticsController(
-            log, _switcher, collector, _input, heldKeys, _state, dataDirectory, StateJson);
+            log, _switcher, collector, _input, heldKeys, _state, dataDirectory, StateJson, () => _recording.IsRecording);
         _tasks = new TaskLauncher(
             log, _switcher, _capture, _runner, _catalog, _store, _input, _state, _pause, _ownership);
         _longCommands = new LongCommandDispatcher(log, _recording, _replay, _diagnostics);
@@ -89,20 +91,19 @@ internal sealed class WorkerHost
     {
         // 回放不是自测：ReplayRun 是用户可见命令，它的任务图必须常驻。
         _catalog.Add(new ReplayModule());
-
+        // 冒烟只验帧、不发输入，是产品功能：常驻注册（App 的「冒烟」按钮靠它）。
+        _catalog.Add(new CaptureSmokeModule());
         if (!includeSelfTest)
         {
             _log.Info("自测任务未注册（--selftest off）");
             return;
         }
 
-        // 三个自测任务图默认开启（集成场景靠它们跑）。发布包可关：
-        // demo.actions 会绕开前台守门真发鼠标事件，不该出现在用户手里的 exe 里。
-        _catalog.Add(new CaptureSmokeModule());
+        // 两个自测任务图默认开启（集成场景靠它们跑）：demo.actions 会绕开前台守门真发鼠标事件。
         _catalog.Add(new CaptureLongRunModule());
         _catalog.Add(new DemoActionsModule());
-    }
 
+    }
     public string State => _state.Value;
 
     public async Task ServeAsync(string pipeName)
@@ -173,6 +174,14 @@ internal sealed class WorkerHost
                     if (LongCommandDispatcher.IsLongCommand(message.Method))
                     {
                         _longCommands.Dispatch(stream, writeLock, message, connectionCts.Token, _shutdown.Token);
+                        continue;
+                    }
+
+                    // Stop 要等收尾：回包即代表在途长命令与任务已让出帧源与输入，排队的 StartTask 自然落在其后。
+                    if (message.Method == Methods.Stop)
+                    {
+                        var stopped = await StopAsync(message).ConfigureAwait(false);
+                        await WriteLockedAsync(stream, writeLock, stopped, _shutdown.Token).ConfigureAwait(false);
                         continue;
                     }
 
@@ -270,9 +279,9 @@ internal sealed class WorkerHost
             {
                 case Methods.StartTask:
                     return _tasks.Start(command);
-                case Methods.Stop:
-                    StopAll();
-                    return WireMessage.Reply(command.RequestId, true);
+                case Methods.InputProbe:
+                    // 60fps 回读窗口量级，与诊断导出同时到达时不该被单飞挡回 busy。
+                    return _diagnostics.InputProbe(command);
                 case Methods.QueryState:
                     return WireMessage.Reply(command.RequestId, true, null, StateJson());
                 case Methods.SetConfig:
@@ -310,34 +319,46 @@ internal sealed class WorkerHost
         json["runningTask"] = _tasks.CurrentTask;
         json["lastStatus"] = _tasks.LastOutcome?.Status.ToString();
         json["lastReason"] = _tasks.LastOutcome?.Reason;
+        json["inputBackend"] = _input.Backend.Name;
         return json;
     }
 
-    private void StopAll()
+    /// <summary>Stop：取消 → 等在途收尾（上限 1 秒）→ 停录制与采集 → 抬键 → 置 idle → 回包。超时不失败，但回包带 settled=false 与谁没收完。</summary>
+    private async Task<WireMessage> StopAsync(WireMessage command)
     {
         // 先推进所有权代次：在途任务/回放的 finally 从此没有资格再写状态字。
-        // 否则它们会在下面的 Stop 收尾之后把状态改回去（Stop 之后马上开的新任务会被改回 idle）。
         _ownership.Invalidate();
-
-        // 在途长命令可能正占着采集与输入：先取消它们，再拆采集。
-        // 少了这一句，Stop 只是“答应了”，实际还得等回放自己跑完（0-8 现象 B）。
-        _longCommands.Cancel();
-
-        // 录制要先收尾：否则停止采集后录制线程还在等帧，文件也不会写 meta，这段录制等于作废
+        // 这两个 CancelAndWaitAsync 在返回 Task 之前就已同步 Cancel：收尾一开始它们就都收到取消，最后才等收摊。
+        var longCommandTask = _longCommands.CancelAndWaitAsync(SettleBudget);
+        var runTask = _tasks.CancelAndWaitAsync(SettleBudget);
+        // 先等在途收摊，再收录制与采集。顺序反过来（先收录制）时，回放还占着假后端，
+        // 录制装饰器还原必然失败，那条装饰器就永远留在输入链上。录制仍必须先于采集停。
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        var longCommand = await longCommandTask.ConfigureAwait(false);
+        var run = await runTask.ConfigureAwait(false);
+        wait.Stop();
         _recording.StopForShutdown();
-
-        _tasks.CancelRun();
         _capture.StopForShutdown();
         _input.ReleaseAllInputs();
+        _tasks.RestoreInputIfDirty();
         _state.Set(WorkerState.Idle);
-        _log.Info("stopped by request; input released");
+        var settled = longCommand.Settled && run.Settled;
+        var pending = run.Pending ?? longCommand.Pending;
+        if (!settled) _log.Error($"stop 未在 {SettleBudget.TotalMilliseconds:F0}ms 内收尾：pending={pending}（长命令 {longCommand.SettleMs}ms / 任务 {run.SettleMs}ms）");
+        _log.Info($"stopped by request; settled={settled} waitMs={wait.ElapsedMilliseconds} pending={pending ?? "-"}; input released");
+        return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+        {
+            ["settled"] = settled,
+            ["settleMs"] = (int)wait.ElapsedMilliseconds,
+            ["pending"] = pending,
+        });
     }
 
     /// <summary>F10 紧急停止：只做取消，不做清理以外的事情。</summary>
     public void EmergencyStop()
     {
         _log.Warn("emergency stop (F10)");
-        _ownership.Invalidate();
+        var epoch = _ownership.Invalidate();
         _longCommands.Cancel();
         _tasks.CancelRun();
         _pause.Resume();
@@ -345,7 +366,11 @@ internal sealed class WorkerHost
         var frames = _switcher.Current;
         frames.SetPaused(false);
         frames.Stop();
-        _state.Set(WorkerState.Idle);
+        // F10 同样等收尾（上限 1 秒）：它跑在自己的热键线程上，不占读循环。
+        try { Task.WhenAll(_longCommands.CancelAndWaitAsync(SettleBudget), _tasks.CancelAndWaitAsync(SettleBudget)).GetAwaiter().GetResult(); }
+        catch (Exception ex) { _log.Warn($"emergency stop 等待收尾异常：{ex.Message}"); }
+        _tasks.RestoreInputIfDirty();
+        _ownership.TryEnd(epoch, () => _state.Set(WorkerState.Idle));
     }
 
     public Task ShutdownAsync()

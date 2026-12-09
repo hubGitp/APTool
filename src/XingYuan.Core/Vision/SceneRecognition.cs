@@ -528,6 +528,7 @@ public sealed class SceneTracker
     private double _confidence;
     private string? _anchor;
     private long _changedAt;
+    private readonly object _gate = new();
 
     public SceneTracker(SceneClassifier classifier, int confirmFrames = 2, int dropFrames = 3)
     {
@@ -542,9 +543,15 @@ public sealed class SceneTracker
 
     public int DropFrames { get; }
 
-    public SceneId Current => _current;
+    public SceneId Current { get { lock (_gate) return _current; } }
 
+    /// <summary>迟滞状态会被心跳线程与任务线程同时读：整段加锁，任何时刻读到的都是自洽的一帧结论。</summary>
     public SceneObservation Observe(FrameContext ctx)
+    {
+        lock (_gate) return ObserveCore(ctx);
+    }
+
+    private SceneObservation ObserveCore(FrameContext ctx)
     {
         var frame = ctx.Lease.Buffer;
         var sequence = ctx.Lease.Meta.Sequence;
@@ -641,13 +648,16 @@ public sealed class SceneTracker
 
     public void Reset()
     {
-        _current = SceneId.Unknown;
-        _candidate = SceneId.Unknown;
-        _candidateCount = 0;
-        _missCount = 0;
-        _confidence = 0;
-        _anchor = null;
-        _changedAt = 0;
+        lock (_gate)
+        {
+            _current = SceneId.Unknown;
+            _candidate = SceneId.Unknown;
+            _candidateCount = 0;
+            _missCount = 0;
+            _confidence = 0;
+            _anchor = null;
+            _changedAt = 0;
+        }
     }
 
     private SceneObservation Snapshot(SceneId scene, int sequence, bool stable)

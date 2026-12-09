@@ -114,13 +114,18 @@ public sealed class InputArbiter : IDisposable
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     private IInputBackend _backend;
     private readonly object _swapGate = new();
+    private readonly IInputBackend _original;
 
     public InputArbiter(IInputBackend backend)
     {
         _backend = backend;
+        _original = backend;
     }
 
     public IInputBackend Backend => _backend;
+
+    /// <summary>构造时给的那个真实后端：兜底还原时的目标。</summary>
+    public IInputBackend Original => _original;
 
     /// <summary>
     /// 换成另一个后端（录制时包一层、回放时换假后端）。要求当前没有活跃租约：
@@ -135,6 +140,26 @@ public sealed class InputArbiter : IDisposable
             if (IsBusy) return false;
             previous = _backend;
             _backend = next;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 还原「自己装上去的后端」。方向与前向替换相反：前向替换要征求租约同意（任务正按着键时换后端，
+    /// 抬键会抬到另一个后端上），而换回来的是我们亲手装上去的那个，租约也是在它上面发的，
+    /// 收回它不需要租约点头。
+    ///
+    /// 只认「当前后端仍是我装的那个」：不是就返回 false 且不改动任何东西。
+    /// 旧租约继续用它已经拿到的那个对象，不会被换到别的后端上。
+    /// </summary>
+    public bool TryRestoreBackend(IInputBackend installed, IInputBackend original)
+    {
+        ArgumentNullException.ThrowIfNull(installed);
+        ArgumentNullException.ThrowIfNull(original);
+        lock (_swapGate)
+        {
+            if (!ReferenceEquals(_backend, installed)) return false;
+            _backend = original;
             return true;
         }
     }

@@ -4,13 +4,14 @@ using XingYuan.Core.Input;
 using XingYuan.Core.Replay;
 using XingYuan.Core.Tasks;
 
-namespace XingYuan.Worker.Selftest;
+namespace XingYuan.Worker.Modules;
 
 /// <summary>
 /// 回放任务图：每个动作等“回放进度追上它记录的帧序号”再执行，顺序与帧序都被还原。
 ///
 /// 它和另外三个自测图的区别是：<see cref="Core.Ipc.Methods.ReplayRun"/> 是用户可见命令，
 /// 所以这个模块常驻注册（见 WorkerHost 的 RegisterTaskModules），不是只在 --selftest 下才存在。
+/// 因此它住在 Modules 而不是 Selftest：目录名要说明“这是产品代码，不是测试脚本体”。
 /// </summary>
 internal sealed class ReplayModule : ITaskModule
 {
