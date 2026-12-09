@@ -94,6 +94,12 @@ public sealed class SceneAnchorSet
     /// <summary>没有显式配置时用的默认阈值。0.72 是经验值：低于它多半是「同页面不同弹窗」。</summary>
     public const double DefaultThreshold = 0.72;
 
+    /// <summary>阈值合法下界：再低就等于“什么画面都算命中”，会直接变成乱点。</summary>
+    public const double MinThreshold = 0.30;
+
+    /// <summary>阈值合法上界：1.0 只有完全同构才能过，实际截图永远差一点，任务会永远不动作。</summary>
+    public const double MaxThreshold = 0.99;
+
     public SceneAnchorSet Add(SceneId scene, SceneAnchor anchor, double threshold = DefaultThreshold)
     {
         // Loading 可以配锚点：黑屏/纯色靠健康检查，但“带账号横幅的水晶加载页”这类
@@ -102,6 +108,12 @@ public sealed class SceneAnchorSet
         {
             throw new ArgumentException("Unknown 由“没有锚点命中”推出，不能配锚点", nameof(scene));
         }
+
+        // 阈值越界必须在加载时就炸：它会静默改掉整个识别结论——太低等于什么画面都算命中（会乱点），
+        // 太高等于连完全同构的截图都过不了（任务永远不动作），而这两种故障从日志里几乎看不出来。
+        // 校验放在 Add 而不是 Parse，程序里手工拼出来的锚点集也就同样受约束。
+        ValidateThreshold(threshold, $"{scene} 的场景阈值");
+        if (anchor.Threshold is { } anchorThreshold) ValidateThreshold(anchorThreshold, $"{scene}/{anchor.Name} 的锚点阈值");
 
         if (!_anchors.TryGetValue(scene, out var list))
         {
@@ -112,6 +124,14 @@ public sealed class SceneAnchorSet
         list.Add(anchor);
         _thresholds[scene] = threshold;
         return this;
+    }
+
+    private static void ValidateThreshold(double value, string what)
+    {
+        if (double.IsNaN(value) || value < MinThreshold || value > MaxThreshold)
+        {
+            throw new ArgumentOutOfRangeException(what, value, $"阈值必须落在 {MinThreshold}–{MaxThreshold} 之间（{what}）");
+        }
     }
 
     public IReadOnlyList<SceneAnchor> AnchorsOf(SceneId scene)
@@ -492,12 +512,13 @@ public sealed class SceneClassifier : IVisionUnit
         var bestTier = int.MaxValue;
         foreach (var (scene, list) in _set.All)
         {
-            var threshold = _set.ThresholdOf(scene);
             var tier = Specificity(scene);
             foreach (var anchor in list)
             {
+                // 阈值按锚点取，缺省才回落到场景阈值。控件类锚点各自更严（剧情弹窗的 4 个按钮是 0.82），
+                // 拿场景阈值的 0.66 去比，弱命中的按钮也会过线，于是整个页面被判成“可点”。
                 var score = _set.Score(frame, anchor);
-                if (score < threshold) continue;
+                if (score < _set.ThresholdFor(scene, anchor)) continue;
 
                 // 更具体的场景一票优先；同档才比分数。
                 if (tier < bestTier || (tier == bestTier && score > best.Score))
@@ -514,6 +535,8 @@ public sealed class SceneClassifier : IVisionUnit
         if (best.Scene == SceneId.Unknown)
         {
             var loginSearch = SearchFloatingPanel(frame, SceneId.Login, _set);
+            // 这里故意仍用场景阈值、不走锚点级：平移/缩放出来的副本已经偏离锚点原位，
+            // 再套锚点级阈值会把“登录卡漂了几十像素”挡掉，而这条搜索存在的理由正是它能漂。
             if (loginSearch.Score >= _set.ThresholdOf(SceneId.Login)) best = loginSearch;
         }
 

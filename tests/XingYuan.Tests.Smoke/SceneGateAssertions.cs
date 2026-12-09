@@ -14,6 +14,7 @@ internal static class SceneGateAssertions
     internal static async Task RunAsync(Action<bool, string> check)
     {
         void Check(bool ok, string name) => check(ok, name);
+        Thresholds(Check);
 
         // 1) 采集几何：正常窗口的边框量级要放行，错位的组合必须响亮失败。
         Check(CaptureGeometry.TryCheckContentClient(1296, 759, 1280, 720, out _),
@@ -140,5 +141,39 @@ internal static class SceneGateAssertions
             SceneHealth.IsUsable(lease.Buffer, out var reason);
             return reason;
         }
+    }
+
+    /// <summary>
+    /// 阈值校验（M2 收口 B2）：越界必须在加载时炸，锚点级阈值要真的压过场景阈值。
+    /// 这两条决定了“数据写错了”和“分类器变严了”事后在日志里能不能分开看。
+    /// </summary>
+    private static void Thresholds(Action<bool, string> check)
+    {
+        void Check(bool ok, string name) => check(ok, name);
+        var gray = new byte[SceneAnchorSet.GridWidth * SceneAnchorSet.GridHeight];
+        SceneAnchor Anchor(double? threshold = null) => new("a", new RectI(0, 0, 32, 18), gray, null, threshold);
+
+        bool Throws(Action action)
+        {
+            try { action(); return false; }
+            catch (ArgumentOutOfRangeException) { return true; }
+        }
+
+        Check(Throws(() => new SceneAnchorSet().Add(SceneId.Home, Anchor(), 0.20)), "场景阈值 0.20 越界 → 加载即失败");
+        Check(Throws(() => new SceneAnchorSet().Add(SceneId.Home, Anchor(1.0))), "锚点阈值 1.0 越界 → 加载即失败");
+        Check(!Throws(() => new SceneAnchorSet().Add(SceneId.Home, Anchor(0.30), 0.99)), "合法端点 0.30 / 0.99 放行");
+
+        var body = new SceneAnchor("page.body", new RectI(0, 0, 32, 18), gray, null, null);
+        var skip = new SceneAnchor("ctl.skip", new RectI(0, 0, 32, 18), gray, null, 0.82);
+        var set = new SceneAnchorSet().Add(SceneId.Dialog, body, 0.66).Add(SceneId.Dialog, skip, 0.66);
+        Check(Math.Abs(set.ThresholdFor(SceneId.Dialog, body) - 0.66) < 1e-9, "锚点没配阈值 → 回落场景阈值 0.66");
+        Check(Math.Abs(set.ThresholdFor(SceneId.Dialog, skip) - 0.82) < 1e-9, "锚点配了阈值 → 用自己的 0.82（控件比整页严）");
+
+        // 走 JSON 也走同一道闸：坏数据不该因为换了个入口就漏过去。
+        var json = $"{{\"scenes\":[{{\"id\":\"Home\",\"threshold\":0.10,\"anchors\":[{{\"name\":\"a\",\"rect\":[0,0,32,18],\"gray\":\"{Convert.ToBase64String(gray)}\"}}]}}]}}";
+        Check(Throws(() => SceneAnchorSet.Parse(json)), "JSON 里阈值越界同样加载即失败");
+
+        // “没配数据”不能被当成“配错了”：空集合仍回落到默认阈值。
+        Check(Math.Abs(new SceneAnchorSet().ThresholdOf(SceneId.Home) - SceneAnchorSet.DefaultThreshold) < 1e-9, "空锚点集回落到默认阈值");
     }
 }
