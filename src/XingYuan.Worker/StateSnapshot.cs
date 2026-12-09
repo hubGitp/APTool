@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using XingYuan.Core.Input;
+using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
 
 namespace XingYuan.Worker;
@@ -20,7 +21,8 @@ internal static class StateSnapshot
         HeldKeyStore? heldKeys,
         TaskLauncher tasks,
         InputArbiter input,
-        ObserveHost observe)
+        ObserveHost observe,
+        JsonlRunStore rawStore)
     {
         var json = capture.Describe();
         // 字段名与拆分前保持一致：App 与集成场景都按名字取值，顺序无所谓。
@@ -42,6 +44,43 @@ internal static class StateSnapshot
             json[pair.Key] = pair.Value?.DeepClone();
         }
 
+        // 一条龙进度（1-3）。TaskChainRunner 对单任务也跑（链长 1），所以键总在，
+        // 只是单任务的 chainLength 恒为 1 —— App 与场景都按 chainLength 判断要不要显示进度。
+        if (tasks.Chain is { } chain)
+        {
+            json["chainIndex"] = chain.Index;
+            json["chainLength"] = chain.Length;
+            json["chainStatus"] = chain.Status.ToString();
+            json["chainLastReason"] = chain.LastReason;
+        }
+
+        json["resumeFrom"] = tasks.ResumeFrom;
+        json["resumableRuns"] = DescribeResumable(rawStore);
         return json;
+    }
+
+    /// <summary>
+    /// 最近几条可续的运行（≤5）。走内存摘要，绝不逐次扫盘：QueryState 会被看门狗每秒问一次。
+    /// 已正常跑完的不进列表——「继续上次」列一个跑完的任务没有任何意义。
+    /// </summary>
+    private static JsonArray DescribeResumable(JsonlRunStore rawStore)
+    {
+        var runs = new JsonArray();
+        foreach (var summary in rawStore.RecentRuns(5))
+        {
+            if (summary.HasEnd && summary.Run.Status == TaskRunStatus.Succeeded) continue;
+            runs.Add(new JsonObject
+            {
+                ["runId"] = summary.Run.RunId,
+                ["taskId"] = summary.Run.TaskId,
+                ["status"] = summary.Run.Status.ToString(),
+                ["error"] = summary.Run.Error,
+                ["doneSteps"] = summary.DoneSteps,
+                ["endedAt"] = summary.Run.EndedAt?.ToString("O"),
+                ["hasEnd"] = summary.HasEnd,
+            });
+        }
+
+        return runs;
     }
 }

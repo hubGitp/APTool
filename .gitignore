@@ -20,6 +20,9 @@ data/runtime/
 # 本地 Agent / 会话工作目录（不进仓库）
 .pi/
 .workbuddy/
+# 本机装的 oil-* 开发 skill（oil-plan / oil-code-review / oil-explore …，MIT，随工具链分发）：
+# 属于本地工具链而不是本项目的源码，跟着各自的安装脚本升级，因此不进仓库。
+.agents/
 
 # 素材与模型（体积大 / 有版权，单独分发）
 models/

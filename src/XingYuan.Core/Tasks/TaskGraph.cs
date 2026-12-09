@@ -79,9 +79,12 @@ public sealed record TaskOptions
 
 public enum ResumePolicy
 {
-    /// <summary>从头重跑（Phase 0 唯一已实现的行为）。</summary>
+    /// <summary>从头重跑（默认）。</summary>
     FromStart = 0,
-    /// <summary>从最后一次成功的检查点续跑。**未实现**：调用方需先实现检查点重入，运行器会拒绝该值。</summary>
+    /// <summary>
+    /// 续跑意向：调用方声明“我想从检查点续”，实际怎么续由 StartTask 的 resumeFrom 决定（1-3）。
+    /// 没有 resumeFrom 时运行器明确拒绝（resume-no-checkpoint），绝不静默从头跑。
+    /// </summary>
     FromLastCheckpoint = 1,
 }
 

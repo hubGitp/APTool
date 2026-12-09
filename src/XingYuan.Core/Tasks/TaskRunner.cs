@@ -38,7 +38,8 @@ public sealed class TaskContext
         Func<PositionSnapshot> positionProvider,
         PauseToken? pause = null,
         InterruptionGate? interruption = null,
-        Func<SceneObservation?>? observation = null)
+        Func<SceneObservation?>? observation = null,
+        ResumePlan? resume = null)
     {
         RunId = runId;
         Frames = frames;
@@ -49,6 +50,7 @@ public sealed class TaskContext
         Pause = pause ?? new PauseToken();
         Interruption = interruption;
         ObservationProvider = observation;
+        Resume = resume;
     }
 
     public string RunId { get; }
@@ -74,6 +76,10 @@ public sealed class TaskContext
     public SceneObservation? Observation => ObservationProvider?.Invoke();
 
     public Func<SceneObservation?>? ObservationProvider { get; }
+
+    /// <summary>续跑计划（StartTask.resumeFrom 校验通过后挂上）；为空表示从头跑。</summary>
+    public ResumePlan? Resume { get; }
+    public string? ResumedFromRunId => Resume?.ResumeFromRunId;
 
     private readonly object _interruptLock = new();
     private long _interruptedTicks;
@@ -197,12 +203,19 @@ public sealed class TaskRunner
             ctx.Log.Info($"task start {graph.Id} run={ctx.RunId}");
             var options = graph.Options ?? new TaskOptions();
 
-            // 不实现的策略要显式拒绝，不能让调用方以为开启了断点续跑（评审 P2-1）。
-            if (options.Resume == ResumePolicy.FromLastCheckpoint)
+            // 续跑：启动器已校验过 resumeFrom，这里只记账。
+            if (ctx.Resume is { } plan)
             {
-                ctx.Store.RunFinished(ctx.RunId, TaskRunStatus.Failed, "resume-not-implemented");
-                _log.Error($"task {graph.Id} 请求 FromLastCheckpoint，但运行器尚未实现检查点重入，已拒绝");
-                return new TaskOutcome(ctx.RunId, graph.Id, TaskRunStatus.Failed, "resume-not-implemented", TimeSpan.Zero);
+                ctx.Log.Info($"task {graph.Id} 续跑 from={plan.ResumeFromRunId} 已跳过 {plan.DoneSteps} 步{(plan.RedoIrreversible ? "（不可逆图：全部重跑）" : string.Empty)}");
+            }
+
+            // 声明了 FromLastCheckpoint 却没拿到计划（没带 resumeFrom / 校验没过）必须显式拒绝：
+            // 静默从头跑会让调用方以为断点续跑生效了（评审 P2-1 的原意，1-3 保留）。
+            if (options.Resume == ResumePolicy.FromLastCheckpoint && ctx.Resume is null)
+            {
+                ctx.Store.RunFinished(ctx.RunId, TaskRunStatus.Failed, "resume-no-checkpoint");
+                _log.Error($"task {graph.Id} 请求 FromLastCheckpoint 但没有可续的检查点，已拒绝");
+                return new TaskOutcome(ctx.RunId, graph.Id, TaskRunStatus.Failed, "resume-no-checkpoint", TimeSpan.Zero);
             }
 
             // 原来这里只写一句“先等一帧再执行”的日志，实际没有等——任务开跑瞬间帧池还是空的，
@@ -303,6 +316,15 @@ public sealed class TaskRunner
 
         switch (node)
         {
+            // 续跑：上次已成功的动作 / 等待不再发输入，只补一条台账（台账不完整，下次续跑会再少一段）。
+            case WaitNode wait when ctx.Resume?.CanSkip(wait.Id) == true:
+                ctx.Checkpoint(wait.Id, "skipped(completed)");
+                return ActionResult.Success;
+
+            case ActionNode action when ctx.Resume?.CanSkip(action.Id) == true:
+                ctx.Checkpoint(action.Id, "skipped(completed)");
+                return ActionResult.Success;
+
             case SequenceNode seq:
                 foreach (var child in seq.Children)
                 {
@@ -343,6 +365,9 @@ public sealed class TaskRunner
 
             case ActionNode action:
             {
+                if (ctx.Resume is { RedoIrreversible: true } redo && redo.SkippedIds.Contains(action.Id))
+                    ctx.ReportStep(action.Id, TaskRunStatus.Running, $"resume:redo-irreversible:{action.Id}");
+
                 var timeout = action.Timeout ?? options.DefaultStepTimeout;
                 // 环境类拦截（失焦/几何变化/窗口消失）允许“等回来再试同一个动作”，但必须两道闸：
                 // 总轮数上限（防热循环）+ 同原因连续轮数上限（防“环境看似好了但画面还不对”的空转——

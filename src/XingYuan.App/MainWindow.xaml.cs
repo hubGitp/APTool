@@ -52,6 +52,12 @@ public partial class MainWindow : Window
     private System.Windows.Media.Animation.Storyboard? _livePulse;
     private bool _pulseRunning;
 
+    // 1-3：一条龙/续跑的界面侧状态（全部来自 QueryState 回包，不参与看门狗判定）
+    private System.Windows.Threading.DispatcherTimer? _statePoller;
+    private long _lastPollId;
+    private string? _resumeTaskId;
+    private string? _resumeRunId;
+
     private static string UiStatePath => Path.Combine(AppData, "ui-state.json");
 
     /// <summary>窗口位置/尺寸的持久化形状。只是"上次关在哪"，与业务无关。</summary>
@@ -91,6 +97,11 @@ public partial class MainWindow : Window
         _watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _watchdog.Tick += async (_, _) => await WatchdogTickAsync();
         _watchdog.Start();
+
+        // 1-3：链进度与可续运行靠轮询 QueryState 拿。5s 是人看“断在哪”的尺度，不必更快。
+        _statePoller = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _statePoller.Tick += async (_, _) => await PollStateAsync();
+        _statePoller.Start();
     }
 
     // ===== 窗口位置记忆：二次打开回到上次大小，符合桌面工具的直觉 =====
@@ -423,6 +434,8 @@ public partial class MainWindow : Window
         SmokeButton.IsEnabled = _started;
         StopButton.IsEnabled = _started;
         DiagnosticsButton.IsEnabled = _started;
+        // 有可续的运行才亮：没跑过、刚跑完、未连接都是灰的。
+        ResumeButton.IsEnabled = _started && !_connecting && _resumeRunId is not null;
     }
 
     private void OnClearLogClicked(object sender, RoutedEventArgs e)
@@ -736,9 +749,13 @@ public partial class MainWindow : Window
 
             case Kinds.Reply:
                 var tracked = _requests.Complete(message.RequestId);
-                Append(message.Error is null
-                    ? $"指令完成 #{message.RequestId}{(tracked ? "" : "（未在途，可能是迟到的回包）")}"
-                    : $"指令失败 #{message.RequestId}：{message.Error}");
+                // 1-3：状态轮询的回包不进日志——5 秒一条，写进去会把真日志刷走。
+                if (message.RequestId != _lastPollId)
+                {
+                    Append(message.Error is null
+                        ? $"指令完成 #{message.RequestId}{(tracked ? "" : "（未在途，可能是迟到的回包）")}"
+                        : $"指令失败 #{message.RequestId}：{message.Error}");
+                }
 
                 // 只认“这批诊断请求”的回包再弹资源管理器：其它命令将来也可能回 path，
                 // 按字段名判断会让用户莫名其妙看到窗口被抢焦点。
@@ -762,6 +779,12 @@ public partial class MainWindow : Window
                     }
                 }
 
+
+                // 1-3：QueryState 的回包（带 resumableRuns）刷新「继续上次」与链进度。
+                if (message.Data?["resumableRuns"] is System.Text.Json.Nodes.JsonArray resumable)
+                {
+                    ApplyResumeState(resumable, message.Data);
+                }
                 break;
 
             case Kinds.Event:
@@ -781,6 +804,81 @@ public partial class MainWindow : Window
         await SendCommandAsync(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
         {
             ["taskId"] = "capture.smoke",
+        });
+    }
+
+    /// <summary>
+    /// 1-3：5 秒一次的 QueryState —— 链进度和「继续上次」只能靠它拿（心跳里不塞这些字段，免得每秒一份）。
+    /// 不走 SendCommandAsync：那条路每条指令写两行日志，5 秒一次会把真日志刷走。
+    /// </summary>
+    private async Task PollStateAsync()
+    {
+        var pipe = _pipe;
+        if (pipe is not { IsConnected: true } || _connecting) return;
+        var id = Interlocked.Increment(ref _requestId);
+        _lastPollId = id;
+        _requests.Track(id, Methods.QueryState, Clock.NowTicks(), TimeSpan.FromSeconds(3));
+        try
+        {
+            await PipeFraming.WriteAsync(pipe, WireMessage.Command(id, Methods.QueryState, null));
+        }
+        catch (Exception ex)
+        {
+            _requests.Complete(id);
+            Append($"状态轮询失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// QueryState 回包 → 「继续上次」与链进度。宿主已按启动时间倒序、并滤掉正常跑完的运行，
+    /// 所以列表里第一条有步数的就是「上次断在哪」。
+    /// </summary>
+    private void ApplyResumeState(System.Text.Json.Nodes.JsonArray runs, System.Text.Json.Nodes.JsonNode? data)
+    {
+        var candidate = runs.OfType<System.Text.Json.Nodes.JsonObject>()
+            .FirstOrDefault(r => (r["doneSteps"]?.GetValue<int>() ?? 0) > 0);
+        _resumeTaskId = candidate?["taskId"]?.GetValue<string>();
+        _resumeRunId = candidate?["runId"]?.GetValue<string>();
+        ResumeButtonText.Text = _resumeTaskId is { Length: > 0 } task ? $"继续上次 · {task}" : "继续上次";
+
+        var length = data?["chainLength"]?.GetValue<int>() ?? 0;
+        // 单任务（链长 1）不占版面：只有真跑过一条龙才显示进度。
+        if (length <= 1)
+        {
+            ChainText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            var index = Math.Clamp(data?["chainIndex"]?.GetValue<int>() ?? 0, 0, length);
+            ChainText.Text = $"链 {index}/{length} · {ChainStatusText(data?["chainStatus"]?.GetValue<string>())}";
+            ChainText.Visibility = Visibility.Visible;
+        }
+
+        SyncActionButtons();
+    }
+
+    private static string ChainStatusText(string? status) => status switch
+    {
+        "Running" => "进行中",
+        "Succeeded" => "已完成",
+        "Failed" => "失败",
+        "Canceled" => "已取消",
+        _ => "--",
+    };
+
+    private async void OnResumeClicked(object sender, RoutedEventArgs e)
+    {
+        if (!_started || _resumeRunId is null || _resumeTaskId is null)
+        {
+            Append("没有可续的运行");
+            return;
+        }
+
+        Append($"继续上次：{_resumeTaskId}（from {_resumeRunId}）");
+        await SendCommandAsync(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = _resumeTaskId,
+            ["resumeFrom"] = _resumeRunId,
         });
     }
 
@@ -862,6 +960,7 @@ public partial class MainWindow : Window
     private void Shutdown()
     {
         _watchdog?.Stop();
+        _statePoller?.Stop();
         // 先请求 Worker 停止（它会 ReleaseAll 按键），再断开、再等待，最后才 Kill。
         // 直接 Kill 会让“按住的 W/鼠标键”留在系统里（Phase 0 评审 P0-4）。
         try

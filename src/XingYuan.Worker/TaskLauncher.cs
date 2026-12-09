@@ -19,7 +19,7 @@ namespace XingYuan.Worker;
 /// 到底从哪张图跑、跑完怎么收尾，都在这里。状态字仍由 <see cref="WorkerState"/> 统一持有，
 /// 所以“谁在什么时候改了状态”只在一处可读。
 /// </summary>
-internal sealed class TaskLauncher
+internal sealed partial class TaskLauncher
 {
     private readonly AgentLog _log;
     private readonly CaptureSwitcher _switcher;
@@ -33,6 +33,8 @@ internal sealed class TaskLauncher
     private readonly RunOwnership _ownership;
     private readonly InterruptionGate? _interruption;
     private readonly Func<SceneObservation?>? _observation;
+    private readonly JsonlRunStore _rawStore;
+    private readonly TaskChainRunner _chain;
 
     private nint _gameHandle;
     private RectI _lastLoggedRect;
@@ -41,6 +43,9 @@ internal sealed class TaskLauncher
     private Task? _runTask;
     private TaskOutcome? _lastOutcome;
     private string? _currentTask;
+    /// <summary>最近一次续跑的来源台账（清空任务名不清它：App 要看到“这次是续的”）。</summary>
+    private string? _resumeFrom;
+    private static int _runSeq;
 
     public TaskLauncher(
         AgentLog log,
@@ -49,6 +54,7 @@ internal sealed class TaskLauncher
         TaskRunner runner,
         TaskCatalog catalog,
         IRunStore store,
+        JsonlRunStore rawStore,
         InputArbiter input,
         WorkerState state,
         PauseToken pause,
@@ -62,6 +68,8 @@ internal sealed class TaskLauncher
         _runner = runner;
         _catalog = catalog;
         _store = store;
+        _rawStore = rawStore;
+        _chain = new TaskChainRunner(log);
         _input = input;
         _state = state;
         _pause = pause;
@@ -80,6 +88,12 @@ internal sealed class TaskLauncher
 
     public string? CurrentTask => _currentTask;
 
+    /// <summary>一条龙进度（跑过链之后才有；单任务恒为 null）。</summary>
+    public ChainProgress? Chain => _chain.Current;
+
+    /// <summary>本次运行从哪份台账续的（没续跑时为 null），供 QueryState 的 resumeFrom 用。</summary>
+    public string? ResumeFrom => _resumeFrom;
+
     /// <summary>
     /// StartTask 的全部前置检查与启动动作。返回失败时状态已回滚到 idle，
     /// 调用方只管把回包写回去，不用再操心清理。
@@ -87,30 +101,49 @@ internal sealed class TaskLauncher
     public WireMessage Start(WireMessage command)
     {
         var taskId = command.Data?["taskId"]?.GetValue<string>() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(taskId))
+
+        // 一条龙：有 chain 就按段跑。单任务只是“段数为 1 的链”，后面只有一条执行路径，
+        // 免得串行逻辑写两遍再慢慢跑偏。
+        if (!TaskChainParser.TryParse(command.Data?["chain"], out var chain, out var chainError))
+        {
+            return WireMessage.Reply(command.RequestId, false, $"chain-invalid:{chainError}");
+        }
+
+        var onFail = ChainFailPolicy.Stop;
+        if (command.Data?["onFail"]?.ToString() is { Length: > 0 } onFailText
+            && !Enum.TryParse(onFailText, ignoreCase: true, out onFail))
+        {
+            return WireMessage.Reply(command.RequestId, false, $"onFail-invalid:{onFailText}");
+        }
+
+        IReadOnlyList<TaskChainStep> steps = chain.Count > 0
+            ? chain
+            : new[] { new TaskChainStep(taskId, command.Data) };
+        if (steps[0].TaskId.Length == 0)
         {
             // 以前这里是 `?? "capture.smoke"`：客户端漏传 taskId 会悄悄跑采集冒烟并报成功。
             return WireMessage.Reply(command.RequestId, false, "task-id-missing");
         }
 
-        if (!_catalog.Contains(taskId))
+        // 拼错的 id 必须明确拒绝：以前落到 `_ => CaptureSmokeTask(taskId)`，
+        // 任务名拼错照样报成功，台账记的还是错的名字（0-8 现象 A）。
+        // 拒绝也留台账：日志会被轮转，台账不会——"为什么昨晚没跑起来"能直接查到。
+        var unknown = steps.FirstOrDefault(s => !_catalog.Contains(s.TaskId));
+        if (unknown is not null)
         {
-            // 拼错的 id 必须明确拒绝：以前落到 `_ => CaptureSmokeTask(taskId)`，
-            // 任务名拼错照样报成功，台账记的还是错的名字（0-8 现象 A）。
-            // 拒绝也留台账：日志会被轮转，台账不会——"为什么昨晚没跑起来"能直接查到。
-            var rejectedRunId = $"{DateTime.Now:yyyyMMdd-HHmmss}-{taskId}-rejected";
-            _store.RunStarted(taskId, rejectedRunId);
-            _store.RunFinished(rejectedRunId, TaskRunStatus.Failed, $"unknown-task:{taskId}");
-            _log.Warn($"start rejected: unknown-task:{taskId}（已注册：{string.Join(", ", _catalog.Ids)}）");
-            return WireMessage.Reply(command.RequestId, false, $"unknown-task:{taskId}");
+            var rejectedRunId = $"{NextRunId(unknown.TaskId)}-rejected";
+            _store.RunStarted(unknown.TaskId, rejectedRunId);
+            _store.RunFinished(rejectedRunId, TaskRunStatus.Failed, $"unknown-task:{unknown.TaskId}");
+            _log.Warn($"start rejected: unknown-task:{unknown.TaskId}（已注册：{string.Join(", ", _catalog.Ids)}）");
+            return WireMessage.Reply(command.RequestId, false, $"unknown-task:{unknown.TaskId}");
         }
 
         // 脏后端守门：假后端残留（只在收尾超时/断连这类极端路径之后才可能出现）必须明确拒绝，
         // 否则新任务会把输入全部打进假后端，还能跑完并报成功。
         if (_input.Backend is FakeInputBackend)
         {
-            var dirtyRunId = $"{DateTime.Now:yyyyMMdd-HHmmss}-{taskId}-dirty";
-            _store.RunStarted(taskId, dirtyRunId);
+            var dirtyRunId = $"{NextRunId(steps[0].TaskId)}-dirty";
+            _store.RunStarted(steps[0].TaskId, dirtyRunId);
             _store.RunFinished(dirtyRunId, TaskRunStatus.Failed, "input-backend-dirty:fake");
             _log.Error("start rejected: input-backend-dirty:fake（输入后端仍是回放的假后端，需重启 Worker 才能彻底恢复）");
             return WireMessage.Reply(command.RequestId, false, "input-backend-dirty:fake");
@@ -149,48 +182,42 @@ internal sealed class TaskLauncher
         // 宽高比自检：所有 ROI 都按 16:9 参考系写死，非 16:9 时“识别框对、点击偏”。
         _lastLoggedRect = _capture.CheckAspect();
 
-        var runId = $"{DateTime.Now:yyyyMMdd-HHmmss}-{taskId}";
-        var ctx = new TaskContext(
-            runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause,
-            _interruption, _observation);
+        // 每段一个 runId：见 NewContext 的注释（ctx 被闭包，不能跨段复用）。
+        var runIds = steps.Select(s => NextRunId(s.TaskId)).ToArray();
+        var resumeFrom = command.Data?["resumeFrom"]?.ToString();
 
-        // 建图必须在置 running 之前：Build 是模块代码，抛异常时如果状态已经是 running，
-        // 下面的 Task.Run 还没起来，没有任何 finally 会把状态复位——后续 StartTask 会永久 busy。
-        TaskGraph graph;
-        try
-        {
-            if (!_catalog.TryBuild(taskId, ctx, command.Data, out graph))
-            {
-                // Contains 已经拦过一遍，这里只兜“建图瞬间注册表变了”的意外，绝不再退回某个默认任务。
-                _state.Set(WorkerState.Idle);
-                return WireMessage.Reply(command.RequestId, false, $"unknown-task:{taskId}");
-            }
-        }
-        catch (Exception ex)
+        // 第一段先试建一次图：Build 是模块代码，抛异常时如果状态已经是 running，
+        // 下面的 Task.Run 还没起来，没有任何 finally 会把状态复位——之后 StartTask 会永久 busy。
+        var probeCtx = NewContext(runIds[0], null);
+        if (!LaunchStep.TryBuild(_catalog, _log, steps[0], probeCtx, out var probeGraph, out var buildError))
         {
             _state.Set(WorkerState.Idle);
-            _log.Error($"任务建图异常（{taskId}）：{ex}");
-            return WireMessage.Reply(command.RequestId, false, $"task-build-failed:{ex.Message}");
+            return WireMessage.Reply(command.RequestId, false, buildError!);
         }
 
-        // 任务级中断等待上限：StartTask 传 maxInterruptionMs 就覆盖图里的默认 120s。
-        // 夹在 0..1h：0 表示“一中断就失败”（可用性更高的业务任务用），1h 是给过场卡加载的兜底上界。
-        if (command.Data?["maxInterruptionMs"] is { } interruptionNode
-            && int.TryParse(interruptionNode.ToString(), out var interruptionMs))
+        ResumePlan? resume = null;
+        if (!string.IsNullOrWhiteSpace(resumeFrom))
         {
-            var clamped = Math.Clamp(interruptionMs, 0, (int)TimeSpan.FromHours(1).TotalMilliseconds);
-            graph = graph with
+            if (steps.Count > 1)
             {
-                Options = (graph.Options ?? new TaskOptions()) with
-                {
-                    MaxInterruptionWait = TimeSpan.FromMilliseconds(clamped),
-                },
-            };
-            _log.Info($"中断等待上限：{clamped}ms");
+                // 链断在第 N 段从那段续：本期不做（段内续跑就够了），明确拒绝而不是悄悄从头跑。
+                _state.Set(WorkerState.Idle);
+                return WireMessage.Reply(command.RequestId, false, "resume-unavailable:chain");
+            }
+
+            if (!LaunchStep.TryPlanResume(_rawStore, probeGraph, resumeFrom, out resume, out var resumeError))
+            {
+                _state.Set(WorkerState.Idle);
+                _log.Warn($"start rejected: {resumeError}");
+                return WireMessage.Reply(command.RequestId, false, resumeError!);
+            }
+
+            _log.Info($"续跑：from={resume!.ResumeFromRunId} 跳过 {resume.DoneSteps} 步");
         }
 
         _state.Set(WorkerState.Running);
-        _currentTask = taskId;
+        _currentTask = steps[0].TaskId;
+        _resumeFrom = resume?.ResumeFromRunId;
         // 每跑一次开一代所有权：Stop / F10 会推进代次，这次运行的 finally 就不再有资格写状态字。
         // 代次快照必须是局部的：用字段的话，Stop 之后立刻开的新任务会把字段推前，
         // 旧运行晚到的收尾就会拿新代次通过 TryEnd，反过来清掉新任务的状态与名字。
@@ -205,9 +232,35 @@ internal sealed class TaskLauncher
         {
             try
             {
-                var outcome = await _runner.RunAsync(graph, ctx, ct).ConfigureAwait(false);
-                _lastOutcome = outcome;
-                _log.Info($"run finished: {outcome.Status} {outcome.Reason}");
+                var plan = resume;
+
+                async Task<TaskOutcome> RunStepAsync(TaskChainStep step, int index, CancellationToken token)
+                {
+                    // 段前等暂停：暂停期间不开新段，否则一次“暂停”会把整条链跑完。
+                    await _pause.WaitIfPausedAsync(token).ConfigureAwait(false);
+                    var stepCtx = NewContext(runIds[index], index == 0 ? plan : null);
+                    if (!LaunchStep.TryBuild(_catalog, _log, step, stepCtx, out var graph, out var error))
+                    {
+                        return new TaskOutcome(runIds[index], step.TaskId, TaskRunStatus.Failed, error, TimeSpan.Zero);
+                    }
+
+                    // 不可逆步骤逐条 fsync：崩溃重放窗口从 31 步压到 0（1-3 方案 §2.6）。
+                    if (graph.Options?.HasIrreversibleSteps == true) _rawStore.SetStrictFsync(runIds[index]);
+                    _currentTask = step.TaskId;
+                    return await _runner.RunAsync(graph, stepCtx, token).ConfigureAwait(false);
+                }
+
+                var result = await _chain.RunAsync(steps, onFail, RunStepAsync, ct).ConfigureAwait(false);
+                // lastTask / lastStatus / lastReason 沿用“最后一段的结论”：单任务时就是它自己，
+                // 一条龙时是最后实际跑的那段——既有断言（pause-task、replay.stop）口径不变。
+                var last = result.Steps.Count > 0 ? result.Steps[^1] : null;
+                _lastOutcome = new TaskOutcome(
+                    last?.RunId ?? runIds[0],
+                    last?.TaskId ?? steps[0].TaskId,
+                    last?.Status ?? TaskRunStatus.Canceled,
+                    steps.Count == 1 ? last?.Reason : result.LastReason ?? last?.Reason,
+                    last?.Elapsed ?? TimeSpan.Zero);
+                _log.Info($"run finished: {result.Status} {result.LastReason}");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -236,8 +289,26 @@ internal sealed class TaskLauncher
         // 记下这次运行的 Task：Stop 要等它真正收摊（见 CancelAndWaitAsync）。
         _runTask = runTask;
 
-        return WireMessage.Reply(command.RequestId, true, null, new JsonObject { ["taskId"] = taskId });
+        var reply = new JsonObject
+        {
+            ["taskId"] = steps[0].TaskId,
+            ["runId"] = runIds[0],
+            ["chainLength"] = steps.Count,
+        };
+        if (resume is not null) reply["resumedFrom"] = resume.ResumeFromRunId;
+        return WireMessage.Reply(command.RequestId, true, null, reply);
     }
+
+    private TaskContext NewContext(string runId, ResumePlan? plan) => new(
+        runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause,
+        _interruption, _observation, plan);
+
+    /// <summary>
+    /// 生成 runId。秒级精度不够：同一秒里同任务连开两次（一条龙里很常见）会写进同一份台账，
+    /// 而台账的写入器是按 runId 索引的——加了进程内单调序号才真正唯一。
+    /// </summary>
+    internal static string NextRunId(string taskId) =>
+        $"{DateTime.Now:yyyyMMdd-HHmmss}-{taskId}-{Interlocked.Increment(ref _runSeq)}";
 
     /// <summary>取消在跑的任务（Stop / F10 / 关机）。</summary>
     public void CancelRun()
@@ -285,63 +356,6 @@ internal sealed class TaskLauncher
         }
 
         return new SettleResult(true, (int)watch.ElapsedMilliseconds, null);
-    }
-
-    /// <summary>
-    /// 兜底还原（Stop / F10 收尾超时后调用）：把「谁装谁拆」没走完的两样收回——回放清空的前台守门、
-    /// 残留的假输入后端。正常路径由回放/录制自己的 finally 完成，这里是第二道，不能省：
-    /// 少了它，settled=false 之后新任务会在没有窗口校验的情况下发真输入。
-    /// </summary>
-    public void RestoreInputIfDirty()
-    {
-        _input.Preflight = PreflightInput;
-        if (_input.Backend is not FakeInputBackend fake) return;
-        if (_input.TryRestoreBackend(fake, _input.Original))
-        {
-            _log.Warn("stop 兜底：假后端已还原为真实后端");
-            return;
-        }
-
-        // check-then-act 的失败分支：回放自己的 finally 可能已经抢先还原成功，那就不是问题。
-        if (ReferenceEquals(_input.Backend, _input.Original)) return;
-
-        _log.Error($"stop 兜底失败：当前输入后端是 {_input.Backend.Name}，需重启 Worker");
-    }
-
-    /// <summary>
-    /// 输入守门：目标窗口还在前台、客户区几何没变才放行。
-    /// 拦下时一律先把已按下的键抬起来——失焦后游戏还在收“W 按住”是最典型的一类 bug。
-    /// </summary>
-    private (bool Ok, string Reason) PreflightInput()
-    {
-        var frames = _switcher.Current;
-        if (_gameHandle == 0 || !Win32.IsWindow(_gameHandle))
-        {
-            _input.ReleaseAllInputs();
-            return (false, "window-gone");
-        }
-
-        if (!GameWindowFinder.IsForeground(_gameHandle))
-        {
-            _input.ReleaseAllInputs();
-            return (false, "not-foreground");
-        }
-
-        if (!GameWindowFinder.TryGetClientRect(_gameHandle, out var rect) || rect != frames.ClientRect)
-        {
-            _input.ReleaseAllInputs();
-            // 几何变化是“点击莫名偏了”的头号原因，但这条以前一句日志都不留，
-            // 出事时只能靠猜。只在“变化”那一刻记一条（同一个矩形不会重复刷屏）。
-            if (rect != _lastLoggedRect)
-            {
-                _log.Warn($"geometry changed: {_lastLoggedRect} → {rect}（按下全部抬起，输入被拦）");
-                _lastLoggedRect = rect;
-            }
-
-            return (false, "geometry-changed");
-        }
-
-        return (true, "ok");
     }
 
     /// <summary>解析目标窗口：优先命令里给的 hwnd（自测与现场排查靠它），否则按进程名/标题找。</summary>

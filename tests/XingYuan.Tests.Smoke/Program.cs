@@ -303,7 +303,7 @@ Console.WriteLine("10) 并行节点输入围栏 / 续跑策略拒绝");
         new ActionNode("noop", (_, _) => Task.FromResult(ActionResult.Success)),
         new TaskOptions { Resume = ResumePolicy.FromLastCheckpoint });
     var outcome2 = await runner.RunAsync(graph2, ctx2, CancellationToken.None);
-    Check(outcome2.Status == TaskRunStatus.Failed && outcome2.Reason == "resume-not-implemented", "未实现的续跑策略被拒绝");
+    Check(outcome2.Status == TaskRunStatus.Failed && outcome2.Reason == "resume-no-checkpoint", "声明续跑但没有检查点时必须明确拒绝");
 }
 
 Console.WriteLine("11) 暂停闸门 / 配置补丁 / 在途请求表");
@@ -886,6 +886,7 @@ Console.WriteLine("11) 输入后端还原：谁装谁拆，不看租约");
 
 Console.WriteLine("17) 观察会话 / 中断闸门 / 采集几何硬校验（1-2）");
 await SceneGateAssertions.RunAsync(Check);
+ResumeAssertions.Run(Check);
 
 
 Console.WriteLine();
@@ -1804,6 +1805,8 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await Task.Delay(500);
     }
 
+    else if (scenario is "resume.checkpoint" or "chain.sequence" or "chain.failpolicy")
+        await ChainScenarios.RunAsync(scenario, new ScenarioIo(Send, Begin, Check));
     cts.Cancel();
     try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
 

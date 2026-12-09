@@ -17,6 +17,9 @@ internal sealed class CaptureLongRunModule : ITaskModule
 
     public TaskGraph Build(TaskContext ctx, JsonNode? args)
     {
+        // 自测钩子：让第 N 步稳定失败（1-3 的链失败策略与断点续跑需要一个确定的失败点，
+        // 否则只能靠“偶发 no-frame”碰运气）。生产路径不传这个参数，行为一字不变。
+        var failAt = int.TryParse(args?["failAtStep"]?.ToString(), out var parsed) ? parsed : -1;
         var nodes = new List<TaskNode>();
         for (var i = 0; i < 8; i++)
         {
@@ -26,6 +29,7 @@ internal sealed class CaptureLongRunModule : ITaskModule
                 using var frame = ctx.TryFrame();
                 if (frame is null) return ActionResult.Fail("no-frame", needsRecovery: false);
                 ctx.Log.Info($"longrun {index} {frame.Lease.Meta.Width}x{frame.Lease.Meta.Height}");
+                if (index == failAt) return ActionResult.Fail($"selftest-fail:{index}", needsRecovery: false);
                 await Task.Delay(250, ct).ConfigureAwait(false);
                 return ActionResult.Success;
             }));

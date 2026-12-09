@@ -408,6 +408,21 @@
                                             </Button>
                                         </UniformGrid>
 
+                                        <Button x:Name="ResumeButton" Style="{StaticResource GhostButton}" IsEnabled="False"
+                                                Click="OnResumeClicked" Margin="0,8,0,0" HorizontalAlignment="Stretch" Padding="10,0"
+                                                ToolTipService.ShowOnDisabled="True"
+                                                ToolTip="接着上次没跑完的那次运行往下跑（已完成的步骤直接跳过）">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconPlay}" Fill="{StaticResource AccentBrush}" Width="10" Height="10"
+                                                      Stretch="Uniform" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="ResumeButtonText" Text="继续上次" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <TextBlock x:Name="ChainText" Text="" Margin="0,8,0,0" FontSize="10.5"
+                                                   Foreground="{StaticResource DimBrush}" Visibility="Collapsed"
+                                                   TextTrimming="CharacterEllipsis" />
+
                                         <TextBlock Text="未连接时只可启动；连接后可冒烟自检、导出诊断包。"
                                                    FontSize="9.5" Foreground="{StaticResource FaintBrush}" Margin="0,9,0,0"
                                                    TextWrapping="Wrap" />

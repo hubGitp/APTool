@@ -64,6 +64,9 @@ internal sealed class WorkerHost
         // 0-7：运行台账外面包一层遥测，步骤一落盘就同时进时间线（运行器完全不用改）
         _collector = new DiagnosticsCollector();
         _store = new TelemetryRunStore(_rawStore, _collector);
+        // 磁盘为准：进程重启后“跑过哪些步”只能从台账里读回来（内存增量只覆盖本次进程）。
+        var rebuilt = _rawStore.RebuildFromDisk();
+        if (rebuilt.Slow) log.Warn(rebuilt.Describe()); else log.Info(rebuilt.Describe());
         _runner = new TaskRunner(log);
         _switcher = new CaptureSwitcher(new BitBltFrameSource());
         _input = new InputArbiter(new SendInputBackend(heldKeys));
@@ -86,7 +89,7 @@ internal sealed class WorkerHost
         _diagnostics = new DiagnosticsController(
             log, _switcher, _collector, _input, heldKeys, _state, dataDirectory, StateJson, () => _recording.IsRecording);
         _tasks = new TaskLauncher(
-            log, _switcher, _capture, _runner, _catalog, _store, _input, _state, _pause, _ownership,
+            log, _switcher, _capture, _runner, _catalog, _store, _rawStore, _input, _state, _pause, _ownership,
             // 闸门只在“有人能开它”时才接进去：观察会话不可用时（锚点缺失/为空）没人会调 Open，
             // 接进来就等于把每次失焦变成「等满上限再失败」。退回 1-2 之前的行为（守门拒发直接失败）。
             _observe.Available ? _gate : null, () => _observe.Latest);
@@ -322,7 +325,7 @@ internal sealed class WorkerHost
 
     /// <summary>状态快照。字段清单已搬到 <see cref="StateSnapshot"/>：宿主只做接线，不再随字段变长。</summary>
     private JsonObject StateJson()
-        => StateSnapshot.Build(_capture, _state, _pause, _heldKeys, _tasks, _input, _observe);
+        => StateSnapshot.Build(_capture, _state, _pause, _heldKeys, _tasks, _input, _observe, _rawStore);
 
     /// <summary>Stop：取消 → 等在途收尾（上限 1 秒）→ 停录制与采集 → 抬键 → 置 idle → 回包。超时不失败，但回包带 settled=false 与谁没收完。</summary>
     private async Task<WireMessage> StopAsync(WireMessage command)
