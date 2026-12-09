@@ -186,6 +186,15 @@ internal static class ObserveScenarios
             $"等待期间状态字仍是 running（{Text(waiting?.Data, "state")}）");
 
         Screens.RestoreForeground(window.Handle);
+        if (!Screens.IsForeground(window.Handle))
+        {
+            // 前台锁/别的窗口抢占时恢复判定根本走不通：明确报“环境不允许”，别让它红得像功能坏了。
+            Console.WriteLine("  还原后没能抢回前台（前台锁或被别的窗口抢占），这条场景需要空闲桌面重跑");
+            Check(false, "还原后测试窗口回到前台（环境不允许：请关掉抢焦点的窗口后重跑）");
+            await Send(Methods.Stop);
+            return;
+        }
+
         Console.WriteLine("  已还原并抢前台，等任务自己继续…");
 
         var resumed = false;

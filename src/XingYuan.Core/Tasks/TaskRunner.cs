@@ -75,17 +75,42 @@ public sealed class TaskContext
 
     public Func<SceneObservation?>? ObservationProvider { get; }
 
+    private readonly object _interruptLock = new();
     private long _interruptedTicks;
+    private int _lastInterruptGeneration = -1;
 
     /// <summary>
-    /// 本次运行累计的中断等待时长（并行分支会并发累加，所以用 Interlocked）。
+    /// 本次运行累计的中断等待时长。
     /// 环境反复抖动时不能靠“每个动作各等 N 次”把任务吊几天：8 小时挂机的语义是“等回来”，不是“永远等”。
     /// </summary>
     public TimeSpan InterruptedTotal => TimeSpan.FromTicks(Interlocked.Read(ref _interruptedTicks));
 
-    internal void AddInterrupted(TimeSpan span) => Interlocked.Add(ref _interruptedTicks, span.Ticks);
+    /// <summary>
+    /// 按闸门代次去重后累加：<c>ParallelNode</c> 的多个分支共享同一个上下文与同一个闸门，
+    /// 它们等的是同一段墙钟时间，各自加一遍会把预算放大 2–4 倍（评审 1-2 第 S5 条）。
+    /// </summary>
+    internal void AddInterrupted(int generation, TimeSpan span)
+    {
+        lock (_interruptLock)
+        {
+            if (generation == _lastInterruptGeneration) return;
+            _lastInterruptGeneration = generation;
+        }
+
+        Interlocked.Add(ref _interruptedTicks, span.Ticks);
+    }
 
     public PositionSnapshot Position => PositionProvider();
+
+    /// <summary>
+    /// 要位置的任务一律用这个，别直接读 <see cref="Position"/>.WorldX：定位器还没接（1-8）时
+    /// 提供者返回 <see cref="PositionSnapshot.Unknown"/>，直接读会静默拿到 0 并当成真实坐标用。
+    /// </summary>
+    public bool TryPosition(out PositionSnapshot snapshot)
+    {
+        snapshot = PositionProvider();
+        return snapshot.IsReliable;
+    }
 
     /// <summary>本次运行持有的输入租约；由 TaskRunner 挂载，任务只准通过它发输入。</summary>
     public InputLease? InputLease { get; private set; }
@@ -248,17 +273,19 @@ public sealed class TaskRunner
 
             // 暂停期间采集也停了，池里那帧已经过期。恢复后必须等一帧新的再动，
             // 否则第一步就是用旧画面做判断（实测就是“resume 后立刻 no-frame 失败”）。
-            await WaitFreshFrameAsync(ctx, ct).ConfigureAwait(false);
+            await InterruptionWait.TryWaitFreshFrameAsync(ctx, ct).ConfigureAwait(false);
         }
 
         // 中断闸门与暂停用同一个位置（节点边界），但语义不同：
         // 暂停是用户要求、等到天荒地老；中断是环境故障、等超过上限就让任务以可恢复的失败收场。
-        if (ctx.Interruption is { IsClosed: true } gate)
+        // 这里是一个循环：开闸之后如果还是拿不到新鲜帧（静止画面 / 采集刚恢复），就重新关闸继续等，
+        // 而不是让动作带着一张旧图去失败——否则“等回来”会在最后一步功亏一篑（评审 1-2 第 M2 条）。
+        while (ctx.Interruption is { IsClosed: true } gate)
         {
             var reason = gate.Reason;
             ctx.Log.Info($"step {node.Id} 中断等待：{reason}（不发输入，等环境回来）");
             ctx.ReportStep(node.Id, TaskRunStatus.Running, $"interrupted:{reason}");
-            var outcome = await WaitInterruptionAsync(ctx, gate, options, ct).ConfigureAwait(false);
+            var outcome = await InterruptionWait.WaitAsync(ctx, gate, options, ct).ConfigureAwait(false);
             if (outcome == InterruptionOutcome.TimedOut)
             {
                 ctx.Log.Warn($"step {node.Id} 中断等待超时：{reason}");
@@ -267,7 +294,11 @@ public sealed class TaskRunner
             }
 
             // 回来后必须重新取帧：中断前的画面已经作废（代次推进的意义就在这里）。
-            await WaitFreshFrameAsync(ctx, ct).ConfigureAwait(false);
+            if (await InterruptionWait.TryWaitFreshFrameAsync(ctx, ct).ConfigureAwait(false)) break;
+
+            // 闸门开了但画面还没跟上：重新关闸，等下一轮。累计上限由 WaitInterruptionAsync 的预算兜底。
+            ctx.Log.Warn($"step {node.Id} 闸门已开但仍无新鲜帧，重新关闸继续等");
+            gate.Close("stale-frame");
         }
 
         switch (node)
@@ -313,9 +344,13 @@ public sealed class TaskRunner
             case ActionNode action:
             {
                 var timeout = action.Timeout ?? options.DefaultStepTimeout;
-                // 环境类拦截（失焦/几何变化/窗口消失）允许“等回来再试同一个动作”，
-                // 但它不能变成无限热循环：上限 100 次已经远超 8 小时挂机里可能出现的切窗次数。
+                // 环境类拦截（失焦/几何变化/窗口消失）允许“等回来再试同一个动作”，但必须两道闸：
+                // 总轮数上限（防热循环）+ 同原因连续轮数上限（防“环境看似好了但画面还不对”的空转——
+                // 那会每轮写三条日志加一条步骤，几十秒就把诊断包的 300 条步骤环整段挤掉）。
                 var interruptCycles = 0;
+                var sameReasonCycles = 0;
+                string? lastBlockReason = null;
+
                 for (var attempt = 1; attempt <= Math.Max(1, action.MaxAttempts); attempt++)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -345,19 +380,34 @@ public sealed class TaskRunner
                         // - 环境类（失焦 / 几何变化 / 窗口消失）→ 关闸、等回来、恢复后重试同一个动作，
                         //   这次重试不消耗动作的重试次数：环境问题不该算在动作头上；
                         // - parallel-input 是并行围栏，属程序 bug，保持原来的“直接失败”。
-                        if (ctx.Interruption is { } blockedGate && IsRecoverableBlock(ex.Reason))
+                        if (ctx.Interruption is { } blockedGate && InterruptionWait.IsRecoverable(ex.Reason))
                         {
+                            sameReasonCycles = ex.Reason == lastBlockReason ? sameReasonCycles + 1 : 1;
+                            lastBlockReason = ex.Reason;
+                            interruptCycles++;
+                            if (sameReasonCycles > InterruptionWait.MaxSameReasonCycles || interruptCycles > InterruptionWait.MaxCycles)
+                            {
+                                ctx.Log.Warn($"step {action.Id} 环境拦截（{ex.Reason}）同原因 {sameReasonCycles} 轮/累计 {interruptCycles} 轮未恢复，按需要恢复收场");
+                                ctx.ReportStep(action.Id, TaskRunStatus.Failed, $"interrupted:{ex.Reason}");
+                                return ActionResult.Fail($"interrupted:{ex.Reason}", needsRecovery: true);
+                            }
+
                             blockedGate.Close(ex.Reason);
-                            ctx.Log.Warn($"step {action.Id} 输入被拦（{ex.Reason}），转入中断等待");
+                            ctx.Log.Warn($"step {action.Id} 输入被拦（{ex.Reason}），转入中断等待（同原因第 {sameReasonCycles} 轮）");
                             ctx.ReportStep(action.Id, TaskRunStatus.Running, $"interrupted:{ex.Reason}");
-                            var blocked = await WaitInterruptionAsync(ctx, blockedGate, options, ct).ConfigureAwait(false);
-                            if (blocked == InterruptionOutcome.TimedOut || ++interruptCycles > 100)
+                            var blocked = await InterruptionWait.WaitAsync(ctx, blockedGate, options, ct).ConfigureAwait(false);
+                            if (blocked == InterruptionOutcome.TimedOut)
                             {
                                 ctx.ReportStep(action.Id, TaskRunStatus.Failed, $"interrupted:{ex.Reason}");
                                 return ActionResult.Fail($"interrupted:{ex.Reason}", needsRecovery: true);
                             }
 
-                            await WaitFreshFrameAsync(ctx, ct).ConfigureAwait(false);
+                            // 闸门开了但画面还没跟上：重新关闸，下一轮再等（绝不在旧画面上重试动作）。
+                            if (!await InterruptionWait.TryWaitFreshFrameAsync(ctx, ct).ConfigureAwait(false))
+                            {
+                                blockedGate.Close("stale-frame");
+                            }
+
                             attempt--; // 上面 for 的 ++ 会把这次抵消掉：同一动作原样重试
                             continue;
                         }
@@ -389,55 +439,5 @@ public sealed class TaskRunner
                 return ActionResult.Fail($"unsupported node {node.Id}");
         }
     }
-
-    /// <summary>守门拒发的原因里，哪些属于“环境坏了、等回来就能继续”。</summary>
-    private static bool IsRecoverableBlock(string? reason)
-        => reason is "not-foreground" or "geometry-changed" or "window-gone";
-
-    /// <summary>
-    /// 等一帧新鲜的：暂停恢复、中断恢复之后都必须先看一眼真画面再动手，
-    /// 否则第一步就是用中断前那张旧图做判断（0-2 实测就是“resume 后立刻 no-frame 失败”）。
-    /// 等不到也不抛错——下游的 <see cref="TaskContext.TryFrame"/> 会照样把“没有新鲜帧”判成不可用。
-    /// </summary>
-    private static async Task WaitFreshFrameAsync(TaskContext ctx, CancellationToken ct)
-    {
-        var deadline = Clock.NowTicks() + Clock.MsToTicks(1500);
-        while (Clock.NowTicks() < deadline)
-        {
-            if (ctx.Frames.TryGetLatest(out var probe))
-            {
-                var fresh = probe.Meta.IsFresh(Clock.NowTicks());
-                probe.Dispose();
-                if (fresh) return;
-            }
-
-            await Task.Delay(50, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// 等中断恢复，并把这次等待记进「本次运行累计中断时长」。
-    /// 累计超预算就当作超时：单次上限 × 动作重试次数 × 节点数是可以叠加到几天几夜的，
-    /// 而挂机承诺的是“等回来继续”，不是“永远等下去”。预算 = max(10 分钟, 单次上限×3)。
-    /// </summary>
-    private static async Task<InterruptionOutcome> WaitInterruptionAsync(
-        TaskContext ctx, InterruptionGate gate, TaskOptions options, CancellationToken ct)
-    {
-        var started = Clock.NowTicks();
-        var outcome = await gate.WaitAsync(options.MaxInterruptionWait, ct).ConfigureAwait(false);
-        ctx.AddInterrupted(TimeSpan.FromMilliseconds(Clock.TicksToMs(Clock.NowTicks() - started)));
-
-        if (outcome == InterruptionOutcome.TimedOut) return outcome;
-
-        var budget = InterruptionBudget(options);
-        if (ctx.InterruptedTotal <= budget) return outcome;
-
-        ctx.Log.Warn($"本次运行累计中断 {ctx.InterruptedTotal.TotalSeconds:F0}s 已超预算 {budget.TotalSeconds:F0}s，按超时收场");
-        return InterruptionOutcome.TimedOut;
-    }
-
-    /// <summary>一次运行允许累计中断多久：单次上限的 3 倍，且不少于 10 分钟。</summary>
-    private static TimeSpan InterruptionBudget(TaskOptions options)
-        => TimeSpan.FromTicks(Math.Max(options.MaxInterruptionWait.Ticks * 3, TimeSpan.FromMinutes(10).Ticks));
 }
 

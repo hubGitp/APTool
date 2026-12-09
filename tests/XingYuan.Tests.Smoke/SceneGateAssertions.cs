@@ -22,12 +22,13 @@ internal static class SceneGateAssertions
               && mismatch.StartsWith("content-client-mismatch", StringComparison.Ordinal),
             $"4:3 内容对 16:9 客户区被判 mismatch（{mismatch}）");
         Check(!CaptureGeometry.TryCheckContentClient(1900, 1000, 640, 360, out _),
-            "比例既不是边框也不是整数 DPI 缩放时被判 mismatch");
+            "内容比客户区大出一个离谱的比例时被判 mismatch");
         Check(!CaptureGeometry.TryCheckContentClient(0, 0, 640, 360, out _), "零尺寸被判非法");
-        // DPI 虚拟化：不感知 DPI 的 Worker 拿到的客户区是逻辑像素，125%/200% 缩放下差值远超边框，
-        // 但那是正常现象——把这种帧全丢掉，用户看到的就是“采集起来了但一帧都没有”。
-        Check(CaptureGeometry.TryCheckContentClient(1600, 900, 1280, 720, out _), "125% DPI 缩放（1600x900 / 1280x720）被放行");
-        Check(CaptureGeometry.TryCheckContentClient(2560, 1440, 1280, 720, out _), "200% DPI 缩放（2560x1440 / 1280x720）被放行");
+        // Worker 在 Program.cs 里先设了 PerMonitorAwareV2，客户区与 ContentSize 都是物理像素，
+        // 所以“正好是 125%/200% 缩放”不是合法偏差，恰恰说明 item 抓的不是这个客户区：
+        // 放行它就会拿边框估出来的偏移去裁，帧与 ClientRect 不再对应，点击整体偏（评审 1-2 M1）。
+        Check(!CaptureGeometry.TryCheckContentClient(1600, 900, 1280, 720, out _), "1.25 倍的内容被判 mismatch（不是 DPI 虚拟化）");
+        Check(!CaptureGeometry.TryCheckContentClient(2560, 1440, 1280, 720, out _), "2 倍的内容被判 mismatch（不是 DPI 虚拟化）");
 
         // 1b) 帧健康的白闪判据：方差上界 1600→800 以前没有任何断言，调参与回退都发现不了。
         Check(HealthOf(255, 200, 10) == "frame-white", $"白闪过场判 frame-white（{HealthOf(255, 200, 10)}）");

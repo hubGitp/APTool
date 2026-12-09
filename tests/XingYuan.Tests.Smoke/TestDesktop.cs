@@ -22,6 +22,7 @@ internal static class Screens
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int cmd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
 
     /// <summary>
@@ -34,6 +35,9 @@ internal static class Screens
     public static int Height => Math.Max(1, GetSystemMetrics(SM_CYSCREEN));
 
     public static void Minimize(nint hwnd) => ShowWindow(hwnd, SW_MINIMIZE);
+
+    /// <summary>前台窗口是不是它。还原后用它确认“抢回前台”真的成功，而不是静默失败后让断言红得莫名其妙。</summary>
+    public static bool IsForeground(nint hwnd) => GetForegroundWindow() == hwnd;
 
     /// <summary>还原窗口并抢回前台：输入守门与中断恢复都要求“目标窗口在前台”。</summary>
     public static void RestoreForeground(nint hwnd)

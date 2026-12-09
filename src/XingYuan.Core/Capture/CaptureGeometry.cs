@@ -9,28 +9,25 @@ namespace XingYuan.Core.Capture;
 /// 就整体偏移，只表现为“点击莫名偏了”。宁可响亮失败（<see cref="CaptureFailure.GeometryChanged"/>
 /// + 明确错误串），也不静默裁错。
 ///
-/// 但“差得离谱”有两种合法来源，必须放行（评审 1-2 第 4 条）：
-/// 1. 边框/标题栏：1080p 窗口化实测客户区 1280×720 对应内容 1296×759（宽 1.3%、高 5.4%）；
-/// 2. **DPI 缩放**：Worker 是不感知 DPI 的控制台进程，`GetClientRect` 会被系统虚拟化成逻辑像素，
-///    而 WGC 的内容尺寸是物理像素。125% 缩放下 1280×720 的客户区对应 1600×900 的内容，
-///    差 25%——把这种帧全丢掉，用户看到的就是“采集起来了但一帧都没有”。
+/// **不存在“DPI 缩放”这种合法偏差**（评审 1-2 第 M1 条）：Worker 在 Program.cs 里、任何窗口与
+/// 采集调用之前就设了 <c>PerMonitorAwareV2</c>，所以 <c>GetClientRect</c> 拿到的已经是物理像素，
+/// 与 WGC 的 <c>ContentSize</c> 同量纲。工程里那句注释写得很清楚：晚一步设 DPI 感知，
+/// 就会变成“帧是 1920 宽、点击按 1536 算”。因此比值只要是 1.25/2.0 这类整数缩放，
+/// 恰恰说明**item 抓的不是这个客户区**，必须响亮失败，不能放行成静默错位。
 ///
-/// 所以判据是「要么只差一个边框的量级，要么正好是整数 DPI 缩放」。做成纯函数是为了能单测：
-/// 真跑一次 WGC 造不出“4:3 内容 + 16:9 客户区”这种组合。
+/// 做成纯函数是为了能单测：真跑一次 WGC 造不出“4:3 内容 + 16:9 客户区”这种组合。
 /// </summary>
 public static class CaptureGeometry
 {
-    /// <summary>边框 + 标题栏允许占客户区的比例上限。超过 25% 且不构成整数 DPI 缩放，就一定不是边框。</summary>
+    /// <summary>
+    /// 边框 + 标题栏允许占客户区的比例上限。
+    /// 实测 1080p 窗口化：客户区 1280×720 的内容是 1296×759（宽 1.3%、高 5.4%）；
+    /// 极端美化主题、高 DPI 缩放下边框的物理像素会变大，但仍在 25% 以内。
+    /// </summary>
     public const double MaxBorderRatio = 0.25;
 
-    /// <summary>Windows 常见 DPI 缩放档位（125%–300%）。100% 由“边框量级”那条覆盖。</summary>
-    private static readonly double[] DpiScales = { 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0 };
-
-    /// <summary>DPI 缩放比对的相对容差（取整误差 + 边框）。</summary>
-    private const double ScaleTolerance = 0.03;
-
     /// <summary>
-    /// 内容尺寸必须“装得下”客户区，且差的部分只能是窗口边框或整数倍 DPI 缩放。
+    /// 内容尺寸必须“装得下”客户区，且装得下的部分只能是窗口边框的量级。
     /// 返回 false 时 <paramref name="error"/> 是可直接写进日志与状态的错误串。
     /// </summary>
     public static bool TryCheckContentClient(int contentWidth, int contentHeight, int clientWidth, int clientHeight, out string error)
@@ -49,30 +46,16 @@ public static class CaptureGeometry
             return false;
         }
 
-        // 1) 只差一个边框的量级：正常窗口。
+        // 用 >= 而不是 >：1.25 倍恰恰是最容易被误当成“DPI 缩放”的那个比值，
+        // 落在边界上必须判 mismatch，不能因为“正好等于 25%”就放行。
         var maxPadX = Math.Max(1, (int)Math.Ceiling(clientWidth * MaxBorderRatio));
         var maxPadY = Math.Max(1, (int)Math.Ceiling(clientHeight * MaxBorderRatio));
-        if (contentWidth - clientWidth <= maxPadX && contentHeight - clientHeight <= maxPadY)
+        if (contentWidth - clientWidth >= maxPadX || contentHeight - clientHeight >= maxPadY)
         {
-            return true;
+            error = $"content-client-mismatch:content={contentWidth}x{contentHeight},client={clientWidth}x{clientHeight}";
+            return false;
         }
 
-        // 2) 整数 DPI 缩放：不感知 DPI 的进程被系统虚拟化过，属于正常现象，不是几何错乱。
-        foreach (var scale in DpiScales)
-        {
-            if (WithinScale(contentWidth, clientWidth * scale) && WithinScale(contentHeight, clientHeight * scale))
-            {
-                return true;
-            }
-        }
-
-        error = $"content-client-mismatch:content={contentWidth}x{contentHeight},client={clientWidth}x{clientHeight}";
-        return false;
-    }
-
-    private static bool WithinScale(int content, double expected)
-    {
-        var tolerance = Math.Max(2.0, expected * ScaleTolerance);
-        return Math.Abs(content - expected) <= tolerance;
+        return true;
     }
 }
