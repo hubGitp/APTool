@@ -62,7 +62,7 @@ internal static class LaunchStep
 
     /// <summary>校验一次续跑：台账在磁盘上、任务名对得上、图里没有判断/并行节点，才给计划。</summary>
     public static bool TryPlanResume(
-        JsonlRunStore rawStore,
+        IRunLedgerStore rawStore,
         TaskGraph graph,
         string resumeFrom,
         out ResumePlan? plan,

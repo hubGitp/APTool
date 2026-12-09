@@ -33,7 +33,7 @@ internal sealed partial class TaskLauncher
     private readonly RunOwnership _ownership;
     private readonly InterruptionGate? _interruption;
     private readonly Func<SceneObservation?>? _observation;
-    private readonly JsonlRunStore _rawStore;
+    private readonly IRunLedgerStore _rawStore;
     private readonly TaskChainRunner _chain;
 
     private nint _gameHandle;
@@ -54,7 +54,7 @@ internal sealed partial class TaskLauncher
         TaskRunner runner,
         TaskCatalog catalog,
         IRunStore store,
-        JsonlRunStore rawStore,
+        IRunLedgerStore rawStore,
         InputArbiter input,
         WorkerState state,
         PauseToken pause,

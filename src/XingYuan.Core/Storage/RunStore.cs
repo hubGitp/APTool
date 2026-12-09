@@ -1,13 +1,12 @@
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using XingYuan.Core.Tasks;
 
 namespace XingYuan.Core.Storage;
 
 /// <summary>
 /// 运行态落盘接口。Phase 0 用 JSONL（零依赖、可直接读、崩溃不丢已写行）；
-/// Phase 1 接入 SQLite(WAL) 后实现同一个接口，调用方不用改。
+/// 1-9 起默认走 SQLite(WAL)，两条实现共用本接口，调用方不用改。
 /// </summary>
 public interface IRunStore
 {
@@ -15,6 +14,46 @@ public interface IRunStore
     void Step(string runId, string stepId, TaskRunStatus status, string? detail = null);
     void RunFinished(string runId, TaskRunStatus status, string? error = null);
     IReadOnlyList<StepCheckpoint> LoadCheckpoints(string runId);
+}
+
+/// <summary>
+/// 只读侧契约：续跑计划（<see cref="TryLoadLedger"/>）、「继续上次」列表（<see cref="RecentRuns"/>）、
+/// 启动回放（<see cref="RebuildFromDisk"/>）与不可逆任务需要的逐条提交（<see cref="SetStrictFsync"/>）。
+///
+/// 1-9 之前这四个成员挂在具体类型 <see cref="JsonlRunStore"/> 上，宿主与状态快照只能引用具体类型，
+/// 换存储实现就得改四处接线。抽成接口后 <c>TaskLauncher</c> / <c>StateSnapshot</c> /
+/// <c>LaunchStep</c> / <c>WorkerHost</c> 只认接口，实现可以整体替换。
+/// </summary>
+public interface IRunLedgerStore : IRunStore, IDisposable
+{
+    /// <summary>存储自述：实现名、位置、降级原因。降级必须能被外部看见，不许静默。</summary>
+    RunStoreInfo Info { get; }
+
+    /// <summary>把该 run 切到逐条提交：进程被杀也不丢已写步骤（不可逆步骤的任务必须开）。</summary>
+    void SetStrictFsync(string runId);
+
+    /// <summary>
+    /// 读一次运行的全部事实。<paramref name="reason"/> 为 <c>ledger-unreadable</c> 时不得截断使用——
+    /// 宁可不续，不可少跑。
+    /// </summary>
+    bool TryLoadLedger(string runId, out RunLedger ledger, out string? reason);
+
+    /// <summary>最近几条可续运行：已完成至少一步、按开始时间倒序。</summary>
+    IReadOnlyList<RunSummary> RecentRuns(int max = 5);
+
+    /// <summary>启动回放：把磁盘上已有的事实装回内存摘要。</summary>
+    RebuildReport RebuildFromDisk(int maxFiles = 50);
+}
+
+/// <summary>
+/// 存储自述。<c>Fallback</c> 为空表示正常；非空表示“首选存储不可用、已回退到兼容通道”，
+/// 原因进日志与状态快照（库损坏、原生库缺失都走这条，禁止静默重置台账）。
+/// </summary>
+public sealed record RunStoreInfo(string Kind, string Location, string? Fallback = null)
+{
+    public bool Degraded => Fallback is { Length: > 0 };
+
+    public string Describe() => Degraded ? $"{Kind} ({Location}) fallback={Fallback}" : $"{Kind} ({Location})";
 }
 
 public sealed record StepCheckpoint(string RunId, string StepId, TaskRunStatus Status, string? Detail, DateTimeOffset At);
@@ -49,19 +88,14 @@ public sealed record RebuildReport(int Files, int Runs, int BadLines, long Elaps
 
 /// <summary>
 /// 追加式运行台账：每行一条 JSON，写入用 FileStream + Flush，进程被杀也只丢最后一行。
+/// 1-9 起它是兼容与回退通道（<c>--store=jsonl</c>），也是 SQLite 库的一次性导入源。
 /// </summary>
-public sealed class JsonlRunStore : IRunStore, IDisposable
+public sealed class JsonlRunStore : IRunLedgerStore
 {
     /// <summary>单个台账的上限：超过就判“不可续”，绝不截断头部（截断会让早期步骤重跑）。</summary>
-    public const int MaxLedgerLines = 200_000;
+    public const int MaxLedgerLines = JsonlLedgerReader.MaxLedgerLines;
 
-    public const long MaxLedgerBytes = 8L * 1024 * 1024;
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = false,
-    };
+    public const long MaxLedgerBytes = JsonlLedgerReader.MaxLedgerBytes;
 
     private readonly object _gate = new();
     private readonly string _directory;
@@ -76,11 +110,15 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
     // 不可逆步骤的任务逐条 fsync：批量写时进程被杀最多丢 31 条步骤行，而“卖错东西”重放一次就是事故。
     private readonly HashSet<string> _strictFsync = new(StringComparer.Ordinal);
 
-    public JsonlRunStore(string directory)
+    /// <param name="fallback">非空表示“首选存储不可用、已回退到这里”，原因原样进状态快照。</param>
+    public JsonlRunStore(string directory, string? fallback = null)
     {
         _directory = directory;
         Directory.CreateDirectory(directory);
+        Info = new RunStoreInfo(RunLedgerKinds.Jsonl, directory, fallback);
     }
+
+    public RunStoreInfo Info { get; }
 
     /// <summary>回放时跳过的坏行数（崩溃时最后一行常是半截）。</summary>
     public int BadLines { get; private set; }
@@ -150,7 +188,6 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
         }
     }
 
-    /// <summary>把该 run 切到逐条 fsync：进程被杀也不丢已写的步骤行（不可逆步骤的任务必须开）。</summary>
     public void SetStrictFsync(string runId)
     {
         lock (_gate)
@@ -164,10 +201,6 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
     public IReadOnlyList<StepCheckpoint> LoadCheckpoints(string runId)
         => TryLoadLedger(runId, out var ledger, out _) ? ledger.Steps : Array.Empty<StepCheckpoint>();
 
-    /// <summary>
-    /// 读一次运行的全部事实。<paramref name="reason"/> 为 <c>ledger-too-large</c> 时不得截断使用——
-    /// 宁可不续，不可少跑。
-    /// </summary>
     public bool TryLoadLedger(string runId, out RunLedger ledger, out string? reason)
     {
         ledger = null!;
@@ -185,7 +218,7 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
         var path = RunFile(runId);
         if (File.Exists(path))
         {
-            if (!TryReadEvents(path, out events, out var tooLarge, out _))
+            if (!JsonlLedgerReader.TryReadEvents(path, out events, out var tooLarge, out _))
             {
                 reason = "ledger-unreadable";
                 return false;
@@ -204,11 +237,10 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
             return false;
         }
 
-        ledger = BuildLedger(runId, events, memory, known);
+        ledger = JsonlLedgerReader.BuildLedger(runId, events, memory, known);
         return true;
     }
 
-    /// <summary>最近几条可续运行：已完成至少一步、按开始时间倒序。零步骤的拒绝类台账不进列表。</summary>
     public IReadOnlyList<RunSummary> RecentRuns(int max = 5)
     {
         if (max <= 0) return Array.Empty<RunSummary>();
@@ -251,7 +283,7 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
         {
             foreach (var file in picked)
             {
-                if (!TryReadEvents(file.FullName, out var events, out var tooLarge, out var badLines))
+                if (!JsonlLedgerReader.TryReadEvents(file.FullName, out var events, out var tooLarge, out var badLines))
                 {
                     continue;
                 }
@@ -259,7 +291,7 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
                 bad += badLines;
                 if (tooLarge || events.Count == 0) continue;
 
-                var ledger = BuildLedger(string.Empty, events, Array.Empty<StepCheckpoint>(), null);
+                var ledger = JsonlLedgerReader.BuildLedger(string.Empty, events, Array.Empty<StepCheckpoint>(), null);
                 if (ledger.Record.RunId.Length == 0 || ledger.Record.TaskId.Length == 0) continue;
                 _summaries[ledger.Record.RunId] = new RunSummary(ledger.Record, ledger.DoneSteps, ledger.HasEnd);
                 runs++;
@@ -273,7 +305,7 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
 
     private void Append(string runId, RunEvent evt)
     {
-        var line = JsonSerializer.Serialize(evt, JsonOptions) + Environment.NewLine;
+        var line = JsonSerializer.Serialize(evt, JsonlLedgerReader.JsonOptions) + Environment.NewLine;
         lock (_gate)
         {
             if (!_writers.TryGetValue(runId, out var writer))
@@ -282,116 +314,6 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
             }
 
             writer.WriteLine(line, forceFsync: evt.Kind == "run.end");
-        }
-    }
-
-    private static RunLedger BuildLedger(
-        string fallbackRunId,
-        List<RunEvent> events,
-        StepCheckpoint[] memory,
-        RunSummary? known)
-    {
-        var runId = fallbackRunId;
-        var taskId = known?.Run.TaskId ?? string.Empty;
-        var startedAt = known?.Run.StartedAt ?? default;
-        TaskRunStatus? endStatus = null;
-        string? endDetail = null;
-        DateTimeOffset? endedAt = null;
-
-        var steps = new Dictionary<string, StepCheckpoint>(StringComparer.Ordinal);
-        void Put(StepCheckpoint checkpoint)
-        {
-            // 同一 stepId 以最后一条为准：重试会先写 Running 再写 Succeeded。
-            steps[checkpoint.StepId] = checkpoint;
-        }
-
-        foreach (var evt in events)
-        {
-            if (runId.Length == 0) runId = evt.RunId;
-            switch (evt.Kind)
-            {
-                case "run.start":
-                    // 旧台账没有 taskId 键，落的是 StepId（当时借用它带任务名）；新行只认 TaskId。
-                    if (evt.TaskId is { Length: > 0 } declared) taskId = declared;
-                    else if (taskId.Length == 0) taskId = evt.StepId;
-                    if (startedAt == default) startedAt = evt.At;
-                    break;
-                case "step":
-                    Put(new StepCheckpoint(runId, evt.StepId, evt.Status, evt.Detail, evt.At));
-                    break;
-                case "run.end":
-                    endStatus = evt.Status;
-                    endDetail = evt.Detail;
-                    endedAt = evt.At;
-                    break;
-            }
-        }
-
-        // 内存增量覆盖文件：写入是按批 flush 的，最后几条步骤还在缓冲里。
-        foreach (var checkpoint in memory) Put(checkpoint);
-
-        var ordered = steps.Values.OrderBy(s => s.At).ToArray();
-        if (startedAt == default) startedAt = ordered.Length > 0 ? ordered[0].At : DateTimeOffset.MinValue;
-
-        // 没有 run.end 说明上一进程没正常收尾（崩溃 / 被杀 / 关窗口）：一律按“中断且可续”处理。
-        var hasEnd = endStatus is not null;
-        var record = new RunRecord(
-            taskId,
-            runId,
-            hasEnd ? endStatus!.Value : TaskRunStatus.Canceled,
-            hasEnd ? endDetail : "interrupted",
-            startedAt,
-            endedAt);
-
-        return new RunLedger(record, ordered, hasEnd);
-    }
-
-    private static bool TryReadEvents(string path, out List<RunEvent> events, out bool tooLarge, out int badLines)
-    {
-        events = new List<RunEvent>();
-        tooLarge = false;
-        badLines = 0;
-
-        try
-        {
-            if (new FileInfo(path).Length > MaxLedgerBytes)
-            {
-                tooLarge = true;
-                return false;
-            }
-
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(stream);
-            while (reader.ReadLine() is { } line)
-            {
-                if (line.Length == 0) continue;
-                if (events.Count >= MaxLedgerLines)
-                {
-                    tooLarge = true;
-                    return false;
-                }
-
-                try
-                {
-                    if (JsonSerializer.Deserialize<RunEvent>(line, JsonOptions) is { } evt) events.Add(evt);
-                    else badLines++;
-                }
-                catch (JsonException)
-                {
-                    // 崩溃时最后一行常是半截 JSON：跳过并计数，不因此丢掉整个台账。
-                    badLines++;
-                }
-            }
-
-            return true;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
         }
     }
 
@@ -453,4 +375,22 @@ public sealed class JsonlRunStore : IRunStore, IDisposable
         /// <summary>任务名。只对 <c>run.start</c> 行填：其它行的 StepId 会被误当任务名。</summary>
         public string? TaskId { get; init; }
     }
+}
+
+/// <summary>`--store` 认的两种实现名。拼错时必须回落到默认并留日志，不能静默当成默认。</summary>
+public static class RunLedgerKinds
+{
+    public const string Sqlite = "sqlite";
+
+    public const string Jsonl = "jsonl";
+
+    public const string Default = Sqlite;
+
+    /// <summary>把命令行取值规整成实现名；认不出来时返回 <c>null</c> 交给调用方决定并告警。</summary>
+    public static string? Parse(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        Sqlite => Sqlite,
+        Jsonl => Jsonl,
+        _ => null,
+    };
 }

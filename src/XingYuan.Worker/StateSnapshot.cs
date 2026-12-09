@@ -22,7 +22,7 @@ internal static class StateSnapshot
         TaskLauncher tasks,
         InputArbiter input,
         ObserveHost observe,
-        JsonlRunStore rawStore)
+        IRunLedgerStore rawStore)
     {
         var json = capture.Describe();
         // 字段名与拆分前保持一致：App 与集成场景都按名字取值，顺序无所谓。
@@ -56,6 +56,12 @@ internal static class StateSnapshot
 
         json["resumeFrom"] = tasks.ResumeFrom;
         json["resumableRuns"] = DescribeResumable(rawStore);
+
+        // 1-9：存储自述进快照。降级（库损坏 / 原生库缺失 → 回退 JSONL）必须能被外部看见，
+        // 否则“怎么突然少了几天台账”只能靠翻日志猜。
+        json["runStore"] = rawStore.Info.Kind;
+        json["runStorePath"] = rawStore.Info.Location;
+        json["storageFallback"] = rawStore.Info.Fallback;
         return json;
     }
 
@@ -63,7 +69,7 @@ internal static class StateSnapshot
     /// 最近几条可续的运行（≤5）。走内存摘要，绝不逐次扫盘：QueryState 会被看门狗每秒问一次。
     /// 已正常跑完的不进列表——「继续上次」列一个跑完的任务没有任何意义。
     /// </summary>
-    private static JsonArray DescribeResumable(JsonlRunStore rawStore)
+    private static JsonArray DescribeResumable(IRunLedgerStore rawStore)
     {
         var runs = new JsonArray();
         foreach (var summary in rawStore.RecentRuns(5))
