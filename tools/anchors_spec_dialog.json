@@ -1,0 +1,8 @@
+[
+  { "scene": "Dialog", "name": "page.body", "rect": [920, 680, 600, 108], "source": "data/scenes/raw/dialog/snap_07.png", "threshold": 0.66, "scene_threshold": 0.66 },
+  { "scene": "Dialog", "name": "ctl.skip", "rect": [1690, 880, 150, 56], "synthetic": "ctl.skip", "click": [1765, 908], "threshold": 0.82 },
+  { "scene": "Dialog", "name": "ctl.auto", "rect": [1520, 880, 150, 56], "synthetic": "ctl.auto", "click": [1595, 908], "threshold": 0.82 },
+  { "scene": "Dialog", "name": "ctl.close", "rect": [1700, 120, 90, 90], "synthetic": "ctl.close", "click": [1745, 165], "threshold": 0.82 },
+  { "scene": "Dialog", "name": "option.row", "rect": [660, 574, 600, 54], "synthetic": "option.row", "threshold": 0.82 },
+  { "scene": "Dialog", "band": "660,520,600,216,54", "source": "tools/anchors_spec_dialog.json", "rect": [0, 0, 0, 0] }
+]

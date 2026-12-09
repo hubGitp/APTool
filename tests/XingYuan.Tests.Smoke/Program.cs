@@ -900,6 +900,8 @@ ResumeAssertions.Run(Check);
 Console.WriteLine("19) 自动拾取与交互确认（1-4）");
 PickupAssertions.Run(Check);
 PickupScrollAssertions.Run(Check);
+Console.WriteLine("20) 剧情跳过与选项确认（1-5）");
+DialogAssertions.Run(Check);
 
 
 Console.WriteLine();
@@ -1822,6 +1824,8 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await ChainScenarios.RunAsync(scenario, new ScenarioIo(Send, Begin, Check));
     else if (scenario is "pickup.rows")
         await PickupScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
+    else if (scenario is "dialog.skip")
+        await DialogScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
     cts.Cancel();
     try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
 

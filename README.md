@@ -13,7 +13,7 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 268 项 Core 断言 + 17 个集成场景（config-pause / pause-task / capture.wgc / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows）全过 |
+| 冒烟测试 | 347 项 Core 断言 + 18 个集成场景（config-pause / pause-task / capture.wgc / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip）全过 |
 
 ## 构建与运行
 
@@ -54,6 +54,7 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=chain.sequence    # 一条龙串行：两段各写一份台账、采样期间状态一次不掉回 idle
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=chain.failpolicy  # 段级失败策略：stop 停在失败段、continue 跳过并记 partial:1
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pickup.rows     # 自动拾取：模板/条带参数真的进了任务、结论真的进台账、坏模板与坏参数变成失败理由
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=dialog.skip     # 剧情跳过：桌面上没有过阈值的控件时一次都不点（fail-closed），锚点缺失/写坏/缺控件/坏参数各成一条失败理由
 ```
 
 集成场景依赖 Worker 的任务：`capture.smoke` 是产品功能、常驻注册（只验帧、不发输入），`capture.longrun` / `demo.actions`
@@ -79,7 +80,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   268 项 Core 断言 + 17 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   347 项 Core 断言 + 18 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray
@@ -111,6 +112,8 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 16. **中断是“等回来”，暂停是“等到你让我继续”**：窗口最小化 / 窗口消失 / 失焦 / 采集自报故障 → 关口闸门、任务停在节点边界、期间不发任何输入；恢复要求「窗口在前台 + 有一帧新鲜的」连续成立约 200ms 才开闸，开闸代次 +1（中断前的场景结论一律作废）。等待上限默认 120s（`StartTask` 的 `maxInterruptionMs` 可覆盖），超时才以 `interrupted:<原因>` 失败。**只有“没有新帧”不算中断**——WGC 只在画面变化时出帧，静止画面本来就是 0 新帧。
 17. **检查点以磁盘为准**：`LoadCheckpoints` 读「文件全量 ∪ 内存增量」（磁盘是真相，内存只是正在写的那半截），单 run 超 20 万行 / 8MB 直接判 `resume-unavailable:ledger-too-large` 而不是截断。续跑只跳过「前序已成功且可逆」的步骤——图里只要有一个不可逆步骤，`CanSkip` 恒 false，整条重跑；判断/并行节点需要重算语义，含这类节点的图**整条拒绝**（`resume-unsupported:<节点>`），不许静默从头跑。没有 `run.end` 的台账视为 `interrupted` 且可续。
 18. **拾取只认视觉模板、每行只点一次**：白名单是 `interact.json` 里的 32×18 模板（不引 OCR，也就没法按名字过滤），分数低于集合阈值（默认 0.82）一律不点——阈值按「点错一行比漏点一行贵」定，实测半遮挡 0.396 会被挡住、异类上界 0.151 留足余量；`guard.*` 这类黑名单名字即使分数最高也不点，只让路给下一条。取到没取到分三档判：低于 0.25 算「这一行空了」、0.25~阈值算「被压住看不清」、过了阈值但换成了别的图标算「下面那行上移顶进来」——只有第一、第三档算取到，第二档既不算数也不挪行号；再不行才看 `loot.` 命中数有没有变多，都不做数字差（没有 OCR 读不到数量）。确认必须看「点击完成之后采到的帧」（留 50ms 余量），否则每一下都会记成没确认、那件东西整局漏掉。同一行点过就不再点，但列表上移后同一行号站着新图标时必须放行——`rows=` 是「当前还在记忆里的行数」，不是点过几件。条带是参考坐标下的单列竖排（默认 `1520,300,380,360,36`），行高取 18 的整数倍，换行后重采样相位才对得上。最小化/丢焦点按 1-2 的中断闸门当暂停，不按 `no-frame` 判死；中断代次一变就清空行号记忆。
+
+19. **剧情跳过只点「模板过阈值」的控件，选项按行号选、不猜语义**：`Dialog` 场景的 4 类控件（`page.body` / `ctl.close` / `ctl.skip` / `ctl.auto` / `option.row`）分数低于阈值一律不点——锚点阈值默认 0.82，场景阈值 0.66；`synthetic-v1` 占位模板在真机上必然掉到阈值以下，所以首版在真机的正确表现就是「一次都不点」并按 `no-controls` 正常收工（fail-closed）。选项没有 OCR，只能按位置：默认第 1 行，`choice=nth:N` 取第 N 个**存在**的行，行不存在退回第 1 行并留 `option-fallback` 痕迹；选项页必须先连续 2 帧 `page.body` 采样哈希一致才点（打字机逐字出现时哈希会抖动）。同一页在同一次中断代次内只点一次，同页最多补点 2 次、间隔 3000ms，全局冷却 ≥400ms；换页或开闸代次 +1 才恢复。优先级 `ctl.close` > 选项 > `ctl.skip` > `ctl.auto`。三种收工都是正常：`no-controls` / `budget` / `timeout`，不许报成失败。`pageHash` 只是去重键、不是进度依据（32×18 采样会撞哈希，撞了只会少点一次）。
 
 ## 许可
 

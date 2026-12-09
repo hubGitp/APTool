@@ -25,7 +25,7 @@ public enum SceneId
 /// </summary>
 public sealed class SceneAnchor
 {
-    public SceneAnchor(string name, RectI referenceRect, byte[] gray)
+    public SceneAnchor(string name, RectI referenceRect, byte[] gray, Vec2? click = null, double? threshold = null)
     {
         if (gray.Length != SceneAnchorSet.GridWidth * SceneAnchorSet.GridHeight)
         {
@@ -35,6 +35,8 @@ public sealed class SceneAnchor
         Name = name;
         ReferenceRect = referenceRect;
         Gray = gray;
+        Click = click;
+        Threshold = threshold;
         (Mean, Std) = Stats(gray);
     }
 
@@ -48,6 +50,12 @@ public sealed class SceneAnchor
     public double Mean { get; }
 
     public double Std { get; }
+
+    /// <summary>参考坐标系的点击中心。只有“要点的控件”才配它，页面指纹类锚点留空。</summary>
+    public Vec2? Click { get; }
+
+    /// <summary>锚点级阈值；不给就回落到场景阈值（见 <see cref="ThresholdFor"/>）。</summary>
+    public double? Threshold { get; }
 
     private static (double Mean, double Std) Stats(byte[] values)
     {
@@ -78,6 +86,8 @@ public sealed class SceneAnchorSet
 
     private readonly Dictionary<SceneId, List<SceneAnchor>> _anchors = new();
     private readonly Dictionary<SceneId, double> _thresholds = new();
+    private readonly Dictionary<SceneId, InteractionBand> _bands = new();
+    private readonly Dictionary<SceneId, string> _sources = new();
 
     public IReadOnlyDictionary<SceneId, List<SceneAnchor>> All => _anchors;
 
@@ -110,6 +120,26 @@ public sealed class SceneAnchorSet
     public double ThresholdOf(SceneId scene)
         => _thresholds.TryGetValue(scene, out var value) ? value : DefaultThreshold;
 
+    /// <summary>锚点实际生效的阈值：锚点级优先，缺省回落到场景级。</summary>
+    public double ThresholdFor(SceneId scene, SceneAnchor anchor) => anchor.Threshold ?? ThresholdOf(scene);
+
+    /// <summary>场景级条带（给逐行扫描用，例如选项列表）。没有就是 null，交给调用方决定默认值。</summary>
+    public InteractionBand? BandOf(SceneId scene) => _bands.TryGetValue(scene, out var band) ? band : null;
+
+    public SceneAnchorSet SetBand(SceneId scene, InteractionBand band)
+    {
+        _bands[scene] = band;
+        return this;
+    }
+
+    /// <summary>场景数据来源标记（real / synthetic-v1 …），只用于日志追溯，不参与判定。</summary>
+    public string? SourceOf(SceneId scene) => _sources.TryGetValue(scene, out var source) ? source : null;
+
+    public SceneAnchorSet SetSource(SceneId scene, string source)
+    {
+        _sources[scene] = source;
+        return this;
+    }
     public IEnumerable<SceneId> Scenes => _anchors.Keys;
 
     /// <summary>锚点总数，诊断与性能基线用。</summary>
@@ -266,20 +296,42 @@ public sealed class SceneAnchorSet
             var anchors = new JsonArray();
             foreach (var anchor in list)
             {
-                anchors.Add(new JsonObject
+                var node = new JsonObject
                 {
                     ["name"] = anchor.Name,
                     ["rect"] = new JsonArray(anchor.ReferenceRect.X, anchor.ReferenceRect.Y, anchor.ReferenceRect.Width, anchor.ReferenceRect.Height),
                     ["gray"] = Convert.ToBase64String(anchor.Gray),
-                });
+                };
+                if (anchor.Click is { } click)
+                {
+                    node["click"] = new JsonArray(Math.Round(click.X, 3), Math.Round(click.Y, 3));
+                }
+
+                if (anchor.Threshold is { } anchorThreshold)
+                {
+                    node["threshold"] = anchorThreshold;
+                }
+
+                anchors.Add(node);
             }
 
-            scenes.Add(new JsonObject
+            var sceneObject = new JsonObject
             {
                 ["id"] = scene.ToString(),
                 ["threshold"] = _thresholds[scene],
                 ["anchors"] = anchors,
-            });
+            };
+            if (BandOf(scene) is { } band)
+            {
+                sceneObject["band"] = $"{band.X},{band.Y},{band.Width},{band.Height},{band.RowHeight}";
+            }
+
+            if (SourceOf(scene) is { } source)
+            {
+                sceneObject["source"] = source;
+            }
+
+            scenes.Add(sceneObject);
         }
 
         return new JsonObject { ["version"] = 1, ["grid"] = new JsonArray(GridWidth, GridHeight), ["scenes"] = scenes }
@@ -296,6 +348,19 @@ public sealed class SceneAnchorSet
         {
             var scene = Enum.Parse<SceneId>(sceneNode!["id"]!.GetValue<string>());
             var threshold = sceneNode["threshold"]?.GetValue<double>() ?? DefaultThreshold;
+
+            // 场景级可选元信息：`band` 供逐行扫描（选项列表），`source` 只作日志追溯。
+            // 老数据没有这两个键，读出来是 null，行为与 1-1 完全一致。
+            if (sceneNode["band"]?.GetValue<string>() is { Length: > 0 } bandText && InteractionBand.TryParse(bandText, out var band))
+            {
+                set.SetBand(scene, band);
+            }
+
+            if (sceneNode["source"]?.GetValue<string>() is { Length: > 0 } source)
+            {
+                set.SetSource(scene, source);
+            }
+
             foreach (var anchorNode in sceneNode["anchors"]!.AsArray())
             {
                 var rectArray = anchorNode!["rect"]!.AsArray();
@@ -305,7 +370,11 @@ public sealed class SceneAnchorSet
                     rectArray[2]!.GetValue<int>(),
                     rectArray[3]!.GetValue<int>());
                 var gray = Convert.FromBase64String(anchorNode["gray"]!.GetValue<string>());
-                set.Add(scene, new SceneAnchor(anchorNode["name"]!.GetValue<string>(), rect, gray), threshold);
+                var click = anchorNode["click"]?.AsArray() is { Count: >= 2 } clickArray
+                    ? new Vec2(clickArray[0]!.GetValue<double>(), clickArray[1]!.GetValue<double>())
+                    : (Vec2?)null;
+                var anchorThreshold = anchorNode["threshold"]?.GetValue<double>();
+                set.Add(scene, new SceneAnchor(anchorNode["name"]!.GetValue<string>(), rect, gray, click, anchorThreshold), threshold);
             }
         }
 
@@ -505,162 +574,3 @@ public sealed class SceneClassifier : IVisionUnit
     }
 }
 
-/// <summary>一次跟踪结论。Stable 表示当前场景已经确认（不在切换确认期）。</summary>
-public readonly record struct SceneObservation(
-    SceneId Scene,
-    double Confidence,
-    string? Anchor,
-    int Sequence,
-    bool Stable,
-    long ChangedAtSequence);
-
-/// <summary>
-/// 场景跟踪：单帧结论有抖动（过场动画、半透明弹窗），必须做迟滞。
-/// - 新场景要连续 ConfirmFrames 帧命中才切；
-/// - 当前场景连续 DropFrames 帧无命中才退回 Unknown；
-/// - 黑屏/纯色直接判 Loading，且立即生效（任务必须马上停手，不能等两帧）。
-/// </summary>
-public sealed class SceneTracker
-{
-    private SceneId _current = SceneId.Unknown;
-    private SceneId _candidate = SceneId.Unknown;
-    private int _candidateCount;
-    private int _missCount;
-    private double _confidence;
-    private string? _anchor;
-    private long _changedAt;
-    private readonly object _gate = new();
-
-    public SceneTracker(SceneClassifier classifier, int confirmFrames = 2, int dropFrames = 3)
-    {
-        Classifier = classifier;
-        ConfirmFrames = Math.Max(1, confirmFrames);
-        DropFrames = Math.Max(1, dropFrames);
-    }
-
-    public SceneClassifier Classifier { get; }
-
-    public int ConfirmFrames { get; }
-
-    public int DropFrames { get; }
-
-    public SceneId Current { get { lock (_gate) return _current; } }
-
-    /// <summary>迟滞状态会被心跳线程与任务线程同时读：整段加锁，任何时刻读到的都是自洽的一帧结论。</summary>
-    public SceneObservation Observe(FrameContext ctx)
-    {
-        lock (_gate) return ObserveCore(ctx);
-    }
-
-    private SceneObservation ObserveCore(FrameContext ctx)
-    {
-        var frame = ctx.Lease.Buffer;
-        var sequence = ctx.Lease.Meta.Sequence;
-        if (frame is null)
-        {
-            return Snapshot(SceneId.Unknown, sequence, stable: false);
-        }
-
-        if (!SceneHealth.IsUsable(frame, out _))
-        {
-            // 加载页不需要迟滞：一帧黑屏就该让任务停下。
-            if (_current != SceneId.Loading)
-            {
-                _current = SceneId.Loading;
-                _changedAt = sequence;
-            }
-
-            _candidate = SceneId.Unknown;
-            _candidateCount = 0;
-            _missCount = 0;
-            _confidence = 1.0;
-            _anchor = null;
-            return Snapshot(_current, sequence, stable: true);
-        }
-
-        var match = Classifier.Classify(frame);
-
-        // 有结构的加载页（带账号横幅的水晶页）走锚点判定，但语义和黑屏一样：立即停手，不等迟滞。
-        if (match.Scene == SceneId.Loading)
-        {
-            if (_current != SceneId.Loading)
-            {
-                _current = SceneId.Loading;
-                _changedAt = sequence;
-            }
-
-            _candidate = SceneId.Unknown;
-            _candidateCount = 0;
-            _missCount = 0;
-            _confidence = match.Score;
-            _anchor = match.Anchor;
-            return Snapshot(_current, sequence, stable: true);
-        }
-
-        if (match.Scene == SceneId.Unknown)
-        {
-            _missCount++;
-            if (_current is not (SceneId.Unknown or SceneId.Loading) && _missCount >= DropFrames)
-            {
-                _current = SceneId.Unknown;
-                _changedAt = sequence;
-                _confidence = 0;
-                _anchor = null;
-            }
-
-            return Snapshot(_current, sequence, stable: _candidateCount > 0 ? false : _missCount == 0);
-        }
-
-        _missCount = 0;
-        if (match.Scene == _current)
-        {
-            _candidate = SceneId.Unknown;
-            _candidateCount = 0;
-            _confidence = match.Score;
-            _anchor = match.Anchor;
-            return Snapshot(_current, sequence, stable: true);
-        }
-
-        if (match.Scene == _candidate)
-        {
-            _candidateCount++;
-        }
-        else
-        {
-            _candidate = match.Scene;
-            _candidateCount = 1;
-        }
-
-        _confidence = match.Score;
-        _anchor = match.Anchor;
-
-        // 从 Unknown 起步时直接采纳：第一帧就该告诉任务“我在哪”，没有历史需要保护。
-        if (_current == SceneId.Unknown || _candidateCount >= ConfirmFrames)
-        {
-            _current = _candidate;
-            _changedAt = sequence;
-            _candidate = SceneId.Unknown;
-            _candidateCount = 0;
-            return Snapshot(_current, sequence, stable: true);
-        }
-
-        return Snapshot(_current, sequence, stable: false);
-    }
-
-    public void Reset()
-    {
-        lock (_gate)
-        {
-            _current = SceneId.Unknown;
-            _candidate = SceneId.Unknown;
-            _candidateCount = 0;
-            _missCount = 0;
-            _confidence = 0;
-            _anchor = null;
-            _changedAt = 0;
-        }
-    }
-
-    private SceneObservation Snapshot(SceneId scene, int sequence, bool stable)
-        => new(scene, _confidence, _anchor, sequence, stable, _changedAt);
-}

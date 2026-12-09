@@ -113,6 +113,7 @@ internal sealed class WorkerHost
         // 自动拾取是产品功能（实时辅助），与冒烟同等常驻：模板缺失时它自己报 templates-missing，
         // 不会注册失败；只有在真要点的时候才需要 interact.json。
         _catalog.Add(new PickupModule());
+        _catalog.Add(new DialogModule());
         if (!includeSelfTest)
         {
             _log.Info("自测任务未注册（--selftest off）");
