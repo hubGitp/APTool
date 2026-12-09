@@ -884,6 +884,10 @@ Console.WriteLine("11) 输入后端还原：谁装谁拆，不看租约");
     try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败无所谓 */ }
 }
 
+Console.WriteLine("17) 观察会话 / 中断闸门 / 采集几何硬校验（1-2）");
+await SceneGateAssertions.RunAsync(Check);
+
+
 Console.WriteLine();
 if (failures.Count == 0)
 {
@@ -1541,6 +1545,18 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await ReplayScenarios.RecordStopAsync(new ScenarioIo(Send, Begin, Check));
     }
 
+    else if (scenario == "capture.leak")
+    {
+        // 句柄专项：先测再决定修不修（0-7 的 +240/轮 是旧版本数据）。实现在 ObserveScenarios.cs。
+        await ObserveScenarios.CaptureLeakAsync(new ScenarioIo(Send, Begin, Check, () => workerPid));
+    }
+
+    else if (scenario == "interruption.minimize")
+    {
+        // “8 小时挂机不误点”的自动化验收：最小化→等住→还原→任务自己跑完。
+        await ObserveScenarios.InterruptionMinimizeAsync(new ScenarioIo(Send, Begin, Check, () => workerPid));
+    }
+
     else if (scenario == "input.drift")
     {
         // 0-5 门禁：1000 次绝对移动零漂移。每次探测都在 Worker 内部发移动 + 回读 GetCursorPos，
@@ -1557,7 +1573,6 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         });
         Check(start?.Error is null, $"启动任务（{start?.Error}）");
         await Task.Delay(1200);
-
         // 先确认这台机器真的收鼠标注入：锁屏、远程会话断开、或者跑在无交互桌面上时，
         // SendInput / SetCursorPos 都会被系统直接吞掉，光标纹丝不动。
         // 这时如果照样跑 1000 次，只会得到“命中率 0%”的假红，所以先做一次两点的可行性探测。
@@ -1574,7 +1589,7 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         }
 
         var reachA = await ProbePoint(100, 100);
-        var reachB = await ProbePoint(1700, 900);
+        var reachB = await ProbePoint(Screens.Width - 200, Screens.Height - 200);
         var blocked = reachA is null || reachB is null
             || (Math.Abs(reachA.Value.x - reachB.Value.x) < 5 && Math.Abs(reachA.Value.y - reachB.Value.y) < 5);
         if (blocked)
@@ -1597,9 +1612,14 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         {
             for (var col = 0; col < cols; col++)
             {
-                // 覆盖 1920x1080 常用桌面，留 100px 边距避开任务栏和屏幕边缘的取整问题
-                var x = 100 + col * (1720 / (cols - 1));
-                var y = 100 + row * (880 / (rows - 1));
+                // 网格按“主屏实际尺寸”生成，不再写死 1920×1080：非 1080p 桌面上写死的点会落到屏幕外，
+                // 同一构建的 maxErr 能从 1px 跳到 353px（评审 H.3）。留 100px 边距避开任务栏与屏幕边缘取整。
+                // 步长至少 1px：主屏小于 200px（无显示会话/极端环境）时不能生成负步长，
+                // 否则网格点会跑到屏幕外，光标被系统夹住 → maxErr 假红。
+                var stepX = Math.Max(1, (Screens.Width - 200) / (cols - 1));
+                var stepY = Math.Max(1, (Screens.Height - 200) / (rows - 1));
+                var x = 100 + col * stepX;
+                var y = 100 + row * stepY;
                 var click = (col + row) % 20 == 0;
 
                 var probe = await Send(Methods.InputProbe, new System.Text.Json.Nodes.JsonObject
@@ -2009,10 +2029,15 @@ internal sealed class TestWindow : IDisposable
                     Fill(hdc, midX, midY, rc.Width, rc.Height, _white);
 
                     // 沿对角线跑一个 8x8 方块：只为制造“内容变化”，面积占比 <0.01%，不影响通道均值判定。
-                    var tick = GetTickCount();
-                    var px = (int)(tick / 8 % (uint)rc.Width);
-                    var py = (int)(tick / 8 % (uint)rc.Height);
-                    Fill(hdc, px, py, px + 8, py + 8, _white);
+                    // 最小化/还原瞬间客户区可能是 0×0，`% rc.Width` 就是除零；WndProc 里抛异常会直接把
+                    // 整个进程带走（interruption.minimize 曾在最小化后 1.2s 静默崩掉，退出码 0xC0000409）。
+                    if (rc.Width > 8 && rc.Height > 8)
+                    {
+                        var tick = GetTickCount();
+                        var px = (int)(tick / 8 % (uint)rc.Width);
+                        var py = (int)(tick / 8 % (uint)rc.Height);
+                        Fill(hdc, px, py, px + 8, py + 8, _white);
+                    }
                 }
 
                 EndPaint(hwnd, ref ps);

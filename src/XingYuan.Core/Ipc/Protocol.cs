@@ -29,7 +29,11 @@ public sealed class WireMessage
         },
     };
 
-    public static WireMessage Heartbeat(double fps, long droppedFrames, string captureMode, string state) => new()
+    /// <summary>
+    /// 心跳。<paramref name="scene"/> 是当前观察会话的场景名（0-1-2 新增，缺省 unknown）。
+    /// 只增字段不改方法名：旧 App 解析时会忽略不认识的键，<see cref="Protocol.Version"/> 保持 1。
+    /// </summary>
+    public static WireMessage Heartbeat(double fps, long droppedFrames, string captureMode, string state, string scene = "unknown") => new()
     {
         Kind = Kinds.Heartbeat,
         Data = new JsonObject
@@ -38,6 +42,7 @@ public sealed class WireMessage
             ["dropped"] = droppedFrames,
             ["captureMode"] = captureMode,
             ["state"] = state,
+            ["scene"] = scene,
             ["at"] = DateTimeOffset.Now.ToString("O"),
         },
     };

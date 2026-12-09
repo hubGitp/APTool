@@ -8,7 +8,9 @@ using XingYuan.Core.Ipc;
 internal readonly record struct ScenarioIo(
     Func<string, JsonNode?, int, Task<WireMessage?>> Send,
     Func<string, JsonNode?, Task<(long Id, Task<WireMessage> Reply)>> Begin,
-    Action<bool, string> Check)
+    Action<bool, string> Check,
+    /// <summary>Worker 进程号（Hello 里带）。只有 capture.leak 这类要看进程指标的场景用得上。</summary>
+    Func<int>? WorkerPid = null)
 {
     public Task<WireMessage?> SendAsync(string method, JsonNode? data = null, int timeoutMs = 5000)
         => Send(method, data, timeoutMs);

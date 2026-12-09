@@ -5,6 +5,7 @@ using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Replay;
+using XingYuan.Core.Vision;
 using XingYuan.Core.Tasks;
 using XingYuan.Worker.Native;
 
@@ -30,6 +31,8 @@ internal sealed class TaskLauncher
     private readonly WorkerState _state;
     private readonly PauseToken _pause;
     private readonly RunOwnership _ownership;
+    private readonly InterruptionGate? _interruption;
+    private readonly Func<SceneObservation?>? _observation;
 
     private nint _gameHandle;
     private RectI _lastLoggedRect;
@@ -49,7 +52,9 @@ internal sealed class TaskLauncher
         InputArbiter input,
         WorkerState state,
         PauseToken pause,
-        RunOwnership ownership)
+        RunOwnership ownership,
+        InterruptionGate? interruption,
+        Func<SceneObservation?>? observation = null)
     {
         _log = log;
         _switcher = switcher;
@@ -61,6 +66,8 @@ internal sealed class TaskLauncher
         _state = state;
         _pause = pause;
         _ownership = ownership;
+        _interruption = interruption;
+        _observation = observation;
 
         // 输入守门：每次发键/点击前确认目标窗口仍在前台且客户区几何没变。
         // 不做这一步，游戏失焦时点击会落到桌面/别的窗口上（本机实测能点开开始菜单）。
@@ -144,7 +151,8 @@ internal sealed class TaskLauncher
 
         var runId = $"{DateTime.Now:yyyyMMdd-HHmmss}-{taskId}";
         var ctx = new TaskContext(
-            runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause);
+            runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause,
+            _interruption, _observation);
 
         // 建图必须在置 running 之前：Build 是模块代码，抛异常时如果状态已经是 running，
         // 下面的 Task.Run 还没起来，没有任何 finally 会把状态复位——后续 StartTask 会永久 busy。
@@ -163,6 +171,22 @@ internal sealed class TaskLauncher
             _state.Set(WorkerState.Idle);
             _log.Error($"任务建图异常（{taskId}）：{ex}");
             return WireMessage.Reply(command.RequestId, false, $"task-build-failed:{ex.Message}");
+        }
+
+        // 任务级中断等待上限：StartTask 传 maxInterruptionMs 就覆盖图里的默认 120s。
+        // 夹在 0..1h：0 表示“一中断就失败”（可用性更高的业务任务用），1h 是给过场卡加载的兜底上界。
+        if (command.Data?["maxInterruptionMs"] is { } interruptionNode
+            && int.TryParse(interruptionNode.ToString(), out var interruptionMs))
+        {
+            var clamped = Math.Clamp(interruptionMs, 0, (int)TimeSpan.FromHours(1).TotalMilliseconds);
+            graph = graph with
+            {
+                Options = (graph.Options ?? new TaskOptions()) with
+                {
+                    MaxInterruptionWait = TimeSpan.FromMilliseconds(clamped),
+                },
+            };
+            _log.Info($"中断等待上限：{clamped}ms");
         }
 
         _state.Set(WorkerState.Running);

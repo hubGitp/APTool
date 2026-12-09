@@ -68,6 +68,13 @@ public sealed record TaskOptions
     public ResumePolicy Resume { get; init; } = ResumePolicy.FromStart;
 
     public TimeSpan DefaultStepTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// 中断等待上限（窗口最小化 / 失焦 / 采集故障时任务“等回来”的最长时限）。
+    /// 默认 120s：挂机时“切出去回个消息”的合理上界；超时才判任务失败，理由写 <c>interrupted:&lt;原因&gt;</c>。
+    /// 暂停（<c>PauseToken</c>）不设上限——那是用户主动要求的等待，与这里的环境故障不是一回事。
+    /// </summary>
+    public TimeSpan MaxInterruptionWait { get; init; } = TimeSpan.FromSeconds(120);
 }
 
 public enum ResumePolicy

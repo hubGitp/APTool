@@ -717,6 +717,21 @@ public partial class MainWindow : Window
                     null => "已连接",
                     var s => s,
                 };
+
+                // 1-2 观察会话：只报“现在在哪一屏”。Unknown 是“认不出来”的正常状态，不是故障，
+                // 所以显示 -- 而不是拿它当错误（发布包里没有锚点时也会一直是 --）。
+                SceneText.Text = message.Data?["scene"]?.GetValue<string>() switch
+                {
+                    "World" => "场景 世界",
+                    "Combat" => "场景 战斗",
+                    "Dialog" => "场景 对话",
+                    "MainMenu" => "场景 主菜单",
+                    "Map" => "场景 地图",
+                    "Home" => "场景 家园",
+                    "Login" => "场景 登录",
+                    "Loading" => "场景 加载中",
+                    _ => "场景 --",
+                };
                 break;
 
             case Kinds.Reply:

@@ -35,6 +35,13 @@ internal sealed class CaptureController
         _pause = pause;
     }
 
+    /// <summary>
+    /// 观察会话（1-2）。由宿主注入，采集起停时同步起停：
+    /// 观察线程必须在帧源被 Dispose <b>之前</b>停下来，否则它会 poll 到已释放对象。
+    /// 为空表示没接（单测/回放路径），采集行为一字不变。
+    /// </summary>
+    public ObserveHost? Observe { get; set; }
+
     /// <summary>最近一次降级原因（WGC 不可用时的原因串）。空表示没降级。</summary>
     public string Fallback => _fallback;
 
@@ -62,6 +69,8 @@ internal sealed class CaptureController
     /// </summary>
     public bool StartCapture(nint handle, CaptureOptions desired, out string reason)
     {
+        // 观察线程必须先停：它读的是旧帧源，_switcher.Teardown() 会 Dispose 掉那个对象。
+        Observe?.Stop();
         _switcher.Teardown();
         reason = "ok";
         _fallback = string.Empty;
@@ -77,6 +86,7 @@ internal sealed class CaptureController
                     _switcher.Swap(wgc);
                     _usingWarp = wgc.UsingWarp;
                     _log.Info($"capture started: WGC fps={desired.TargetFps}{(wgc.UsingWarp ? " (WARP 软件设备)" : string.Empty)}");
+                    Observe?.Start(handle);
                     return true;
                 }
 
@@ -104,6 +114,7 @@ internal sealed class CaptureController
             {
                 _switcher.Swap(bitblt);
                 _log.Info($"capture started: BitBlt fps={desired.TargetFps}");
+                Observe?.Start(handle);
                 return true;
             }
 
@@ -120,8 +131,12 @@ internal sealed class CaptureController
         return false;
     }
 
-    /// <summary>停采集并换成空实现（Stop / Shutdown 用）。</summary>
-    public void Teardown() => _switcher.Teardown();
+    /// <summary>停采集并换成空实现（Stop / Shutdown 用）。观察线程先停。</summary>
+    public void Teardown()
+    {
+        Observe?.Stop();
+        _switcher.Teardown();
+    }
 
     /// <summary>
     /// 配置热更新：校验 → （模式变了就重启采集）→ 否则原地热更。非法值必须拒绝（回明确错误名），
@@ -263,6 +278,8 @@ internal sealed class CaptureController
     /// <summary>停止路径：解开暂停闸门并停采集（Stop / F10 共用）。</summary>
     public void StopForShutdown()
     {
+        // 观察线程先停：它每 100ms 会 poll 一次帧源，采集停掉后帧源即将释放。
+        Observe?.Stop();
         // 停止必须同时解开暂停闸门：否则挂起在 WaitIfPausedAsync 的任务只能靠取消解围，
         // 而下次 StartTask 复用的是同一个闸门，会一直停在“暂停中”。
         _pause.Resume();

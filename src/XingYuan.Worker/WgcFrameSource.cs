@@ -340,6 +340,17 @@ internal sealed class WgcFrameSource : IFrameSource
             return; // 本帧的几何信息已作废，下一帧再出
         }
 
+        // 硬校验（评审-1-1 P1-2）：内容尺寸必须“装得下”客户区，且差值只是边框/标题栏的量级。
+        // 差得离谱说明抓到的那块画面不是这个客户区（系统缩放 / 代理窗口 / item 与客户区不同源），
+        // 按内容尺寸裁出来的帧会整体错位，而错位只表现为“点击莫名偏了”——不响亮失败就会被当成玄学。
+        if (!CaptureGeometry.TryCheckContentClient(content.Width, content.Height, _clientRect.Width, _clientRect.Height, out var mismatch))
+        {
+            _lastError = mismatch;
+            _lastFailure = CaptureFailure.GeometryChanged;
+            Interlocked.Increment(ref _dropped);
+            return;
+        }
+
         var surface = frame.Surface;
         if (surface is null) return;
 

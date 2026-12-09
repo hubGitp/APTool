@@ -47,6 +47,9 @@ internal sealed class WorkerHost
     private readonly DiagnosticsController _diagnostics;
     private readonly TaskLauncher _tasks;
     private readonly LongCommandDispatcher _longCommands;
+    private readonly DiagnosticsCollector _collector;
+    private readonly InterruptionGate _gate;
+    private readonly ObserveHost _observe;
 
     public WorkerHost(AgentLog log, string dataDirectory, HeldKeyStore? heldKeys = null, bool includeSelfTest = true)
     {
@@ -59,13 +62,21 @@ internal sealed class WorkerHost
 
         _rawStore = new JsonlRunStore(Path.Combine(dataDirectory, "runs"));
         // 0-7：运行台账外面包一层遥测，步骤一落盘就同时进时间线（运行器完全不用改）
-        var collector = new DiagnosticsCollector();
-        _store = new TelemetryRunStore(_rawStore, collector);
+        _collector = new DiagnosticsCollector();
+        _store = new TelemetryRunStore(_rawStore, _collector);
         _runner = new TaskRunner(log);
         _switcher = new CaptureSwitcher(new BitBltFrameSource());
         _input = new InputArbiter(new SendInputBackend(heldKeys));
+        _gate = new InterruptionGate(log);
 
-        _capture = new CaptureController(log, _switcher, _state, _pause);
+        // 观察会话：锚点缺失 / 为空时不启动，采集与任务一字不变（识别是增量能力，不是依赖）。
+        _observe = new ObserveHost(
+            log, _switcher, _gate, _state, _collector,
+            ObserveHost.LoadObserver(log, Path.Combine(AppContext.BaseDirectory, "anchors.json")));
+        // 换源前统一先停观察线程：CaptureController、回放换帧源、关机三条路径共享同一条时序。
+        _switcher.BeforeSwap = _observe.Stop;
+
+        _capture = new CaptureController(log, _switcher, _state, _pause) { Observe = _observe };
         _recording = new RecordingController(log, _switcher, _input, dataDirectory);
         _replay = new ReplayController(
             log, _switcher, _input, _store, _runner, _catalog, _state, _pause, _ownership, dataDirectory,
@@ -73,9 +84,12 @@ internal sealed class WorkerHost
             () => _recording.RecordingDirectory,
             _shutdown.Token);
         _diagnostics = new DiagnosticsController(
-            log, _switcher, collector, _input, heldKeys, _state, dataDirectory, StateJson, () => _recording.IsRecording);
+            log, _switcher, _collector, _input, heldKeys, _state, dataDirectory, StateJson, () => _recording.IsRecording);
         _tasks = new TaskLauncher(
-            log, _switcher, _capture, _runner, _catalog, _store, _input, _state, _pause, _ownership);
+            log, _switcher, _capture, _runner, _catalog, _store, _input, _state, _pause, _ownership,
+            // 闸门只在“有人能开它”时才接进去：观察会话不可用时（锚点缺失/为空）没人会调 Open，
+            // 接进来就等于把每次失焦变成「等满上限再失败」。退回 1-2 之前的行为（守门拒发直接失败）。
+            _observe.Available ? _gate : null, () => _observe.Latest);
         _longCommands = new LongCommandDispatcher(log, _recording, _replay, _diagnostics);
 
         RegisterTaskModules(includeSelfTest);
@@ -221,7 +235,7 @@ internal sealed class WorkerHost
             {
                 var stats = _switcher.Current.Snapshot();
                 await WriteLockedAsync(stream, writeLock,
-                    WireMessage.Heartbeat(stats.Fps, stats.DroppedFrames, stats.Mode.ToString(), _state.Value),
+                    WireMessage.Heartbeat(stats.Fps, stats.DroppedFrames, stats.Mode.ToString(), _state.Value, _observe.SceneName),
                     ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -306,22 +320,9 @@ internal sealed class WorkerHost
         }
     }
 
+    /// <summary>状态快照。字段清单已搬到 <see cref="StateSnapshot"/>：宿主只做接线，不再随字段变长。</summary>
     private JsonObject StateJson()
-    {
-        var json = _capture.Describe();
-        // 字段名与拆分前保持一致：App 与集成场景都按名字取值，顺序无所谓。
-        json["state"] = _state.Value;
-        json["paused"] = _pause.IsPaused;
-        json["heldKeys"] = _heldKeys?.HeldKeyCount ?? 0;
-        json["heldButtons"] = _heldKeys?.HeldButtonCount ?? 0;
-        json["gameHandle"] = $"0x{_tasks.GameHandle:X}";
-        json["lastTask"] = _tasks.LastOutcome?.TaskId;
-        json["runningTask"] = _tasks.CurrentTask;
-        json["lastStatus"] = _tasks.LastOutcome?.Status.ToString();
-        json["lastReason"] = _tasks.LastOutcome?.Reason;
-        json["inputBackend"] = _input.Backend.Name;
-        return json;
-    }
+        => StateSnapshot.Build(_capture, _state, _pause, _heldKeys, _tasks, _input, _observe);
 
     /// <summary>Stop：取消 → 等在途收尾（上限 1 秒）→ 停录制与采集 → 抬键 → 置 idle → 回包。超时不失败，但回包带 settled=false 与谁没收完。</summary>
     private async Task<WireMessage> StopAsync(WireMessage command)
@@ -383,6 +384,7 @@ internal sealed class WorkerHost
         _tasks.CancelRun();
         _recording.StopForShutdown();
         _capture.StopForShutdown();
+        _observe.Dispose(); // 关机才真正结束观察线程（换源只解除武装，不重建线程）
         _switcher.Current.Dispose();
         _input.ReleaseAllInputs();
         _rawStore.Dispose();

@@ -27,6 +27,18 @@ internal sealed class CaptureSwitcher
     public int Generation => Volatile.Read(ref _generation);
 
     /// <summary>
+    /// 换源前的钩子（1-2）：观察线程必须在旧源被 Stop/Dispose 之前停下来。
+    /// 挂在换源这一处，所有换源路径（起采集、回放换帧源、关机）自动共享同一条时序，
+    /// 不用每个调用方各记一遍——回放那条路径以前就是漏的。
+    /// </summary>
+    public Action? BeforeSwap { get; set; }
+
+    /// <summary>
+    /// 挂上新源，再停掉并释放旧的。
+    /// 先换引用后释放：读者要么拿到新源，要么拿到“还没被释放”的旧源，
+    /// 不会在两次读之间撞上已经 Dispose 的对象。
+    /// </summary>
+    /// <summary>
     /// 挂上新源，再停掉并释放旧的。
     /// 先换引用后释放：读者要么拿到新源，要么拿到“还没被释放”的旧源，
     /// 不会在两次读之间撞上已经 Dispose 的对象。
@@ -34,6 +46,9 @@ internal sealed class CaptureSwitcher
     public void Swap(IFrameSource next)
     {
         ArgumentNullException.ThrowIfNull(next);
+
+        // 在拿锁之前调：钩子会 Join 观察线程（最长 2s），占着锁会把所有读者一起卡住。
+        BeforeSwap?.Invoke();
 
         IFrameSource previous;
         lock (_gate)

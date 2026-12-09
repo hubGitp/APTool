@@ -39,7 +39,10 @@ try {
         "$Out\worker\Microsoft.Windows.SDK.NET.dll",
         "$Out\worker\WinRT.Runtime.dll",
         "$Out\worker\Vortice.Direct3D11.dll",
-        "$Out\worker\Vortice.DXGI.dll"
+        "$Out\\worker\\Vortice.DXGI.dll",
+        # 场景锚点：识别能力的唯一输入。缺了不会崩，但“看得见却认不出”，
+        # 而这类缺失在开发机上永远发现不了（开发机输出目录里有）。发布即校验。
+        "$Out\\worker\\anchors.json"
     )
     foreach ($path in $checks) {
         if (-not (Test-Path $path)) { throw "产物缺失：$path" }

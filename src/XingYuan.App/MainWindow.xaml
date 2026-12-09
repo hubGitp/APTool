@@ -679,6 +679,11 @@
                         <Ellipse Width="5" Height="5" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
                         <TextBlock x:Name="StatusBarText" Text="就绪" FontSize="10.5" Foreground="{StaticResource DimBrush}"
                                    Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Path Data="{StaticResource DiamondGeometry}" Fill="{StaticResource FaintBrush}" Width="3" Height="3"
+                              Stretch="Uniform" Margin="10,0" VerticalAlignment="Center" Opacity="0.7" />
+                        <!-- 1-2 观察会话：状态栏第二行文字只报“现在在哪一屏”，不动任何指标卡布局。 -->
+                        <TextBlock x:Name="SceneText" Text="场景 --" FontSize="10.5"
+                                   Foreground="{StaticResource DimBrush}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"

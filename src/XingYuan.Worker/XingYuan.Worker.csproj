@@ -5,6 +5,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 场景锚点随 Worker 一起发布：它是识别能力的唯一输入，缺了就会“看得见但认不出”。
+         锚点是自采帧编译出来的数值网格（不含像素），体积 ~17KB，进包不影响合规口径。
+         Condition 只是防呆：仓库里没有这份文件时不该让构建失败（识别是增量能力，不是依赖）。 -->
+    <Content Include="..\..\data\scenes\anchors.json" Link="anchors.json"
+             Condition="Exists('..\..\data\scenes\anchors.json')"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 只把 Vortice 的 D3D11/DXGI 薄封装引入 Worker：设备、纹理、context、Map 用强类型 API，
          不再手写 COM vtable 索引（索引写错不会编译报错，只会运行时崩）。MIT 许可。 -->
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.2" />
