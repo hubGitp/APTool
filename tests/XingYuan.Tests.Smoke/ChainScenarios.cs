@@ -18,7 +18,7 @@ internal static class ChainScenarios
     private static string RunsDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan", "worker", "runs");
 
-    private static JsonObject StartData(TestWindow window, JsonObject extra)
+    internal static JsonObject StartData(TestWindow window, JsonObject extra)
     {
         var data = new JsonObject
         {

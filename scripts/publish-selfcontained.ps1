@@ -39,6 +39,8 @@ try {
         "$Out\worker\Microsoft.Windows.SDK.NET.dll",
         "$Out\worker\WinRT.Runtime.dll",
         "$Out\worker\Vortice.Direct3D11.dll",
+        # 1-9：SQLite 原生库。缺了它 Worker 一写台账就崩，是自包含发布里最容易漏的资产。
+        "$Out\worker\e_sqlite3.dll",
         "$Out\\worker\\Vortice.DXGI.dll",
         # 场景锚点：识别能力的唯一输入。缺了不会崩，但“看得见却认不出”，
         # 而这类缺失在开发机上永远发现不了（开发机输出目录里有）。发布即校验。

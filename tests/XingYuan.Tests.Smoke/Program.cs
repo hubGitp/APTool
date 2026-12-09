@@ -66,6 +66,10 @@ if (args.Contains("--make-interact-templates"))
     return 0;
 }
 
+// 1-9：强杀恢复断言的子进程入口（只给测试自己用，形如 --store-child=sqlite:C:\tmp\x）。
+var storeChild = args.FirstOrDefault(a => a.StartsWith("--store-child=", StringComparison.Ordinal));
+if (storeChild is not null) return RunStoreAssertions.RunChild(storeChild.Split('=', 2)[1]);
+
 var failures = new List<string>();
 
 void Check(bool condition, string name)
@@ -904,6 +908,8 @@ Console.WriteLine("20) 剧情跳过与选项确认（1-5）");
 DialogAssertions.Run(Check);
 Console.WriteLine("21) 静止画面确认心跳（M2 收口）");
 FrameConfirmAssertions.Run(Check);
+Console.WriteLine("22) 运行台账双实现 JSONL / SQLite（1-9）");
+RunStoreAssertions.Run(Check);
 
 
 Console.WriteLine();
@@ -1840,6 +1846,8 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await PickupScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
     else if (scenario is "dialog.skip")
         await DialogScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
+    else if (scenario is "store.sqlite")
+        await StoreScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
     cts.Cancel();
     try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
 
