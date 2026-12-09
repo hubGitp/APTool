@@ -1,4 +1,5 @@
 using System.Text;
+using XingYuan.Core.Storage;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
@@ -61,7 +62,9 @@ if (stale.Keys.Length > 0 || stale.Buttons.Length > 0)
 // 自测任务默认注册：8 个集成场景依赖 capture.smoke / capture.longrun / demo.actions。
 // 发布包若不想带“会真发鼠标事件”的自测图，启动参数加 --selftest off 即可（ReplayRun 仍常驻）。
 var includeSelfTest = !IsOff(ArgValue("--selftest"));
-var host = new WorkerHost(log, dataDirectory, heldStore, includeSelfTest);
+// 1-9：--store=sqlite|jsonl，默认 sqlite；认不出时由 RunLedgerStores 告警并回落默认值。
+var storeKind = ArgValue("--store");
+var host = new WorkerHost(log, dataDirectory, heldStore, includeSelfTest, storeKind ?? RunLedgerKinds.Default);
 
 // F10 紧急停止：独立线程装消息循环，避免和采集/任务线程抢锁。
 var hotkeyThread = new Thread(() =>

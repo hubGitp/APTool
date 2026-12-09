@@ -28,7 +28,7 @@ namespace XingYuan.Worker;
 internal sealed class WorkerHost
 {
     private readonly AgentLog _log;
-    private readonly JsonlRunStore _rawStore;
+    private readonly IRunLedgerStore _rawStore;
     private readonly IRunStore _store;
     private readonly TaskRunner _runner;
     private readonly CaptureSwitcher _switcher;
@@ -51,7 +51,9 @@ internal sealed class WorkerHost
     private readonly InterruptionGate _gate;
     private readonly ObserveHost _observe;
 
-    public WorkerHost(AgentLog log, string dataDirectory, HeldKeyStore? heldKeys = null, bool includeSelfTest = true)
+    public WorkerHost(
+        AgentLog log, string dataDirectory, HeldKeyStore? heldKeys = null, bool includeSelfTest = true,
+        string storeKind = RunLedgerKinds.Default)
     {
         _log = log;
         _heldKeys = heldKeys;
@@ -60,13 +62,17 @@ internal sealed class WorkerHost
         var pruned = RecordingHousekeeping.Prune(dataDirectory);
         if (pruned > 0) log.Info($"已清理 {pruned} 段旧录制");
 
-        _rawStore = new JsonlRunStore(Path.Combine(dataDirectory, "runs"));
+        // 1-9：运行台账默认落 SQLite（WAL）；--store=jsonl 是回退通道，旧 runs/*.jsonl 首次启动一次性导入。
+        var opened = RunLedgerStores.Open(log, dataDirectory, storeKind);
+        _rawStore = opened.Store;
         // 0-7：运行台账外面包一层遥测，步骤一落盘就同时进时间线（运行器完全不用改）
         _collector = new DiagnosticsCollector();
         _store = new TelemetryRunStore(_rawStore, _collector);
         // 磁盘为准：进程重启后“跑过哪些步”只能从台账里读回来（内存增量只覆盖本次进程）。
-        var rebuilt = _rawStore.RebuildFromDisk();
-        if (rebuilt.Slow) log.Warn(rebuilt.Describe()); else log.Info(rebuilt.Describe());
+        var rebuilt = opened.Report;
+        var storeLine = $"run store: {_rawStore.Info.Describe()} rebuilt runs={rebuilt.Runs} in {rebuilt.ElapsedMs}ms";
+        if (opened.Degraded is not null || rebuilt.Slow) log.Warn(storeLine); else log.Info(storeLine);
+        if (rebuilt.BadLines > 0) log.Warn(rebuilt.Describe());
         _runner = new TaskRunner(log);
         _switcher = new CaptureSwitcher(new BitBltFrameSource());
         _input = new InputArbiter(new SendInputBackend(heldKeys));
