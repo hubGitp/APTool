@@ -89,7 +89,7 @@ internal static class PickupAssertions
         {
             for (var row = 0; row < PickupFixtures.Band.RowCount; row++)
             {
-                var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(MaxClicks: 1, MaxRounds: 10));
+                var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(MaxClicks: 1, MaxRounds: 10, ConfirmSettleMs: 0));
                 Vec2? clicked = null;
                 var tick = runner.Tick(PickupFixtures.Frame(pool, (row, icon)), p => clicked = p);
                 if (PickupFixtures.Blacklisted.Contains(icon))
@@ -114,33 +114,35 @@ internal static class PickupAssertions
     {
         using var pool = new FramePool(4);
 
-        var gone = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20));
+        var gone = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20, 0));
         gone.Tick(PickupFixtures.Frame(pool, (0, "loot.core")), _ => { });
         var goneTick = gone.Tick(PickupFixtures.Frame(pool), _ => check(false, "确认阶段不该再点"));
         check(goneTick.Kind == PickupKind.Confirmed && goneTick.Reason == PickupReasons.RowGone, $"行消失即确认：{goneTick.Reason}");
 
-        var stayed = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20));
+        var stayed = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20, 0));
         stayed.Tick(PickupFixtures.Frame(pool, (0, "interact.talk")), _ => { });
         var stayedTick = stayed.Tick(PickupFixtures.Frame(pool, (0, "interact.talk")), _ => check(false, "确认阶段不该再点"));
         check(stayedTick.Kind == PickupKind.Unconfirmed && stayedTick.Reason == PickupReasons.ConfirmFailed, $"画面没变记 unconfirmed：{stayedTick.Reason}");
         check(stayed.Confirmed == 0 && stayed.Unconfirmed == 1, "unconfirmed 计数只加一次");
 
-        var loot = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20));
+        var loot = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20, 0));
         loot.Tick(PickupFixtures.Frame(pool, (0, "interact.talk")), _ => { });
         var lootTick = loot.Tick(PickupFixtures.Frame(pool, (0, "interact.talk"), (1, "loot.drop")), _ => check(false, "确认阶段不该再点"));
         check(lootTick.Kind == PickupKind.Confirmed && lootTick.Reason == PickupReasons.LootGrew, $"掉落图标变多也算确认：{lootTick.Reason}");
 
-        var again = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20));
+        // 未确认的行留在记忆里就不再点；真正的“上移放行”由 PickupScrollAssertions 单独验。
+        var again = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(3, 20, 0));
         again.Tick(PickupFixtures.Frame(pool, (2, "interact.cook")), _ => { });
-        again.Tick(PickupFixtures.Frame(pool), _ => { });
-        var repeat = again.Tick(PickupFixtures.Frame(pool, (2, "interact.cook")), _ => check(false, "同一行不该点第二次"));
-        check(repeat.Kind == PickupKind.Rejected && repeat.Reason == PickupReasons.RowDone, $"已处理行不重复点：{repeat.Reason}");
+        var noChange = again.Tick(PickupFixtures.Frame(pool, (2, "interact.cook")), _ => check(false, "确认阶段不该再点"));
+        check(noChange.Kind == PickupKind.Unconfirmed, $"同一图标还在就是没确认：{noChange.Kind}");
+        var repeat = again.Tick(PickupFixtures.Frame(pool, (2, "interact.cook")), _ => check(false, "未确认的行不该再点"));
+        check(repeat.Kind == PickupKind.Rejected && repeat.Reason == PickupReasons.RowDone, $"未确认的行仍记已处理：{repeat.Reason}");
     }
 
     private static void Drift(Action<bool, string> check, InteractTemplateSet set)
     {
         using var pool = new FramePool(4);
-        var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(1, 5));
+        var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(1, 5, 0));
         var tick = runner.Tick(PickupFixtures.FrameDim(pool, 5, "loot.ore", 0.55), _ => { });
         check(tick.Kind == PickupKind.Clicked && tick.Target?.RowIndex == 5, $"整体变暗 45% 仍认得出来：{tick.Kind}/{tick.Target?.TemplateId}");
     }
@@ -155,7 +157,7 @@ internal static class PickupAssertions
         check(candidate.Score > 0.25 && candidate.Score < set.Threshold,
             $"半遮挡分数 {candidate.Score:F3}（高于异类 0.151、低于阈值 {set.Threshold:F2}）");
 
-        var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(1, 5));
+        var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(1, 5, 0));
         var tick = runner.Tick(frame, _ => check(false, "半遮挡行不该点"));
         check(tick.Kind == PickupKind.Rejected && tick.Reason == PickupReasons.LowScore, $"半遮挡不点：{tick.Reason}");
 
@@ -250,7 +252,7 @@ internal static class PickupAssertions
     private static void Limits(Action<bool, string> check, InteractTemplateSet set)
     {
         using var pool = new FramePool(4);
-        var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(MaxClicks: 2, MaxRounds: 50));
+        var runner = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(MaxClicks: 2, MaxRounds: 50, ConfirmSettleMs: 0));
         var clicks = 0;
         var kinds = new List<PickupKind>();
         for (var i = 0; i < 6 && !runner.Finished; i++)
@@ -261,13 +263,17 @@ internal static class PickupAssertions
 
         check(clicks == 2 && runner.Finished, $"maxClicks=2 到点收工：clicks={clicks} finished={runner.Finished}");
         check(kinds[1] == PickupKind.Confirmed, $"点完先确认再下一行：{string.Join(",", kinds)}");
-        check(runner.Summary.Contains("clicks=2") && runner.Summary.Contains("confirmed=1") && runner.Summary.Contains("rows=2"), $"汇总字段可解析：{runner.Summary}");
+        // rows 是“当前还在记忆里的行数”：取走一行会让它下面的行号整体上移，标签数不等于点过几件。
+        check(runner.Summary.Contains("clicks=2") && runner.Summary.Contains("confirmed=1") && runner.Summary.Contains("rows=1"), $"汇总字段可解析：{runner.Summary}");
 
-        var idle = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(MaxClicks: 5, MaxRounds: 2));
+        // MaxRounds=N 给足 N 轮扫描（旧写法 N=1 时一次没扫就收工）。
+        var idle = new PickupRunner(set, PickupFixtures.Band, limits: new PickupLimits(MaxClicks: 5, MaxRounds: 2, ConfirmSettleMs: 0));
         var first = idle.Tick(PickupFixtures.Frame(pool), _ => check(false, "空帧不该点击"));
         var second = idle.Tick(PickupFixtures.Frame(pool), _ => check(false, "空帧不该点击"));
+        var third = idle.Tick(PickupFixtures.Frame(pool), _ => check(false, "空帧不该点击"));
         check(first.Kind == PickupKind.Rejected && first.Reason == PickupReasons.LowScore, $"空帧只报 low-score：{first.Reason}");
-        check(second.Kind == PickupKind.Finished && second.Reason == "max-rounds:2", $"到 maxRounds 收工：{second.Reason}");
+        check(second.Kind == PickupKind.Rejected && idle.RejectedRounds == 2, $"maxRounds=2 先扫满两轮：{second.Kind}/{idle.RejectedRounds}");
+        check(third.Kind == PickupKind.Finished && third.Reason == "max-rounds:2", $"第 N+1 轮才收工：{third.Reason}");
     }
 
     private static bool AtRowCenter(Vec2 point, int row)

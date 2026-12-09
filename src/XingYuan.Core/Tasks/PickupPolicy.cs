@@ -15,6 +15,8 @@ public static class PickupReasons
     public const string RowGone = "row-gone";
     public const string LootGrew = "loot-grew";
     public const string ConfirmFailed = "confirm-failed";
+    /// <summary>点了还没等到新帧：不算一次确认，只是等游戏把这一下画出来。</summary>
+    public const string WaitingFrame = "waiting-frame";
 }
 
 public readonly record struct PickupDecision(bool Click, InteractionCandidate? Target, string Reason)
@@ -39,6 +41,12 @@ public sealed class PickupPolicy
     }
 
     public double MinScore { get; }
+
+    /// <summary>
+    /// “这一行空了”的分界：低于它扫出来的东西连半个图标都不像（实测异类上界 0.151、半遮挡 0.396）。
+    /// 它把“空了/列表收缩”与“被压住了看不清”分开——后者不能算确认，也不能挪行号。
+    /// </summary>
+    public const double EmptyScore = 0.25;
 
     /// <summary>
     /// 全部候选过一遍，分数从高到低取第一个“能点”的。全不能点时返回最高分那条的拒因——

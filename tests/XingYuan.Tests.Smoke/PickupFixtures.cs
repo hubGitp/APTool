@@ -51,6 +51,24 @@ internal static class PickupFixtures
         return buffer;
     }
 
+    /// <summary>同 <see cref="Frame"/>，但指定帧时间戳：确认闸要精确控制“点击前/点击后”的帧。</summary>
+    internal static FrameBuffer FrameAt(FramePool pool, long ticks, params (int Row, string Icon)[] icons)
+    {
+        var parts = new (RectI Rect, string Icon)[icons.Length];
+        for (var i = 0; i < icons.Length; i++) parts[i] = (Band.RowRect(icons[i].Row), icons[i].Icon);
+        return FrameRectsAt(pool, ticks, parts);
+    }
+
+    /// <summary>同 <see cref="FrameRects"/>，但指定帧时间戳。</summary>
+    internal static FrameBuffer FrameRectsAt(FramePool pool, long ticks, params (RectI Rect, string Icon)[] parts)
+    {
+        var buffer = pool.Rent(Stride * Height) ?? throw new InvalidOperationException("帧池耗尽");
+        Array.Clear(buffer.Pixels, 0, Stride * Height);
+        foreach (var (rect, icon) in parts) Draw(buffer, rect, icon);
+        pool.Publish(buffer, Meta() with { TimestampTicks = ticks });
+        return buffer;
+    }
+
     /// <summary>在参考矩形内画一类图标：按 (行内相对坐标) 播种，所以同一类换行后逐像素相同。</summary>
     internal static void Draw(FrameBuffer buffer, RectI rect, string icon, double brightness = 1.0)
     {

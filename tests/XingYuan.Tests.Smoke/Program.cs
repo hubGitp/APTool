@@ -899,6 +899,7 @@ await SceneGateAssertions.RunAsync(Check);
 ResumeAssertions.Run(Check);
 Console.WriteLine("19) 自动拾取与交互确认（1-4）");
 PickupAssertions.Run(Check);
+PickupScrollAssertions.Run(Check);
 
 
 Console.WriteLine();

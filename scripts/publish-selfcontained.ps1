@@ -42,7 +42,10 @@ try {
         "$Out\\worker\\Vortice.DXGI.dll",
         # 场景锚点：识别能力的唯一输入。缺了不会崩，但“看得见却认不出”，
         # 而这类缺失在开发机上永远发现不了（开发机输出目录里有）。发布即校验。
-        "$Out\\worker\\anchors.json"
+        # 场景锚点与拾取模板：识别能力的唯一输入。缺了不会崩，但“看得见却认不出/不会点”，
+        # 而这类缺失在开发机上永远发现不了（开发机输出目录里有）。发布即校验。
+        "$Out\\worker\\anchors.json",
+        "$Out\\worker\\interact.json"
     )
     foreach ($path in $checks) {
         if (-not (Test-Path $path)) { throw "产物缺失：$path" }

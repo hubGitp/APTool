@@ -1,3 +1,4 @@
+using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Frames;
 using XingYuan.Core.Vision;
 
@@ -29,13 +30,13 @@ public readonly record struct PickupTick(PickupKind Kind, string Reason, Interac
     /// <summary>只有 Clicked 才该真的点鼠标——其余一律不动输入。</summary>
     public bool ShouldClick => Kind == PickupKind.Clicked;
 
-    /// <summary>Idle/Rejected 每轮都一样，要退避一下再看，否则等于空转刷帧。</summary>
-    public bool ShouldBackoff => Kind is PickupKind.Idle or PickupKind.Rejected;
+    /// <summary>Idle/Rejected 每轮都一样，要退避一下再看；Clicked 之后也要退——等游戏把这一下点击画出来。</summary>
+    public bool ShouldBackoff => Kind is PickupKind.Idle or PickupKind.Rejected or PickupKind.Clicked;
 
     public bool IsConfirmation => Kind is PickupKind.Confirmed or PickupKind.Unconfirmed;
 }
 
-public sealed record PickupLimits(int MaxClicks = 20, int MaxRounds = 600);
+public sealed record PickupLimits(int MaxClicks = 20, int MaxRounds = 600, double ConfirmSettleMs = 50);
 
 /// <summary>
 /// 拾取环的状态机：喂一帧，返回这一轮该做什么；真正点击由调用方传入的委托完成
@@ -50,9 +51,11 @@ public sealed record PickupLimits(int MaxClicks = 20, int MaxRounds = 600);
 /// </summary>
 public sealed class PickupRunner
 {
+    /// <summary>点击完成后还要再等的余量（毫秒），见 <see cref="Tick"/> 的确认闸。</summary>
     private readonly InteractTemplateSet _templates;
     private readonly HashSet<int> _done = new();
     private InteractionCandidate? _pending;
+    private long _pendingAfterTicks;
     private int _lootBefore;
 
     public PickupRunner(InteractTemplateSet templates, InteractionBand? band = null, PickupPolicy? policy = null, PickupLimits? limits = null)
@@ -85,8 +88,14 @@ public sealed class PickupRunner
 
     public IReadOnlyCollection<int> DoneRows => _done;
 
+    /// <summary>清空行号记忆（中断代次变化后调用：中断前的“哪几行点过”对新画面不作数）。</summary>
+    public void ResetRows() => _done.Clear();
+
     public bool Finished { get; private set; }
 
+
+    /// <summary>收工原因（<c>max-clicks</c> / <c>max-rounds</c>）：只进日志与台账，不改 Summary 口径。</summary>
+    public string? FinishReason { get; private set; }
     /// <summary>一行可解析的收尾结论：日志与台账都用它，避免两处各拼一套字段。</summary>
     public string Summary => $"clicks={Clicks} confirmed={Confirmed} unconfirmed={Unconfirmed} rows={_done.Count} rounds={Rounds}";
 
@@ -102,15 +111,36 @@ public sealed class PickupRunner
 
         if (_pending is { } pending)
         {
+            // 确认必须看“点击完成之后”采到的帧：点击本身要 40ms（InputArbiter 15+25），
+            // 这段时间里发布的帧还是点击前的画面，用它判就成了每次点完都记 unconfirmed，
+            // 而 unconfirmed 的行留在 _done 里再也不点——那件东西整局漏掉（深审 M3）。
+            // 余量 50ms：DWM 帧有一到两帧延迟，只判“晚于点击完成”仍可能拿到点击前的画面。
+            if (frame.Meta.TimestampTicks < _pendingAfterTicks + Clock.MsToTicks(Limits.ConfirmSettleMs))
+                return new PickupTick(PickupKind.Idle, PickupReasons.WaitingFrame);
+
             var rowBest = RowBest(candidates, pending.RowIndex);
-            // 两种生效证据：这一行不再是原来那个图标（消失/换内容），或掉落图标比点击前更多。
-            var gone = rowBest is null || rowBest.Value.Score < Policy.MinScore;
+            var score = rowBest?.Score ?? 0;
+            // 三档分开，别把“看不清”当“没了”（深审 M2）：
+            //   ① 空行/列表收缩：扫不出像样的图标 → 算确认；实测异类上界 0.151，取 0.25 做分界；
+            //   ② 被压住：0.25 ~ 阈值（实测半遮挡 0.396）→ 那一行还在，既不确认也不挪行号；
+            //   ③ 换图标：过了阈值但 TemplateId 变了 → 下面那行上移顶了进来。
+            // 旧写法把 ①②③ 压成一句 `Score < 阈值`，遮挡一次就把 _done 的行号整体挪错。
+            var emptied = score < PickupPolicy.EmptyScore;
+            var shifted = rowBest is { } moved && moved.TemplateId != pending.TemplateId && score >= Policy.MinScore;
+            // 生效证据二：掉落图标比点击前更多（拾取进背包的那一下）。
             var lootGrew = CountLoot(candidates) > _lootBefore;
             _pending = null;
-            if (gone || lootGrew)
+            if (emptied || shifted)
+            {
+                ShiftDone(pending.RowIndex);
+                Confirmed++;
+                return new PickupTick(PickupKind.Confirmed, PickupReasons.RowGone, pending);
+            }
+
+            if (lootGrew)
             {
                 Confirmed++;
-                return new PickupTick(PickupKind.Confirmed, gone ? PickupReasons.RowGone : PickupReasons.LootGrew, pending);
+                return new PickupTick(PickupKind.Confirmed, PickupReasons.LootGrew, pending);
             }
 
             Unconfirmed++;
@@ -118,7 +148,8 @@ public sealed class PickupRunner
         }
 
         if (Clicks >= Limits.MaxClicks) return Finish($"max-clicks:{Limits.MaxClicks}");
-        if (Rounds >= Limits.MaxRounds) return Finish($"max-rounds:{Limits.MaxRounds}");
+        // 收工那一轮不干活：MaxRounds=N 就给足 N 轮扫描（旧写法把最后一轮吃掉，N=1 时一次没扫就收工）。
+        if (Rounds > Limits.MaxRounds) return Finish($"max-rounds:{Limits.MaxRounds}");
 
         var decision = Policy.Decide(candidates, _done, Band);
         if (!decision.Click)
@@ -134,12 +165,15 @@ public sealed class PickupRunner
         _done.Add(target.RowIndex);
         _lootBefore = CountLoot(candidates);
         _pending = target;
+        // 记“点击完成时刻”而不是“做决策那一帧”：点下去之后的帧才可能画出结果。
+        _pendingAfterTicks = Clock.NowTicks();
         return new PickupTick(PickupKind.Clicked, PickupReasons.Pick, target);
     }
 
     private PickupTick Finish(string reason)
     {
         Finished = true;
+        FinishReason = reason;
         return new PickupTick(PickupKind.Finished, reason);
     }
 
@@ -164,5 +198,23 @@ public sealed class PickupRunner
         }
 
         return count;
+    }
+
+    /// <summary>
+    /// 取走一行后，它下面的行整体上移一格：行号记忆必须跟着移。
+    /// 不移的话“已处理”会套在顶上来的下一个图标身上，每取一件就漏点一件（列表滚动场景）。
+    /// </summary>
+    private void ShiftDone(int removedRow)
+    {
+        if (_done.Count == 0) return;
+        var shifted = new List<int>(_done.Count);
+        foreach (var row in _done)
+        {
+            if (row == removedRow) continue;
+            shifted.Add(row > removedRow ? row - 1 : row);
+        }
+
+        _done.Clear();
+        foreach (var row in shifted) _done.Add(row);
     }
 }
