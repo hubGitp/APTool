@@ -146,6 +146,7 @@ public sealed class FramePool : IDisposable
     private FrameBuffer? _latest;
     private int _sequence;
     private long _droppedFrames;
+    private long _confirmTicks;
 
     public FramePool(int slotCount = 3)
     {
@@ -158,6 +159,19 @@ public sealed class FramePool : IDisposable
     }
 
     public long DroppedFrames => Interlocked.Read(ref _droppedFrames);
+
+    /// <summary>
+    /// 距上次「确认手里这帧仍代表当前画面」的毫秒数。发布即确认；WGC 在画面静止时由采集线程
+    /// 周期打点（见 <see cref="ConfirmLatest"/>）。它和帧的内容时间戳是两件事：内容可以一直不变，
+    /// 但“我现在看到的就是此刻的画面”要持续确认，任务才敢在静止画面上读帧、点帧。
+    /// </summary>
+    public double ConfirmAgeMs => Diagnostics.Clock.AgeMs(Interlocked.Read(ref _confirmTicks));
+
+    /// <summary>
+    /// 打一次“确认”：不发布新帧、不推进序列号、不改内容时间戳，只推进确认时刻。
+    /// 只允许采集线程在确有把握时调用（会话健康、画面没变），否则会把“采集卡死”伪装成“画面静止”。
+    /// </summary>
+    public void ConfirmLatest() => Interlocked.Exchange(ref _confirmTicks, Diagnostics.Clock.NowTicks());
 
     /// <summary>取一槽可写的缓冲；池里全都还被引用时返回 null（调用方应丢帧而不是等待）。</summary>
     public FrameBuffer? Rent(int requiredBytes)
@@ -175,6 +189,10 @@ public sealed class FramePool : IDisposable
     public void Publish(FrameBuffer buffer, FrameMeta meta)
     {
         buffer.Meta = meta with { Sequence = Interlocked.Increment(ref _sequence) };
+        // 发布即确认：这帧就是此刻的画面。确认时刻单独记账，绝不改 Meta.TimestampTicks——
+        // “点击后必须看到点击之后采到的帧”与录制去重全靠内容时间戳。
+        var stamp = buffer.Meta.TimestampTicks;
+        Interlocked.Exchange(ref _confirmTicks, stamp == 0 ? Diagnostics.Clock.NowTicks() : stamp);
         // 先取池引用再放开写入位：否则存在“已发布但仍可被 Rent 复用”的窗口，
         // 采集线程会在消费方读取的同时覆盖这块内存。
         buffer.AddPoolReference();

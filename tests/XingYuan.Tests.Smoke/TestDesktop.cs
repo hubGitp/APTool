@@ -58,6 +58,9 @@ internal sealed class PoolFrameSource : IFrameSource
 
     public CaptureMode Mode => CaptureMode.BitBlt;
     public RectI ClientRect { get; private set; } = new(0, 0, 1920, 1080);
+
+    /// <summary>确认龄：假源没有心跳，等于最新帧的内容帧龄（与旧判据一致）。</summary>
+    public double FrameConfirmAgeMs => _pool.ConfirmAgeMs;
     public bool IsRunning { get; private set; } = true;
     public CaptureOptions Options { get; private set; } = new();
 

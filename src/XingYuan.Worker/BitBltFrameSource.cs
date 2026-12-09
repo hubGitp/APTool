@@ -45,6 +45,9 @@ internal sealed class BitBltFrameSource : IFrameSource
 
     public RectI ClientRect => _clientRect;
 
+    /// <summary>确认龄（见 <see cref="IFrameSource.FrameConfirmAgeMs"/>）：BitBlt 每轮实采，等于内容帧龄。</summary>
+    public double FrameConfirmAgeMs => _pool.ConfirmAgeMs;
+
     public bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure)
     {
         _hwnd = windowHandle;

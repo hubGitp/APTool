@@ -902,6 +902,8 @@ PickupAssertions.Run(Check);
 PickupScrollAssertions.Run(Check);
 Console.WriteLine("20) 剧情跳过与选项确认（1-5）");
 DialogAssertions.Run(Check);
+Console.WriteLine("21) 静止画面确认心跳（M2 收口）");
+FrameConfirmAssertions.Run(Check);
 
 
 Console.WriteLine();
@@ -921,7 +923,10 @@ return 1;
 /// 这是“锚点选得对不对”的唯一客观证据；合成帧断言只证明算法链路没坏。
 /// </summary>
 static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false){
-    var set = SceneAnchorSet.Load(anchorsPath);
+    // 同 BenchScenes：阈值越界属于数据坏了，要一句话说清而不是抛堆栈。
+    SceneAnchorSet set;
+    try { set = SceneAnchorSet.Load(anchorsPath); }
+    catch (Exception ex) { Console.WriteLine($"锚点集加载失败（{anchorsPath}）：{ex.Message}"); return 2; }
     var classifier = new SceneClassifier(set);
     var expected = new Dictionary<string, SceneId>
     {
@@ -1004,7 +1009,10 @@ static int EvalScenes(string grayDir, string anchorsPath, bool verbose = false){
 /// </summary>
 static int BenchScenes(string grayDir, string anchorsPath, int iters = 2000)
 {
-    var set = SceneAnchorSet.Load(anchorsPath);
+    // 阈值越界会让场景识别整体跑偏，加载失败就当场说清楚并退出，别让它变成一堆看不懂的堆栈。
+    SceneAnchorSet set;
+    try { set = SceneAnchorSet.Load(anchorsPath); }
+    catch (Exception ex) { Console.WriteLine($"锚点集加载失败（{anchorsPath}）：{ex.Message}"); return 2; }
     var classifier = new SceneClassifier(set);
     var file = Directory.GetFiles(grayDir, "*.gray").OrderBy(f => f).First();
 
@@ -1567,6 +1575,12 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await ObserveScenarios.CaptureLeakAsync(new ScenarioIo(Send, Begin, Check, () => workerPid));
     }
 
+    else if (scenario == "capture.static")
+    {
+        // 静止画面专项（M2 收口）：内容帧龄该老就老，确认龄必须一直新。
+        await CaptureStaticScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
+    }
+
     else if (scenario == "interruption.minimize")
     {
         // “8 小时挂机不误点”的自动化验收：最小化→等住→还原→任务自己跑完。
@@ -1845,6 +1859,9 @@ internal sealed class FakeFrameSource : IFrameSource
 
     public CaptureMode Mode => CaptureMode.BitBlt;
     public RectI ClientRect { get; private set; } = new(0, 0, 1920, 1080);
+
+    /// <summary>确认龄：假源没有心跳，等于最新帧的内容帧龄（与旧判据一致）。</summary>
+    public double FrameConfirmAgeMs => _pool.ConfirmAgeMs;
     public bool IsRunning { get; private set; }
     public CaptureOptions Options { get; private set; } = new();
     public bool Paused { get; private set; }
@@ -1970,7 +1987,11 @@ internal sealed class TestWindow : IDisposable
     private readonly string _className;
     private readonly WndProc _wndProc; // 必须保住委托，否则 GC 回收后窗口过程地址失效
 
-    public TestWindow(int clientWidth, int clientHeight)
+    /// <param name="animated">
+    /// 是否让窗口内容一直在动。绝大多数场景要动（WGC 只在内容变化时出帧，不动就测不到 fps）；
+    /// 只有 capture.static 要不动——它验的正是“画面静止时任务还看得见吗”（M2 收口）。
+    /// </param>
+    public TestWindow(int clientWidth, int clientHeight, bool animated = true)
     {
         _className = $"XingYuanTestWindow{Guid.NewGuid():N}";
         _wndProc = WndProcImpl;
@@ -2010,8 +2031,9 @@ internal sealed class TestWindow : IDisposable
             SetWindowPos(_hwnd, -1 /* HWND_TOPMOST */, 0, 0, rect.Width, rect.Height, 0x0001 | 0x0002);
 
             // WGC 只在“内容有变化”时才投递新帧：静止窗口只会给出一帧，
-            // 所以测试窗口必须自己动起来，否则 fps 永远是 0，ROI/格式热更也无从验证。
-            SetTimer(_hwnd, 1, 16, 0);
+            // 所以绝大多数测试窗口必须自己动起来，否则 fps 永远是 0，ROI/格式热更也无从验证。
+            // capture.static 例外：它要的就是“只有一帧、之后彻底停住”的那种窗口。
+            if (animated) SetTimer(_hwnd, 1, 16, 0);
             ready.Set();
 
             while (GetMessageW(out var msg, 0, 0, 0) > 0)

@@ -59,6 +59,9 @@ public sealed class ReplayFrameSource : IFrameSource
 
     public RectI ClientRect => _clientRect;
 
+    /// <summary>确认龄（见 <see cref="IFrameSource.FrameConfirmAgeMs"/>）：回放按录制节奏发帧，等于内容帧龄。</summary>
+    public double FrameConfirmAgeMs => _pool.ConfirmAgeMs;
+
     public bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure)
     {
         failure = CaptureFailure.None;

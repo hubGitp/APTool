@@ -127,8 +127,10 @@ public sealed class TaskContext
     public FrameContext? TryFrame(long staleMs = 400)
     {
         if (!Frames.TryGetLatest(out var lease)) return null;
-        var age = Clock.AgeMs(lease.Meta.TimestampTicks);
-        if (age > staleMs)
+        // 新鲜度看“确认龄”而不是内容帧龄：WGC 只在画面变化时出帧，静止画面上帧龄会一直涨，
+        // 但采集线程会持续确认“手里这帧就是现在”（FrameConfirm 心跳）。采集真断了就没有确认，
+        // 这里照旧返回 null（任务把它当暂停，不当作“可以瞎点”）。
+        if (Frames.FrameConfirmAgeMs > staleMs)
         {
             lease.Dispose();
             return null;
@@ -227,8 +229,11 @@ public sealed class TaskRunner
                 if (ctx.Frames.TryGetLatest(out var firstLease))
                 {
                     // 必须要求“新鲜”：上一轮采集停掉后池里那帧还在，只看存在就会立刻通过，
-                    // 接着第一步的 400ms 帧龄校验又把它拒掉——任务 0.0s 失败（二次连接实测踩到）。
-                    var fresh = firstLease.Meta.IsFresh(Clock.NowTicks());
+                    // 接着第一步的 400ms 新鲜度校验又把它拒掉——任务 0.0s 失败（二次连接实测踩到）。
+                    // 口径与 TryFrame 一致，看“确认龄”而不是内容帧龄：任务起在静止页（剧情页停住、
+                    // 拾取列表不动）时内容帧龄一直在涨，只判它就会 3 秒 no-first-frame 失败，
+                    // 而画面其实看得见——链的第 2 段起正是这种情况（M2 收口）。
+                    var fresh = ctx.Frames.FrameConfirmAgeMs <= 300;
                     firstLease.Dispose();
                     if (fresh)
                     {

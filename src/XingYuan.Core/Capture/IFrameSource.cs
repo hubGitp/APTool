@@ -85,6 +85,14 @@ public interface IFrameSource : IDisposable
 
     CaptureStats Snapshot();
 
+    /// <summary>
+    /// 距上次「确认这帧仍代表当前画面」的毫秒数。发布即确认；WGC 在画面静止时会由采集线程
+    /// 周期打确认点（心跳），因此它可以一直很小，而 <see cref="FrameMeta.TimestampTicks"/> 记的是
+    /// “这帧的内容是什么时候采到的”，可能已经很大。任务读帧/点帧的新鲜度看这个值；
+    /// 中断判定与开闸仍看真帧帧龄（防止采集卡死被心跳掩盖）。
+    /// </summary>
+    double FrameConfirmAgeMs { get; }
+
     /// <summary>窗口客户区（屏幕坐标，物理像素）。用于把识别结果换算成点击坐标。</summary>
     RectI ClientRect { get; }
 }

@@ -80,6 +80,9 @@ internal sealed class WgcFrameSource : IFrameSource
 
     public RectI ClientRect => _clientRect;
 
+    /// <summary>确认龄（见 <see cref="IFrameSource.FrameConfirmAgeMs"/>）：发布即确认，静止画面靠心跳维持。</summary>
+    public double FrameConfirmAgeMs => _pool.ConfirmAgeMs;
+
     public CaptureOptions Options => Volatile.Read(ref _optionsRef);
 
     public bool IsRunning => _running;
@@ -277,6 +280,29 @@ internal sealed class WgcFrameSource : IFrameSource
             if (frame is null)
             {
                 // 没有新帧（游戏停帧/窗口最小化/被 DWM 节流）：轻睡，别忙等。
+                // 但“没有新帧”不等于“看不见”：会话健康、已有一帧、没暂停、客户区没挪没改时，
+                // 打一次确认点，让静止画面上的任务还能读帧、点帧（心跳不发布新帧、不动内容时间戳）。
+                var geometryChanged = !TryReadClientRect(out var nowRect) || nowRect != _clientRect;
+                if (!geometryChanged && _pool.TryGetLatest(out var latest))
+                {
+                    // 上面比的是“当前客户区 vs 出帧时记下的客户区”，可 ProcessFrame 有几条早退路径
+                    // （重建池、几何作废、取不到 staging…）会先把 _clientRect 换成新的却不发布帧。
+                    // 那时候池里那张帧还带着旧几何，心跳一确认，任务就会拿旧几何换算点击坐标而点偏，
+                    // 而 PreflightInput 比的是新几何——正好放行。所以再拿帧自己的几何核一次。
+                    geometryChanged = latest.Meta.ClientRect != nowRect;
+                    latest.Dispose();
+                }
+
+                if (FrameConfirm.ShouldConfirm(
+                        _lastFrameTickAt,
+                        Clock.NowTicks(),
+                        _paused,
+                        _lastFailure == CaptureFailure.None && !_orphaned && _poolWidth > 0,
+                        geometryChanged))
+                {
+                    _pool.ConfirmLatest();
+                }
+
                 SleepToTick(options.TargetFps, 0);
                 continue;
             }
@@ -286,7 +312,8 @@ internal sealed class WgcFrameSource : IFrameSource
                 ProcessFrame(frame, options);
                 Interlocked.Increment(ref _frames);
                 _lastFrameTickAt = Clock.NowTicks();
-                _lastFailure = CaptureFailure.None;
+                // _lastFailure 由 ProcessFrame 在真正发布那一行清零：没发布的早退路径不该算“健康”，
+                // 否则心跳会确认一张旧帧（见 ProcessFrame 尾部的说明）。
             }
             catch (Exception ex)
             {
@@ -440,6 +467,10 @@ internal sealed class WgcFrameSource : IFrameSource
             bounds.Height,
             bounds.Width * bytesPerPixel,
             format));
+
+        // 只有真发布了帧才算“上一帧处理成功”。这行原来在调用方无条件执行，于是重建池、几何作废、
+        // 取不到 staging 这些“没发布”的早退路径也被当成健康，心跳会去确认一张旧帧（M2 收口深审 P1）。
+        _lastFailure = CaptureFailure.None;
     }
 
     private void DrainFrames()
