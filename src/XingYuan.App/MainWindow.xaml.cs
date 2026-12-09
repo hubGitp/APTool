@@ -1,10 +1,18 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Ipc;
+
+// 注意：不要 `using System.Windows.Media.Animation;`——它的 Clock 会与 XingYuan.Core.Diagnostics.Clock 撞名，
+// 所以 MainWindow 里的动画类型写成 System.Windows.Media.Animation.Storyboard 全名。
 
 namespace XingYuan.App;
 
@@ -28,15 +36,31 @@ public partial class MainWindow : Window
     private bool _recovering;
     private System.Windows.Threading.DispatcherTimer? _watchdog;
 
-    // 两段判定：2.5s 只算“疑似”，发一条 QueryState 探活；0.8s 内没回包才判死。
-    // 判定链在 Core.WorkerWatchdog 里（纯状态机、有单测），这里只负责收发与重启。
+    // 两段判定：心跳停 2.0s 只算“疑似”，发一条 QueryState 探活；探活 0.5s 内没回包才判死。
+    // 判定链在 Core.WorkerWatchdog 里（纯状态机、有单测），这里只负责收发与重启；
+    // 下面这个 0.5s 与状态机里的 probeTimeout 是同一个口径，改一个记得改另一个。
     private readonly RequestTracker _requests = new();
     private readonly WorkerWatchdog _watchdogState = new();
     private const double ProbeTimeoutSeconds = 0.5;
 
+    // 界面侧的临时状态（不进 IPC，不影响看门狗判定）
+    private bool _connecting;
+    private bool _followLog = true;
+    private ScrollViewer? _logScroll;
+
+    // 日志呼吸动画（Storyboard 资源 + 显式启停，见 StartLivePulse/StopLivePulse）
+    private System.Windows.Media.Animation.Storyboard? _livePulse;
+    private bool _pulseRunning;
+
+    private static string UiStatePath => Path.Combine(AppData, "ui-state.json");
+
+    /// <summary>窗口位置/尺寸的持久化形状。只是"上次关在哪"，与业务无关。</summary>
+    private sealed record UiState(double Left, double Top, double Width, double Height, bool Maximized);
+
     public MainWindow()
     {
         InitializeComponent();
+        RestoreWindowBounds();
         PipeText.Text = $"pipe: {_pipeName}";
         Loaded += async (_, _) =>
         {
@@ -47,13 +71,157 @@ public partial class MainWindow : Window
                 await StartWorkerAsync();
             }
         };
+        // 日志自动跟随：模板里的滚动条要等加载后才有，所以延迟取一次 PART_ContentHost。
+        LogBox.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnLogScrollChanged));
+        Loaded += (_, _) => _logScroll = LogBox.Template?.FindName("PART_ContentHost", LogBox) as ScrollViewer;
         Closed += (_, _) => Shutdown();
         NavList.SelectionChanged += OnNavChanged;
+        // XAML 里的初始选中发生在事件挂载之前，这里补一次同步，保证"选中项"和"内容区"开局就一致。
+        SyncNavView();
+        SyncActionButtons();
+
+        // 日志呼吸点：只在“窗口激活且未最小化”时跑。永续动画会让渲染线程一直逐帧干活，
+        // 8h 挂机工具不值得为一个小圆点常驻 30fps；失活/最小化即停。
+        _livePulse = (System.Windows.Media.Animation.Storyboard)FindResource("LivePulse");
+        Loaded += (_, _) => StartLivePulse();
+        Activated += (_, _) => StartLivePulse();
+        Deactivated += (_, _) => StopLivePulse();
 
         // 心跳看门狗：Worker 卡死/被杀时管道仍然“已连接”，只有心跳会停（评审 P2-6）。
         _watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _watchdog.Tick += async (_, _) => await WatchdogTickAsync();
         _watchdog.Start();
+    }
+
+    // ===== 窗口位置记忆：二次打开回到上次大小，符合桌面工具的直觉 =====
+
+    private void RestoreWindowBounds()
+    {
+        try
+        {
+            if (!File.Exists(UiStatePath)) return;
+            var state = JsonSerializer.Deserialize<UiState>(File.ReadAllText(UiStatePath));
+            if (state is null || state.Width < 900 || state.Height < 640) return;
+
+            var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            var target = new Rect(state.Left, state.Top, state.Width, state.Height);
+            // 只接受"仍有一部分在屏幕内"的位置：换显示器/拔扩展屏后窗口不能跑到看不见的地方。
+            if (target.IntersectsWith(screen))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = target.Left;
+                Top = target.Top;
+            }
+
+            Width = Math.Min(state.Width, screen.Width);
+            Height = Math.Min(state.Height, screen.Height);
+            if (state.Maximized) WindowState = WindowState.Maximized;
+        }
+        catch
+        {
+            // 状态文件坏了不该挡住启动
+        }
+    }
+
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        try
+        {
+            // 最大化时 Current 是屏幕尺寸，取 RestoreBounds 才是"还原后的窗口"
+            var bounds = WindowState == WindowState.Normal
+                ? new Rect(Left, Top, Width, Height)
+                : RestoreBounds;
+            if (bounds.Width < 1 || bounds.Height < 1) return;
+            Directory.CreateDirectory(AppData);
+            File.WriteAllText(UiStatePath, JsonSerializer.Serialize(new UiState(
+                bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized)));
+        }
+        catch
+        {
+            // 退出路径不抛异常
+        }
+    }
+
+    // ===== 键盘快捷键：与同类工具的习惯对齐（Ctrl+L 清空、Ctrl+E 诊断） =====
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+
+        if (e.Key == Key.L)
+        {
+            OnClearLogClicked(sender, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.E)
+        {
+            OnDiagnosticsClicked(sender, e);
+            e.Handled = true;
+        }
+    }
+
+    // ===== 日志：自动跟随 + 复制 + 右键菜单 =====
+
+    private void OnLogScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        // 内容高度变化 = 新行进来，不算人为滚动；只有"高度没变、位置变了"才按用户操作处理。
+        if (e.ExtentHeightChange != 0) return;
+        if (e.VerticalChange < 0)
+        {
+            SetFollowLog(false);
+        }
+        else if (e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 4)
+        {
+            SetFollowLog(true);
+        }
+    }
+
+    private void SetFollowLog(bool follow)
+    {
+        _followLog = follow;
+        if (FollowToggle.IsChecked != follow) FollowToggle.IsChecked = follow;
+    }
+
+    private void OnFollowToggleClicked(object sender, RoutedEventArgs e)
+    {
+        _followLog = FollowToggle.IsChecked == true;
+        if (_followLog) _logScroll?.ScrollToEnd();
+    }
+
+    private void ScrollLogToEnd() => _logScroll?.ScrollToEnd();
+
+    private void OnCopyLogClicked(object sender, RoutedEventArgs e)
+    {
+        if (LogBox.Text.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(LogBox.Text);
+            Append("全部日志已复制到剪贴板");
+        }
+        catch (Exception ex)
+        {
+            Append($"复制失败：{ex.Message}");
+        }
+    }
+
+    private void OnSelectAllLogClicked(object sender, RoutedEventArgs e)
+    {
+        LogBox.SelectAll();
+        LogBox.Focus();
+    }
+
+    private void OnOpenDataFolderClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppData);
+            Process.Start("explorer.exe", AppData);
+        }
+        catch (Exception ex)
+        {
+            Append($"打开数据目录失败：{ex.Message}");
+        }
     }
 
     private async Task WatchdogTickAsync()
@@ -96,6 +264,7 @@ public partial class MainWindow : Window
                 Append("5 分钟内已自动重启 3 次，停止自动恢复；请手动点「启动 Worker」并检查日志");
                 WorkerStateText.Text = "失联（已停止自动恢复）";
                 _started = false;
+                SyncActionButtons();
                 // 放弃恢复时也要把连接收掉，否则读线程仍挂在半死的管道上（句柄泄漏 + 迟到回包干扰界面）。
                 try
                 {
@@ -154,6 +323,7 @@ public partial class MainWindow : Window
 
             _pipe = null;
             _started = false;
+            SyncActionButtons();
             _lastHeartbeat = DateTime.UtcNow;
 
             if (_worker is { HasExited: false })
@@ -166,6 +336,7 @@ public partial class MainWindow : Window
             EnsureWorker();
             await ConnectAsync();
             _started = true;
+            SyncActionButtons();
             _watchdogState.OnRestarted(nowSeconds);
             WorkerStateText.Text = "已连接（已重启 Worker）";
             Append("Worker 已重启并重新连接");
@@ -181,12 +352,214 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnNavChanged(object sender, SelectionChangedEventArgs e)
+    private void OnNavChanged(object sender, SelectionChangedEventArgs e) => SyncNavView();
+
+    /// <summary>
+    /// 每个模块的占位文案：副标、一句话说明、已规划的检索标签。
+    /// 全部来自 docs/功能清单.csv，不写"已实现"，只说明"接入后做什么"。
+    /// </summary>
+    private static readonly Dictionary<string, (string Sub, string Desc, string[] Tags)> ModuleMeta = new()
     {
-        if (NavList.SelectedItem is ListBoxItem item && item.Content is string name)
+        ["一条龙"] = ("D A I L Y",
+            "日常链路由任务图串联：登录领奖 → 邮件商城 → 剧情跳过 → 自动拾取 → 委托副本；关键步骤失败即停，可选步骤继续，中断后从检查点续跑。",
+            new[] { "登录领奖", "剧情跳过", "自动拾取", "检查点续跑" }),
+        ["实时辅助"] = ("A S S I S T",
+            "识别当前界面状态并给出实时提示：场景分类、可交互白名单、屏幕指引线；前台与几何守门失焦即拒发，不接管键鼠。",
+            new[] { "场景识别", "屏幕指引", "前台守门" }),
+        ["地图与路线"] = ("M A P",
+            "配置表点位 → 1m 导航网格 → A* 寻路 → 纯追踪脱困；支持分段录制与单段回放，失败可只重录一段。",
+            new[] { "地图数据", "A* 寻路", "分段录制" }),
+        ["家园自动化"] = ("H O M E",
+            "家园全链：订单 → 配方 → 材料 → 设施 → 行情出售；流水先写后点，回执核对，未决交易可对账。",
+            new[] { "订单", "产线", "回执核对" }),
+        ["设置与诊断"] = ("S E T T I N G S",
+            "诊断包（帧时间线 + 步骤 + 日志尾部 + 缩略图）、配置热更、录制回放素材的保留策略。",
+            new[] { "诊断包", "配置热更", "录制保留" }),
+    };
+
+    /// <summary>把"选中的模块"同步到内容区：总览显示状态卡与日志，其它模块显示统一空状态。</summary>
+    private void SyncNavView()
+    {
+        if (NavList.SelectedItem is not ListBoxItem item || item.Content is not string name) return;
+
+        var isOverview = name == "总览";
+        StatusBarText.Text = isOverview
+            ? "总览 · Worker 状态与运行日志"
+            : $"{name} · Phase 1 接入前仅预览模块导航";
+
+        // Phase 0 还没有业务页：非总览统一显示空状态，避免点了导航却像"没反应"。
+        OverviewPanel.Visibility = isOverview ? Visibility.Visible : Visibility.Collapsed;
+        PagePlaceholder.Visibility = isOverview ? Visibility.Collapsed : Visibility.Visible;
+        PlaceholderTitle.Text = $"{name} · 建设中";
+        // 空状态图标跟随所选模块（导航项的 Tag 就是图标几何），让用户确认"点中的确实是这一页"。
+        if (item.Tag is Geometry icon) PlaceholderIcon.Data = icon;
+
+        if (!ModuleMeta.TryGetValue(name, out var meta)) return;
+        PlaceholderSub.Text = meta.Sub;
+        PlaceholderDesc.Text = meta.Desc;
+        PlaceholderTags.Children.Clear();
+        foreach (var tag in meta.Tags)
         {
-            StatusBarText.Text = $"{name} 页面尚未实现 —— Phase 0 只验证底层";
+            PlaceholderTags.Children.Add(new Border
+            {
+                Style = (Style)FindResource("TagPill"),
+                Child = new TextBlock
+                {
+                    Text = tag,
+                    FontSize = 10.5,
+                    Foreground = (Brush)FindResource("DimBrush"),
+                },
+            });
         }
+    }
+
+    /// <summary>
+    /// 按钮可用性跟随连接状态：未连接时冒烟/停止/诊断置灰（ToolTip 说明原因），
+    /// 已连接时「启动」置灰防重复点击。只在 _started 变化的既有路径上调用，不引入新状态。
+    /// </summary>
+    private void SyncActionButtons()
+    {
+        StartButton.IsEnabled = !_started && !_connecting;
+        SmokeButton.IsEnabled = _started;
+        StopButton.IsEnabled = _started;
+        DiagnosticsButton.IsEnabled = _started;
+    }
+
+    private void OnClearLogClicked(object sender, RoutedEventArgs e)
+    {
+        LogBox.Clear();
+        LogCountText.Text = "0 行";
+        LogEmptyHint.Visibility = Visibility.Visible;
+    }
+
+    // ===== 自定义标题栏（WindowStyle=None + WindowChrome）：可拖、可双击最大化、可缩放 =====
+
+    private void OnTitleBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
+
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        try
+        {
+            DragMove();
+        }
+        catch (InvalidOperationException)
+        {
+            // 松手瞬间到达的 MouseLeftButtonDown 会让 DragMove 抛异常，忽略即可（不是错误路径）。
+        }
+    }
+
+    private void OnMinimizeClicked(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeClicked(object sender, RoutedEventArgs e) => ToggleMaximize();
+
+    private void OnCloseClicked(object sender, RoutedEventArgs e) => Close();
+
+    private void ToggleMaximize() =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        // WM_GETMINMAXINFO 已把最大化约束到工作区，这里不再需要内缩补偿（内缩会露出底色缺口）。
+        RootGrid.Margin = new Thickness(0);
+        var maximized = WindowState == WindowState.Maximized;
+        MaxIconPath.Data = (Geometry)FindResource(maximized ? "IconRestore" : "IconMax");
+        MaxButton.ToolTip = maximized ? "还原" : "最大化";
+
+        // 最小化时停掉呼吸点：窗口不可见时没必要让渲染线程持续逐帧干活。
+        if (WindowState == WindowState.Minimized) StopLivePulse();
+        else if (IsActive) StartLivePulse();
+    }
+
+    /// <summary>开呼吸动画。窗口失活/最小化会被 <see cref="StopLivePulse"/> 停掉，避免常驻逐帧渲染。</summary>
+    private void StartLivePulse()
+    {
+        if (_livePulse is null || _pulseRunning) return;
+        if (WindowState == WindowState.Minimized || !IsActive) return;
+        _pulseRunning = true;
+        _livePulse.Begin(this, true);
+    }
+
+    /// <summary>停呼吸动画并保持常亮，不停在“半透明”那一帧。</summary>
+    private void StopLivePulse()
+    {
+        if (_livePulse is null || !_pulseRunning) return;
+        _pulseRunning = false;
+        _livePulse.Remove(this);
+        LiveDot.Opacity = 1;
+    }
+
+    // ===== 无边框窗口最大化：约束到当前显示器的工作区 =====
+    // WindowStyle=None + WindowChrome 的默认最大化会把窗口撑到屏幕外（每边多出边框宽度），
+    // 表现为标题栏被裁、任务栏被盖。这是官方推荐的做法：在 WM_GETMINMAXINFO 里改尺寸。
+
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const int MonitorDefaultToNearest = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public int Flags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X, Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public NativePoint Reserved;
+        public NativePoint MaxSize;
+        public NativePoint MaxPosition;
+        public NativePoint MinTrack;
+        public NativePoint MaxTrack;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(ConstrainMaximizeToWorkArea);
+    }
+
+    private IntPtr ConstrainMaximizeToWorkArea(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WmGetMinMaxInfo) return IntPtr.Zero;
+
+        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return IntPtr.Zero;
+
+        var mmi = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+        mmi.MaxPosition.X = info.Work.Left - info.Monitor.Left;
+        mmi.MaxPosition.Y = info.Work.Top - info.Monitor.Top;
+        mmi.MaxSize.X = info.Work.Right - info.Work.Left;
+        mmi.MaxSize.Y = info.Work.Bottom - info.Work.Top;
+        Marshal.StructureToPtr(mmi, lParam, true);
+        handled = true;
+        return IntPtr.Zero;
     }
 
     private async void OnStartClicked(object sender, RoutedEventArgs e) => await StartWorkerAsync();
@@ -194,7 +567,11 @@ public partial class MainWindow : Window
     /// <summary>启动并连接 Worker。按钮、--autostart、看门狗恢复都走这一条路径，避免三份逻辑各写一遍。</summary>
     private async Task StartWorkerAsync()
     {
-        if (_started) return;
+        if (_started || _connecting) return;
+        // 连接最多等 10 秒，点完没反馈会让人以为没点上：期间把主按钮改成"连接中…"并禁点。
+        _connecting = true;
+        StartButtonText.Text = "连接中…";
+        SyncActionButtons();
         try
         {
             EnsureWorker();
@@ -207,6 +584,12 @@ public partial class MainWindow : Window
         {
             Append($"连接失败：{ex.Message}");
             WorkerStateText.Text = "连接失败";
+        }
+        finally
+        {
+            _connecting = false;
+            StartButtonText.Text = "启动 Worker";
+            SyncActionButtons();
         }
     }
 
@@ -225,7 +608,7 @@ public partial class MainWindow : Window
         if (exe is null)
         {
             throw new FileNotFoundException(
-                "找不到 XingYuan.Worker.exe（worker\\ 或同级目录）。请先 build，或运行 scripts\\publish.ps1", candidates[0]);
+                "找不到 XingYuan.Worker.exe（worker\\ 或同级目录）。请先 build，或运行 scripts\\publish-selfcontained.ps1", candidates[0]);
         }
 
         _worker = Process.Start(new ProcessStartInfo(exe)
@@ -266,6 +649,7 @@ public partial class MainWindow : Window
         _lastHeartbeat = DateTime.UtcNow;
         _watchdogState.OnHeartbeat();
         _requests.Clear();
+        _diagnosticsRequests.Clear();
 
         _readCts = new CancellationTokenSource();
         _ = Task.Run(() => ReadLoopAsync(_pipe, _readCts.Token));
@@ -315,11 +699,20 @@ public partial class MainWindow : Window
                 var dropped = message.Data?["dropped"]?.GetValue<long>() ?? 0;
                 FpsText.Text = fps > 0 ? $"{fps:F1}" : "--";
                 DropText.Text = dropped.ToString();
-                ModeText.Text = message.Data?["captureMode"]?.GetValue<string>() ?? "--";
+                // 采集后端固定成产品里说法的拼写（WGC / BitBlt），别把枚举名原样丢给用户看。
+                var mode = message.Data?["captureMode"]?.GetValue<string>();
+                ModeText.Text = mode is null
+                    ? "--"
+                    : mode.Equals("wgc", StringComparison.OrdinalIgnoreCase) ? "WGC"
+                    : mode.Equals("bitblt", StringComparison.OrdinalIgnoreCase) ? "BitBlt"
+                    : mode;
                 WorkerStateText.Text = message.Data?["state"]?.GetValue<string>() switch
                 {
                     "running" => "运行中",
                     "idle" => "空闲",
+                    "starting" => "启动中",
+                    "stopping" => "停止中",
+                    "paused" => "已暂停",
                     null => "已连接",
                     var s => s,
                 };
@@ -331,9 +724,11 @@ public partial class MainWindow : Window
                     ? $"指令完成 #{message.RequestId}{(tracked ? "" : "（未在途，可能是迟到的回包）")}"
                     : $"指令失败 #{message.RequestId}：{message.Error}");
 
-                // 只认"这次诊断请求"的回包再弹资源管理器：其它命令将来也可能回 path，
+                // 只认“这批诊断请求”的回包再弹资源管理器：其它命令将来也可能回 path，
                 // 按字段名判断会让用户莫名其妙看到窗口被抢焦点。
-                if (message.RequestId == _diagnosticsRequestId && message.Data?["path"]?.GetValue<string>() is { Length: > 0 } path)
+                // 用集合而不是单个 id：长命令异步化后，连点两次导出会有两个请求同时在途，
+                // 单字段只能记住最后一个，先回来的那个会被当成“别人的回包”悄悄丢掉。
+                if (_diagnosticsRequests.Remove(message.RequestId) && message.Data?["path"]?.GetValue<string>() is { Length: > 0 } path)
                 {
                     var bytes = message.Data?["bytes"]?.GetValue<long>() ?? 0;
                     var entries = message.Data?["entries"]?.GetValue<int>() ?? 0;
@@ -380,7 +775,7 @@ public partial class MainWindow : Window
         WorkerStateText.Text = "已停止";
     }
 
-    private long _diagnosticsRequestId;
+    private readonly HashSet<long> _diagnosticsRequests = new();
 
     private async void OnDiagnosticsClicked(object sender, RoutedEventArgs e)
     {
@@ -391,13 +786,13 @@ public partial class MainWindow : Window
         }
 
         // 打 zip + 抓一帧 + 读日志尾部：比普通指令慢，给足超时（几十 MB 日志时尤其明显）
-        _diagnosticsRequestId = await SendCommandAsync(Methods.ExportDiagnostics, new System.Text.Json.Nodes.JsonObject
+        await SendCommandAsync(Methods.ExportDiagnostics, new System.Text.Json.Nodes.JsonObject
         {
             ["note"] = "app-ui",
-        }, TimeSpan.FromSeconds(30));
+        }, TimeSpan.FromSeconds(30), _diagnosticsRequests);
     }
 
-    private async Task<long> SendCommandAsync(string method, System.Text.Json.Nodes.JsonNode? args = null, TimeSpan? timeoutOverride = null)
+    private async Task<long> SendCommandAsync(string method, System.Text.Json.Nodes.JsonNode? args = null, TimeSpan? timeoutOverride = null, HashSet<long>? trackIds = null)
     {
         if (_pipe is null || !_pipe.IsConnected)
         {
@@ -406,6 +801,9 @@ public partial class MainWindow : Window
         }
 
         var id = Interlocked.Increment(ref _requestId);
+        // 先登记“这条回包要特别处理”再写管道：读循环是在另一条线程上收包的，
+        // 写完之后再 Add 会有窗口期——回包先到就认不出来。
+        trackIds?.Add(id);
         var timeout = timeoutOverride ?? TimeSpan.FromSeconds(method is Methods.StartTask or Methods.Stop ? 8 : 3);
         try
         {
@@ -416,6 +814,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            trackIds?.Remove(id);
             _requests.Complete(id);
             Append($"发送失败：{ex.Message}");
             return 0;
@@ -434,6 +833,11 @@ public partial class MainWindow : Window
         }
 
         LogBox.AppendText($"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+        // 日志卡右上角的行数：复用同一份裁剪结果，不额外读 Text。
+        LogCountText.Text = $"{LogBox.LineCount} 行";
+        LogEmptyHint.Visibility = Visibility.Collapsed;
+        // 只有"自动跟随"开着才拽到底部；用户往上翻看旧日志时不该被新行顶走。
+        if (_followLog) ScrollLogToEnd();
     }
 
     private const int MaxLogLines = 1500;
