@@ -12,6 +12,12 @@
              Condition="Exists('..\..\data\scenes\anchors.json')"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <!-- 交互模板同样随包发布：它是拾取的白名单，缺了 pickup.rows 只能报 templates-missing。
+         与锚点一样是数值网格（不含像素），体积小；Condition 防呆，仓库里没这份文件也不该构建失败。 -->
+    <Content Include="..\..\data\scenes\interact.json" Link="interact.json"
+             Condition="Exists('..\..\data\scenes\interact.json')"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

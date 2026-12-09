@@ -110,6 +110,9 @@ internal sealed class WorkerHost
         _catalog.Add(new ReplayModule());
         // 冒烟只验帧、不发输入，是产品功能：常驻注册（App 的「冒烟」按钮靠它）。
         _catalog.Add(new CaptureSmokeModule());
+        // 自动拾取是产品功能（实时辅助），与冒烟同等常驻：模板缺失时它自己报 templates-missing，
+        // 不会注册失败；只有在真要点的时候才需要 interact.json。
+        _catalog.Add(new PickupModule());
         if (!includeSelfTest)
         {
             _log.Info("自测任务未注册（--selftest off）");

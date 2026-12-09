@@ -56,6 +56,16 @@ if (benchIndex >= 0 && benchIndex + 1 < args.Length)
     return BenchScenes(args[benchIndex + 1], anchorsArg);
 }
 
+// 交互模板生成：把 20 类合成模板写成 data/scenes/interact.json。
+// 和测试共用同一份生成代码，保证“门禁里测的模板”就是“包里发的模板”。
+if (args.Contains("--make-interact-templates"))
+{
+    var target = args.FirstOrDefault(a => a.StartsWith("--out=", StringComparison.Ordinal))?.Split('=')[1]
+                 ?? Path.Combine("data", "scenes", "interact.json");
+    Console.WriteLine($"wrote {PickupFixtures.WriteTemplates(target)}");
+    return 0;
+}
+
 var failures = new List<string>();
 
 void Check(bool condition, string name)
@@ -887,6 +897,8 @@ Console.WriteLine("11) 输入后端还原：谁装谁拆，不看租约");
 Console.WriteLine("17) 观察会话 / 中断闸门 / 采集几何硬校验（1-2）");
 await SceneGateAssertions.RunAsync(Check);
 ResumeAssertions.Run(Check);
+Console.WriteLine("19) 自动拾取与交互确认（1-4）");
+PickupAssertions.Run(Check);
 
 
 Console.WriteLine();
@@ -1807,6 +1819,8 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
 
     else if (scenario is "resume.checkpoint" or "chain.sequence" or "chain.failpolicy")
         await ChainScenarios.RunAsync(scenario, new ScenarioIo(Send, Begin, Check));
+    else if (scenario is "pickup.rows")
+        await PickupScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
     cts.Cancel();
     try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
 
