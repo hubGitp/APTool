@@ -224,7 +224,7 @@ internal sealed class CaptureController
                 ["format"] = meta.Format.ToString(),
                 ["seq"] = meta.Sequence,
                 ["ageMs"] = Math.Round(Clock.AgeMs(meta.TimestampTicks), 1),
-                ["frameConfirmAgeMs"] = Math.Round(_switcher.Current.FrameConfirmAgeMs, 1),
+                ["frameConfirmAgeMs"] = AgeOrNull(_switcher.Current.FrameConfirmAgeMs),
                 ["b"] = Math.Round(b, 1),
                 ["g"] = Math.Round(g, 1),
                 ["r"] = Math.Round(r, 1),
@@ -303,7 +303,7 @@ internal sealed class CaptureController
             ["captureFallback"] = _fallback,
             ["captureError"] = frames is WgcFrameSource wgc ? wgc.LastError : string.Empty,
             ["device"] = _usingWarp ? "warp" : "hardware",
-            ["frameConfirmAgeMs"] = Math.Round(frames.FrameConfirmAgeMs, 1),
+            ["frameConfirmAgeMs"] = AgeOrNull(frames.FrameConfirmAgeMs),
             ["copyMs"] = Math.Round(stats.CopyMs, 2),
             ["readbackMs"] = Math.Round(stats.ReadbackMs, 2),
             ["packMs"] = Math.Round(stats.PackMs, 2),
@@ -316,4 +316,12 @@ internal sealed class CaptureController
             ["frameSourceGeneration"] = _switcher.Generation,
         };
     }
+
+    /// <summary>
+    /// 「从未有过帧」的 +∞ 落成 JSON <c>null</c>。JSON 数字表达不了 ∞，一个 ∞ 会让整条回包写不出去、
+    /// 服务端只能关连接（1-9 门禁实测：采集启动前问一次 QueryState 就断连）。
+    /// 语义保持「还没有过」，不用有限大数冒充「很久以前」——那会让诊断看错。
+    /// </summary>
+    private static double? AgeOrNull(double ms, int digits = 1)
+        => double.IsFinite(ms) ? Math.Round(ms, digits) : null;
 }
