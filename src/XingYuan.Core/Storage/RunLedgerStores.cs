@@ -60,6 +60,9 @@ public static class RunLedgerStores
         {
             store = SqliteRunStore.Open(dbPath, log);
             var imported = ImportJsonl(store, runsDirectory, log);
+            // 1-11：先导入再治理。顺序有讲究——反过来，刚导进来的旧运行立刻落进裁剪窗口，
+            // 用户看到的是「导完就没了」。治理自带预算且吞异常，失败不影响返回一个可用的 store。
+            store.Maintain();
             return new RunLedgerOpenResult(store, store.RebuildFromDisk(), imported, null);
         }
         catch (Exception ex) when (IsStorageFailure(ex))

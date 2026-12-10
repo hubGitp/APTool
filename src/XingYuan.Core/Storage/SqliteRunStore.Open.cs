@@ -67,6 +67,9 @@ public sealed partial class SqliteRunStore
     /// <summary>开库耗时超过这条线就升级成 WARN：正常是毫秒级。</summary>
     private const int OpenSlowMs = 100;
 
+    /// <summary>quick_check 单独超过这条线就 WARN：库大了要治理，但检查本身不能省（见上面 1-9 的理由）。</summary>
+    private const int CheckSlowMs = 150;
+
     /// <summary>
     /// 打开（或新建）库并做完整性检查。打不开、检查未通过、原生库缺失都会抛出来——
     /// 由 <see cref="RunLedgerStores"/> 决定改名留证并回退 JSONL，这里不做静默兜底。
@@ -104,7 +107,11 @@ public sealed partial class SqliteRunStore
             // -wal/-shm 永远留在盘上，那个判据在生产上恒为真；而它一旦为假（比如 WAL 被外部工具
             // checkpoint 清掉），页级损坏的库就能通过 sqlite_master 探活、被接受、被继续写。
             // 成本随库体积线性涨，所以把耗时打进日志、超预算升 WARN，而不是把检查省掉。
+            var checkWatch = Stopwatch.StartNew();
             var check = Scalar(db, "PRAGMA quick_check;");
+            checkWatch.Stop();
+            // 单独计时：这一段随库体积线性涨，是整个开库成本里唯一会「悄悄变慢」的部分。
+            var checkMs = checkWatch.ElapsedMilliseconds;
             if (!string.Equals(check, "ok", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException($"quick_check 未通过：{check}");
@@ -129,9 +136,13 @@ public sealed partial class SqliteRunStore
 
             watch.Stop();
             var took = watch.ElapsedMilliseconds;
-            var opened = $"run store: open {dbPath} quick_check=full " +
-                $"schema={storedVersion?.ToString(CultureInfo.InvariantCulture) ?? "new"} took={took}ms";
+            var pages = Scalar(db, "PRAGMA page_count;");
+            var free = Scalar(db, "PRAGMA freelist_count;");
+            var opened = $"run store: open {dbPath} quick_check=full cc={checkMs}ms " +
+                $"schema={storedVersion?.ToString(CultureInfo.InvariantCulture) ?? "new"} " +
+                $"pages={pages} free={free} took={took}ms";
             if (took >= OpenSlowMs) log?.Warn(opened + $"（超过 {OpenSlowMs}ms 预算，会拖慢与 App 的握手）");
+            else if (checkMs >= CheckSlowMs) log?.Warn(opened + $"（quick_check 超过 {CheckSlowMs}ms：库大了，等维护把它压下来）");
             else log?.Info(opened);
 
             return new SqliteRunStore(db, dbPath, log);

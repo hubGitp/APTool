@@ -923,6 +923,8 @@ Console.WriteLine("23) 数据目录隔离（1-10 --data）");
 DataIsolationAssertions.Run(Check);
 Console.WriteLine("24) 诊断时间线改查库（1-10）");
 TimelineAssertions.Run(Check);
+Console.WriteLine("25) 库体量治理（1-11）");
+StoreMaintenanceAssertions.Run(Check);
 
 
 Console.WriteLine();
