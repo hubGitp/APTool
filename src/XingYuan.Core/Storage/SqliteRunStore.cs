@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using XingYuan.Core.Logging;
 using XingYuan.Core.Tasks;
 
 namespace XingYuan.Core.Storage;
@@ -18,104 +19,30 @@ namespace XingYuan.Core.Storage;
 /// 可能丢最近几个提交），`run.end` 与 <see cref="SetStrictFsync"/> 提升到 `FULL`（掉电也不丢）。
 /// 不可逆步骤的任务靠 strict 逐条提交——重放一次“卖错东西”就是事故。
 /// </summary>
-public sealed class SqliteRunStore : IRunLedgerStore
+public sealed partial class SqliteRunStore : IRunLedgerStore
 {
-    /// <summary>库结构版本，写进 <c>meta</c>；将来迁移时靠它判断要不要升级。</summary>
-    public const int SchemaVersion = 1;
-
     /// <summary>时间统一 ISO-8601 带偏移往返：本地时区漂移不该改变步骤顺序。</summary>
     private const string TimeFormat = "O";
-
-    private const string Schema = """
-        CREATE TABLE IF NOT EXISTS runs(
-            run_id     TEXT PRIMARY KEY,
-            task_id    TEXT NOT NULL,
-            status     INTEGER NOT NULL,
-            error      TEXT NULL,
-            started_at TEXT NOT NULL,
-            ended_at   TEXT NULL,
-            has_end    INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS steps(
-            run_id  TEXT NOT NULL,
-            step_id TEXT NOT NULL,
-            status  INTEGER NOT NULL,
-            detail  TEXT NULL,
-            at      TEXT NOT NULL,
-            PRIMARY KEY(run_id, step_id)
-        );
-        CREATE INDEX IF NOT EXISTS steps_at ON steps(run_id, at);
-        CREATE TABLE IF NOT EXISTS events(
-            id      INTEGER PRIMARY KEY AUTOINCREMENT,
-            run_id  TEXT NOT NULL,
-            kind    TEXT NOT NULL,
-            step_id TEXT NULL,
-            status  INTEGER NOT NULL,
-            detail  TEXT NULL,
-            at      TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS events_run ON events(run_id, id);
-        CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        """;
 
     private readonly object _gate = new();
     private readonly SqliteConnection _db;
     private readonly HashSet<string> _strict = new(StringComparer.Ordinal);
+    private readonly AgentLog? _log;
     private bool _disposed;
+    private bool _readDegraded;
 
-    private SqliteRunStore(SqliteConnection db, string path)
+    private SqliteRunStore(SqliteConnection db, string path, AgentLog? log)
     {
         _db = db;
+        _log = log;
         Info = new RunStoreInfo(RunLedgerKinds.Sqlite, path);
     }
 
-    public RunStoreInfo Info { get; }
-
     /// <summary>
-    /// 打开（或新建）库并做完整性检查。打不开、`quick_check` 未通过、原生库缺失都会抛出来——
-    /// 由 <see cref="RunLedgerStores"/> 决定改名留证并回退 JSONL，这里不做静默兜底。
+    /// 存储自述。<c>Fallback</c> 正常为空；读路径撞上损坏/结构不符时会就地补上原因——
+    /// 后台库坏掉不会让进程重启，不标出来就等于「状态卡一直在、但永远说不出话」。
     /// </summary>
-    public static SqliteRunStore Open(string dbPath)
-    {
-        var dir = Path.GetDirectoryName(dbPath);
-        if (dir is { Length: > 0 }) Directory.CreateDirectory(dir);
-
-        var builder = new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private,
-            // 不用连接池：Worker 单实例单连接，池化只会让 Dispose 之后还有句柄挂着。
-            Pooling = false,
-            DefaultTimeout = 5,
-        };
-
-        var db = new SqliteConnection(builder.ToString());
-        try
-        {
-            db.Open();
-            Exec(db, "PRAGMA journal_mode=WAL;");
-            Exec(db, "PRAGMA synchronous=NORMAL;");
-            Exec(db, "PRAGMA busy_timeout=5000;");
-            Exec(db, "PRAGMA temp_store=MEMORY;");
-
-            // 库损坏必须在“写第一条之前”发现：带着坏库继续写，等于把可复盘的证据覆盖掉。
-            var check = Scalar(db, "PRAGMA quick_check;");
-            if (!string.Equals(check, "ok", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException($"quick_check 未通过：{check}");
-            }
-
-            Exec(db, Schema);
-            SetMetaOn(db, "schema_version", SchemaVersion.ToString(CultureInfo.InvariantCulture));
-            return new SqliteRunStore(db, dbPath);
-        }
-        catch
-        {
-            db.Dispose();
-            throw;
-        }
-    }
+    public RunStoreInfo Info { get; private set; }
 
     public void RunStarted(string taskId, string runId)
     {
@@ -127,7 +54,10 @@ public sealed class SqliteRunStore : IRunLedgerStore
                 "INSERT INTO runs(run_id,task_id,status,error,started_at,ended_at,has_end) " +
                 "VALUES($id,$task,$st,NULL,$at,NULL,0) " +
                 // 同一 run 重开时保留最早的 started_at（与 JSONL 回读“第一条 run.start 为准”一致）。
-                "ON CONFLICT(run_id) DO UPDATE SET task_id=excluded.task_id, status=excluded.status;",
+                // 但同时必须把上一次的收尾结论作废：只重置 status 会留下一行 has_end=1 + Running，
+                // 那会被读成「已结束但还在跑」，续跑判据（HasEnd && Succeeded）也跟着读错。
+                "ON CONFLICT(run_id) DO UPDATE SET task_id=excluded.task_id, status=excluded.status, " +
+                "has_end=0, ended_at=NULL, error=NULL;",
                 ("$id", runId), ("$task", taskId), ("$st", (int)TaskRunStatus.Running), ("$at", Format(at))))
             {
                 cmd.ExecuteNonQuery();
@@ -143,8 +73,8 @@ public sealed class SqliteRunStore : IRunLedgerStore
         lock (_gate)
         {
             var at = DateTimeOffset.Now;
-            EnsureRun(runId, at);
             using var tx = _db.BeginTransaction();
+            EnsureRun(tx, runId, at);
             using (var cmd = Command(_db, tx,
                 "INSERT INTO steps(run_id,step_id,status,detail,at) VALUES($id,$step,$st,$detail,$at) " +
                 "ON CONFLICT(run_id,step_id) DO UPDATE SET status=excluded.status, detail=excluded.detail, at=excluded.at;",
@@ -192,6 +122,24 @@ public sealed class SqliteRunStore : IRunLedgerStore
         }
     }
 
+    public void ClearStrictFsync(string runId)
+    {
+        lock (_gate)
+        {
+            if (!_strict.Remove(runId)) return;
+            if (_strict.Count == 0) Sync(false);
+        }
+    }
+
+    /// <summary>还挂在逐条提交档位上的 run 数。<c>PRAGMA synchronous</c> 是连接级设置：只要还剩一个，全局都在 fsync。</summary>
+    public int ActiveStrictRuns
+    {
+        get
+        {
+            lock (_gate) return _strict.Count;
+        }
+    }
+
     public IReadOnlyList<StepCheckpoint> LoadCheckpoints(string runId)
         => TryLoadLedger(runId, out var ledger, out _) ? ledger.Steps : Array.Empty<StepCheckpoint>();
 
@@ -218,8 +166,8 @@ public sealed class SqliteRunStore : IRunLedgerStore
                             hasEnd ? (TaskRunStatus)reader.GetInt32(1) : TaskRunStatus.Canceled,
                             // 没有 run.end 就是上一进程没收尾：一律“中断且可续”，与 JSONL 回读同口径。
                             hasEnd ? Nullable(reader, 2) : "interrupted",
-                            ParseTime(reader.GetString(3)),
-                            reader.IsDBNull(4) ? null : ParseTime(reader.GetString(4)));
+                            TimeOrMin(reader.GetString(3)),
+                            TimeOrNull(Nullable(reader, 4)));
                     }
                 }
 
@@ -235,7 +183,7 @@ public sealed class SqliteRunStore : IRunLedgerStore
                             reader.GetString(0),
                             (TaskRunStatus)reader.GetInt32(1),
                             Nullable(reader, 2),
-                            ParseTime(reader.GetString(3))));
+                            TimeOrMin(reader.GetString(3))));
                     }
                 }
 
@@ -249,7 +197,7 @@ public sealed class SqliteRunStore : IRunLedgerStore
                 ledger = new RunLedger(record, steps, hasEnd);
                 return true;
             }
-            catch (SqliteException)
+            catch (Exception ex) when (ex is SqliteException or FormatException or InvalidCastException or OverflowException)
             {
                 // 读不出来就明确说读不出来：绝不返回部分步骤（宁可不续，不可少跑）。
                 reason = "ledger-unreadable";
@@ -263,34 +211,79 @@ public sealed class SqliteRunStore : IRunLedgerStore
         if (max <= 0) return Array.Empty<RunSummary>();
         lock (_gate)
         {
-            var byRun = ReadStepsByRun();
-            var list = new List<RunSummary>();
-            using var cmd = Command(_db, null,
-                "SELECT run_id,task_id,status,error,started_at,ended_at,has_end FROM runs ORDER BY started_at DESC");
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read() && list.Count < max)
+            try
+            {
+                return QueryRecentRuns(max);
+            }
+            catch (SqliteException ex)
+            {
+                // 这一处挂在 QueryState 上、每秒被看门狗问一次：抛出去就是状态卡 /「继续上次」/ 链进度
+                // 一起哑，而进程还活着——最难受的失败形态。读不出来就返回空列表并把原因挂到存储自述，
+                // 让降级在 state.storageFallback 里看得见（与不变式 20「降级必须留痕」同口径）。
+                NoteReadFailure("recent-runs-unreadable", ex);
+                return Array.Empty<RunSummary>();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 「继续上次」的真实查询。QueryState 每秒问一次，这里只允许「走索引取几行就停」：
+    /// 总步数会随历史线性涨到几十万行，对 steps 全表聚合等于把探活预算吃光。
+    ///
+    /// 过滤全部下推成 SQL，不再「先取一个候选窗口再在内存里筛」——旧写法有两个漏洞：
+    /// 1) 连续 20 条零成功步的拒绝类运行（另一个任务正在跑 / input-busy）会把窗口占满，
+    ///    更早那条真能续的运行因此永远轮不到；
+    /// 2) 已正常跑完的运行白占配额（最近 5 次都跑完 = 列表空，第 6 条可续的看不见）。
+    /// 现在一次索引扫描到够数就停（`steps_status` 覆盖 EXISTS / COUNT），已成功收尾的运行与
+    /// 零成功步的运行都不出现。
+    /// </summary>
+    private List<RunSummary> QueryRecentRuns(int max)
+    {
+        var list = new List<RunSummary>(max);
+        using var cmd = Command(_db, null,
+            "SELECT r.run_id,r.task_id,r.status,r.error,r.started_at,r.ended_at,r.has_end," +
+            "  (SELECT COUNT(*) FROM steps s WHERE s.run_id=r.run_id AND s.status=$ok) AS done " +
+            "FROM runs r " +
+            "WHERE (r.has_end=0 OR r.status<>$ok) " +
+            "  AND EXISTS(SELECT 1 FROM steps s WHERE s.run_id=r.run_id AND s.status=$ok) " +
+            "ORDER BY r.started_at DESC LIMIT $max",
+            ("$ok", (int)TaskRunStatus.Succeeded), ("$max", max));
+        using (var reader = cmd.ExecuteReader())
+        {
+            while (reader.Read())
             {
                 var runId = reader.GetString(0);
                 var hasEnd = reader.GetInt32(6) != 0;
-                byRun.TryGetValue(runId, out var steps);
-                var done = steps?.Count(s => s.Status == TaskRunStatus.Succeeded) ?? 0;
-                // 零步骤的运行不进列表：拒绝类台账（任务没起来）列出来只会误导“继续上次”。
-                if (done == 0) continue;
-
                 list.Add(new RunSummary(
                     new RunRecord(
                         reader.GetString(1),
                         runId,
+                        // 没有 run.end 就是上一进程没收尾：一律「中断且可续」，与 JSONL 回读同口径。
                         hasEnd ? (TaskRunStatus)reader.GetInt32(2) : TaskRunStatus.Canceled,
                         hasEnd ? Nullable(reader, 3) : "interrupted",
-                        ParseTime(reader.GetString(4)),
-                        reader.IsDBNull(5) ? null : ParseTime(reader.GetString(5))),
-                    done,
+                        // 手改库 / 外部工具写进来的时间戳可能不是 "O" 格式：按 MinValue 兜底，
+                        // 绝不在这里抛 —— 这一处挂在 QueryState 上，抛一次就是状态卡整条哑掉。
+                        TimeOrMin(reader.GetString(4)),
+                        TimeOrNull(Nullable(reader, 5))),
+                    reader.GetInt32(7),
                     hasEnd));
             }
-
-            return list;
         }
+
+        return list;
+    }
+
+    /// <summary>
+    /// 读路径撞上坏库时就地标记降级：只留第一条，避免每秒一次把日志刷满。
+    /// 自述进 <see cref="RunStoreInfo.Fallback"/>，随 <c>StateSnapshot</c> 一起出现在
+    /// <c>QueryState.storageFallback</c>——降级不许静默。
+    /// </summary>
+    private void NoteReadFailure(string reason, Exception ex)
+    {
+        if (_readDegraded) return;
+        _readDegraded = true;
+        Info = Info with { Fallback = reason };
+        _log?.Warn($"run store: sqlite 读失败（{reason}）：{ex.Message}；此后按空结果返回，状态里会带 storageFallback");
     }
 
     /// <summary>
@@ -401,30 +394,10 @@ public sealed class SqliteRunStore : IRunLedgerStore
         }
     }
 
-    private Dictionary<string, List<StepCheckpoint>> ReadStepsByRun()
-    {
-        var map = new Dictionary<string, List<StepCheckpoint>>(StringComparer.Ordinal);
-        using var cmd = Command(_db, null, "SELECT run_id,step_id,status,detail,at FROM steps");
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            var runId = reader.GetString(0);
-            if (!map.TryGetValue(runId, out var list)) map[runId] = list = new List<StepCheckpoint>();
-            list.Add(new StepCheckpoint(
-                runId,
-                reader.GetString(1),
-                (TaskRunStatus)reader.GetInt32(2),
-                Nullable(reader, 3),
-                ParseTime(reader.GetString(4))));
-        }
-
-        return map;
-    }
-
     /// <summary>步骤先于 run.start 到达（或 run.start 那行丢了）时的兜底行：任务名留空，续跑仍能读到步骤。</summary>
-    private void EnsureRun(string runId, DateTimeOffset at)
+    private void EnsureRun(SqliteTransaction tx, string runId, DateTimeOffset at)
     {
-        using var cmd = Command(_db, null,
+        using var cmd = Command(_db, tx,
             "INSERT OR IGNORE INTO runs(run_id,task_id,status,error,started_at,ended_at,has_end) " +
             "VALUES($id,'',$st,NULL,$at,NULL,0)",
             ("$id", runId), ("$st", (int)TaskRunStatus.Running), ("$at", Format(at)));
@@ -446,8 +419,19 @@ public sealed class SqliteRunStore : IRunLedgerStore
 
     private static string Format(DateTimeOffset at) => at.ToString(TimeFormat, CultureInfo.InvariantCulture);
 
-    private static DateTimeOffset ParseTime(string value)
-        => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    /// <summary>
+    /// 读时间戳，读不懂就按“不知道”处理：库里这一列在正常写入路径上恒为 <c>"O"</c>，
+    /// 能读坏只可能是手改库 / 外部工具写入 / 将来迁移写错格式。两条读路径都走这里，口径不许分叉。
+    /// </summary>
+    private static bool TryParseTime(string value, out DateTimeOffset at)
+        => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out at);
+
+    /// <summary>读不懂就取 <see cref="DateTimeOffset.MinValue"/>：排序难看无所谓，抛异常会连带整条读路径。</summary>
+    private static DateTimeOffset TimeOrMin(string value) => TryParseTime(value, out var at) ? at : DateTimeOffset.MinValue;
+
+    /// <summary>可空时间列：读不懂就是“没有收尾时间”。</summary>
+    private static DateTimeOffset? TimeOrNull(string? value)
+        => value is not null && TryParseTime(value, out var at) ? at : null;
 
     private static string? Nullable(SqliteDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
@@ -460,25 +444,5 @@ public sealed class SqliteRunStore : IRunLedgerStore
         if (tx is not null) cmd.Transaction = tx;
         foreach (var (name, value) in args) cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
         return cmd;
-    }
-
-    private static void SetMetaOn(SqliteConnection db, string key, string value)
-    {
-        using var cmd = Command(db, null, "INSERT OR IGNORE INTO meta(key,value) VALUES($k,$v)", ("$k", key), ("$v", value));
-        cmd.ExecuteNonQuery();
-    }
-
-    private static void Exec(SqliteConnection db, string sql)
-    {
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
-
-    private static string? Scalar(SqliteConnection db, string sql)
-    {
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = sql;
-        return cmd.ExecuteScalar()?.ToString();
     }
 }

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using XingYuan.Core.Ipc;
+using XingYuan.Core.Storage;
 
 // 1-3 的三个集成门禁。断言只落在两样东西上：宿主自报的结论（QueryState）与磁盘上的台账——
 // 这两样才是用户真能依赖的；中间过程怎么实现的不在断言范围内。
@@ -14,9 +15,6 @@ internal static class ChainScenarios
         _ => throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "未知的 1-3 场景"),
     };
 
-    // WorkerHost 的 dataDirectory 是 %LOCALAPPDATA%\XingYuan\worker，台账在它下面的 runs\。
-    private static string RunsDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan", "worker", "runs");
 
     internal static JsonObject StartData(TestWindow window, JsonObject extra)
     {
@@ -79,15 +77,13 @@ internal static class ChainScenarios
             $"续跑结论 Succeeded（{ScenarioIo.Text(done, "lastStatus")} {ScenarioIo.Text(done, "lastReason")}）");
         Check(ScenarioIo.Text(done, "resumeFrom") == firstRunId, "状态里能看到这次是续的");
 
-        var lines = await WaitLedgerAsync(secondRunId,
-            l => l.Any(x => x.Contains("\"run.end\"", StringComparison.Ordinal)), 5000);
-        var steps = lines.Where(l => l.Contains("\"Kind\":\"step\"", StringComparison.Ordinal)).ToArray();
-        var skipped = steps.Count(l => l.Contains("skipped(completed)", StringComparison.Ordinal));
+        var ledger = await RunLedgerProbe.WaitAsync(secondRunId, l => l.HasEnd, 5000);
+        var skipped = ledger?.Steps.Count(IsSkipped) ?? 0;
         Check(skipped == 5, $"新台账 5 条 skipped(completed)（{skipped}）");
-        var executed = steps.Where(l => !l.Contains("skipped(completed)", StringComparison.Ordinal)).ToArray();
-        Check(executed.Length > 0 && executed[0].Contains("sample.5", StringComparison.Ordinal),
-            $"第一步真正执行的是 sample.5（{FirstStep(executed.FirstOrDefault())}）");
-        Check(lines.Any(l => l.Contains("\"run.end\"", StringComparison.Ordinal)), "新台账有 run.end");
+        var executed = ledger?.Steps.Where(s => !IsSkipped(s)).ToArray() ?? Array.Empty<StepCheckpoint>();
+        Check(executed.Length > 0 && executed[0].StepId.Contains("sample.5", StringComparison.Ordinal),
+            $"第一步真正执行的是 sample.5（{executed.FirstOrDefault()?.StepId ?? "(空)"}）");
+        Check(ledger?.HasEnd == true, "新台账有 run.end");
         await Send(Methods.Stop, null, 20000);
     }
 
@@ -139,7 +135,7 @@ internal static class ChainScenarios
         Check(ScenarioIo.Text(last, "lastTask") == "capture.longrun", $"lastTask 是第二段（{ScenarioIo.Text(last, "lastTask")}）");
         Check(ScenarioIo.Text(last, "lastStatus") == "Succeeded", $"lastStatus 是第二段的结论（{ScenarioIo.Text(last, "lastStatus")}）");
 
-        var starts = RunStarts(since);
+        var starts = RunLedgerProbe.StartsSince(since);
         Check(starts.Count >= 2, $"两段各写一份台账（{starts.Count} 份）");
         Check(starts.Select(s => s.RunId).Distinct().Count() == starts.Count, "两份台账的 runId 互不相同");
         Check(starts.Any(s => s.RunId == firstRunId && s.TaskId == "capture.smoke"), "第一段的 runId 就是回包里那个");
@@ -218,80 +214,7 @@ internal static class ChainScenarios
             return chainStatus is "Succeeded" or "Failed" or "Canceled" && state is "idle" or "paused";
         }, timeoutMs);
 
-    private static string[] Ledger(string runId)
-    {
-        var path = Path.Combine(RunsDir, runId + ".jsonl");
-        return File.Exists(path) ? ReadShared(path) : Array.Empty<string>();
-    }
-
-    /// <summary>等台账写到位：run.end 落盘比状态落地晚一拍是正常时序，不许靠 sleep 赌。</summary>
-    private static async Task<string[]> WaitLedgerAsync(string runId, Func<string[], bool> until, int timeoutMs)
-    {
-        var watch = Stopwatch.StartNew();
-        var lines = Ledger(runId);
-        while (watch.ElapsedMilliseconds < timeoutMs && !until(lines))
-        {
-            await Task.Delay(120);
-            lines = Ledger(runId);
-        }
-
-        return lines;
-    }
-
-    private static string FirstStep(string? line)
-    {
-        if (line is null) return "(空)";
-        try { return JsonNode.Parse(line)?["StepId"]?.ToString() ?? line; }
-        catch (System.Text.Json.JsonException) { return line; }
-    }
-
-    /// <summary>sinceUtc 之后写过的台账里，每份的 run.start（runId + taskId）。runId 取行内值。</summary>
-    private static List<(string RunId, string TaskId)> RunStarts(DateTime sinceUtc)
-    {
-        var found = new List<(string, string)>();
-        if (!Directory.Exists(RunsDir)) return found;
-        foreach (var path in Directory.GetFiles(RunsDir, "*.jsonl"))
-        {
-            if (File.GetLastWriteTimeUtc(path) < sinceUtc) continue;
-            foreach (var line in ReadShared(path))
-            {
-                if (!line.Contains("\"run.start\"", StringComparison.Ordinal)) continue;
-                try
-                {
-                    if (JsonNode.Parse(line) is JsonObject obj)
-                    {
-                        // 旧格式没有 taskId：run.start 的 StepId 就是任务名（与 RunStore 同一套兜底）。
-                        var taskId = obj["TaskId"]?.ToString() ?? obj["StepId"]?.ToString() ?? string.Empty;
-                        found.Add((obj["RunId"]?.ToString() ?? string.Empty, taskId));
-                    }
-                }
-                catch (System.Text.Json.JsonException)
-                {
-                    // 半截行是崩溃现场的一部分，这里不为它判失败（RunStore 另有 BadLines 断言）。
-                }
-
-                break;
-            }
-        }
-
-        return found;
-    }
-
-    /// <summary>台账是边写边读的（RunWriter 用 FileShare.ReadWrite）：撞共享冲突就当“还没写”，由重试窗口兜住。</summary>
-    private static string[] ReadShared(string path)
-    {
-        try
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            var lines = new List<string>();
-            while (reader.ReadLine() is { } line) lines.Add(line);
-            return lines.ToArray();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return Array.Empty<string>();
-        }
-    }
+    /// <summary>跳过步的判据与台账同口径：detail 里带注入标记（写法和 1-3 的 runs/*.jsonl 一致）。</summary>
+    private static bool IsSkipped(StepCheckpoint step)
+        => step.Detail is { } detail && detail.Contains("skipped(completed)", StringComparison.Ordinal);
 }

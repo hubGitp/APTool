@@ -53,6 +53,27 @@ try {
         if (-not (Test-Path $path)) { throw "产物缺失：$path" }
     }
 
+    # 反向门禁：只有 Worker 碰库（WAL 单写者）。App 通过 Core 的传递引用会把整个存储栈打进来，
+    # 一旦有人在 App 侧 new 一个 SqliteRunStore，就成了双写者——不会立刻炸，只在 checkpoint /
+    # 独占锁上偶发 SQLITE_BUSY。App 从不 open 库，所以这里直接剥掉原生库并断言它不存在：
+    # 缺少原生库时任何“App 侧开库”都会立刻 DllNotFound（吵，但看得见），不会悄悄变成第二个写者。
+    #
+    # 递归扫而只看根目录：开发态的输出里还有 runtimes\win-*\native\e_sqlite3.dll 这种副本，
+    # 只清根目录会漏掉它们，发布包里就还留着一条能开库的路。
+    # 注意排除 worker\：Worker 必须留着它（它就是唯一的写者）。
+    $workerDir = Join-Path (Resolve-Path $Out) "worker"
+    $straySqlite = Get-ChildItem $Out -Recurse -Filter "e_sqlite3.dll" -File |
+        Where-Object { -not $_.FullName.StartsWith($workerDir, [StringComparison]::OrdinalIgnoreCase) }
+    if ($straySqlite) {
+        $straySqlite | Remove-Item -Force
+        Write-Host "清理：App 侧 $($straySqlite.Count) 份 e_sqlite3.dll 已移除（只有 Worker 允许持有台账连接）"
+    }
+    $left = Get-ChildItem $Out -Recurse -Filter "e_sqlite3.dll" -File |
+        Where-Object { -not $_.FullName.StartsWith($workerDir, [StringComparison]::OrdinalIgnoreCase) }
+    if ($left) {
+        throw "App 侧仍含 e_sqlite3.dll（$(($left | ForEach-Object FullName) -join ', ')）：只有 Worker 允许持有台账连接"
+    }
+
     # 自包含校验：runtimeconfig.json 里不能出现 framework 依赖（出现就说明还是框架依赖发布）
     $runtimeConfig = Get-ChildItem $Out -Filter "XingYuan.App.runtimeconfig.json" | Select-Object -First 1
     $workerConfig = Get-ChildItem "$Out\worker" -Filter "XingYuan.Worker.runtimeconfig.json" | Select-Object -First 1

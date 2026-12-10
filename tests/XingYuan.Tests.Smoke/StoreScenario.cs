@@ -68,21 +68,17 @@ internal static class StoreScenario
             $"续跑结论 Succeeded（{ScenarioIo.Text(done, "lastStatus")} {ScenarioIo.Text(done, "lastReason")}）");
         Check(ScenarioIo.Text(done, "resumeFrom") == firstRunId, "状态里能看到这次是续的");
 
-        // 直接开库读（WAL 允许多连接）：跳过 3 步、且有 run.end。
-        using (var store = SqliteRunStore.Open(DbPath))
-        {
-            var loaded = store.TryLoadLedger(secondRunId, out var ledger, out var why);
-            var skipped = loaded
-                ? ledger.Steps.Count(s => s.Detail is { } d && d.Contains("skipped", StringComparison.Ordinal))
-                : -1;
-            Check(loaded && skipped == 3, $"续跑台账 3 条 skipped(completed)（{skipped}，why={why}）");
-            var executed = loaded
-                ? ledger.Steps.FirstOrDefault(s => s.Detail is null || !s.Detail.Contains("skipped", StringComparison.Ordinal))
-                : null;
-            Check(executed?.StepId.Contains("sample.3", StringComparison.Ordinal) == true,
-                $"第一步真正执行的是 sample.3（{executed?.StepId}）");
-            Check(loaded && ledger.HasEnd, "续跑台账有 run.end");
-        }
+        // 续跑台账：跳过 3 步、且有 run.end。走探针的只读连接，
+        // 不在 Worker 活着时对生产库做一次 WAL checkpoint（那会短暂挡住写入）。
+        var ledger = await RunLedgerProbe.WaitAsync(secondRunId, l => l.HasEnd, 5000);
+        var fromDb = RunLedgerProbe.TryLoad(secondRunId, out _) && RunLedgerProbe.LastSource == RunLedgerKinds.Sqlite;
+        Check(fromDb, $"续跑台账读的是库不是文件（source={RunLedgerProbe.LastSource}）");
+        var skipped = ledger?.Steps.Count(s => s.Detail is { } d && d.Contains("skipped", StringComparison.Ordinal)) ?? -1;
+        Check(skipped == 3, $"续跑台账 3 条 skipped(completed)（{skipped}）");
+        var executed = ledger?.Steps.FirstOrDefault(s => s.Detail is null || !s.Detail.Contains("skipped", StringComparison.Ordinal));
+        Check(executed?.StepId.Contains("sample.3", StringComparison.Ordinal) == true,
+            $"第一步真正执行的是 sample.3（{executed?.StepId}）");
+        Check(ledger?.HasEnd == true, "续跑台账有 run.end");
 
         var stop = await Send(Methods.Stop, null, 20000);
         Check(stop?.Error is null, $"Stop 收尾（{stop?.Error}）");

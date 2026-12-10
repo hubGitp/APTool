@@ -70,6 +70,12 @@ if (args.Contains("--make-interact-templates"))
 var storeChild = args.FirstOrDefault(a => a.StartsWith("--store-child=", StringComparison.Ordinal));
 if (storeChild is not null) return RunStoreAssertions.RunChild(storeChild.Split('=', 2)[1]);
 
+// 1-9：一次性导入计时入口（形如 --bench-import=<临时数据目录>，里面要有 runs\ 旧台账）。
+// 一次性导入跑在 Worker 构造函数里、压着 App 的 10 秒握手，历史变大后必须有实测数字，
+// 不能只在真实库上“看它没报错”就当成通过。指向正式库会把真库改写，只许给临时副本用。
+var benchImport = args.FirstOrDefault(a => a.StartsWith("--bench-import=", StringComparison.Ordinal));
+if (benchImport is not null) return RunStoreAssertions.BenchImport(benchImport.Split('=', 2)[1]);
+
 var failures = new List<string>();
 
 void Check(bool condition, string name)

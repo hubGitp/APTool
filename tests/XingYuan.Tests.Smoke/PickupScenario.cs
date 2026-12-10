@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using XingYuan.Core.Ipc;
 
@@ -8,8 +7,6 @@ using XingYuan.Core.Ipc;
 // 坏模板与坏参数真的变成一条任务失败理由，而不是把 Worker 带走。
 internal static class PickupScenario
 {
-    private static string RunsDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan", "worker", "runs");
 
     internal static async Task RunAsync(ScenarioIo io)
     {
@@ -105,24 +102,15 @@ internal static class PickupScenario
             return new RunResult("StartFailed", start?.Error ?? "no-runId", runId, Array.Empty<string>());
         }
 
-        var path = Path.Combine(RunsDir, runId + ".jsonl");
-        var watch = Stopwatch.StartNew();
-        var status = "Timeout";
-        var reason = string.Empty;
-        while (watch.ElapsedMilliseconds < 30000)
-        {
-            if (TryReadEnd(path, out var seen, out var why))
-            {
-                (status, reason) = (seen, why);
-                break;
-            }
-            await Task.Delay(100);
-        }
+        // 判据只有一个：本 runId 的台账里落了 run.end。存储是 sqlite 还是 jsonl 由探针兜住。
+        var ledger = await RunLedgerProbe.WaitAsync(runId, l => l.HasEnd, 30000);
+        var status = ledger is null ? "Timeout" : RunLedgerProbe.StatusText(ledger);
+        var reason = ledger?.Record.Error ?? string.Empty;
 
         // 台账先落 run.end、Worker 才把状态收回 idle：不等这一段，下一次 StartTask 会撞 busy: running。
         await WaitIdle(send);
 
-        return new RunResult(status, reason, runId, ReadLines(path));
+        return new RunResult(status, reason, runId, RunLedgerProbe.Render(ledger));
     }
 
     /// <summary>等 Worker 真的不在 running（暂停闸门按着的时候会是 paused，也算放开了）。</summary>
@@ -137,52 +125,6 @@ internal static class PickupScenario
         }
     }
 
-    /// <summary>
-    /// 终态只认本 runId 台账里那一行 <c>run.end</c>。不能读 <c>QueryState</c> 的
-    /// lastStatus/lastReason：那是「最近一次任务」的全局字段，台账落盘与状态回写之间有一个窗口，
-    /// 上一轮的 Succeeded 会被这一次读到（整轮矩阵连跑时实测偶发）。
-    /// </summary>
-    private static bool TryReadEnd(string path, out string status, out string reason)
-    {
-        status = "Timeout";
-        reason = string.Empty;
-        var line = ReadLines(path).LastOrDefault(l => l.Contains("\"run.end\""));
-        if (line is null) return false;
-        try
-        {
-            var evt = JsonNode.Parse(line);
-            int? code = evt?["Status"]?.GetValue<int>();
-            status = code switch
-            {
-                null => "Timeout",
-                2 => "Succeeded",
-                3 => "Failed",
-                4 => "Canceled",
-                _ => "Running",
-            };
-            reason = evt?["Detail"]?.GetValue<string>() ?? string.Empty;
-            return true;
-        }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
-        {
-            return false; // 读到半行：等下一轮刷新
-        }
-    }
-
-    /// <summary>台账是边写边读：必须共享读，否则共享冲突会以未处理异常的形式带走测试进程。</summary>
-    private static string[] ReadLines(string path)
-    {
-        try
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        }
-        catch (IOException)
-        {
-            return Array.Empty<string>();
-        }
-    }
 
     private static string Head(string[] steps) => steps.Length == 0 ? "台账为空" : steps[^1];
 

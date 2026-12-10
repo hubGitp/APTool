@@ -115,6 +115,12 @@ public static class JsonlLedgerReader
                     // 旧台账没有 taskId 键，落的是 StepId（当时借用它带任务名）；新行只认 TaskId。
                     if (evt.TaskId is { Length: > 0 } declared) taskId = declared;
                     else if (taskId.Length == 0) taskId = evt.StepId;
+                    // 同一 run 重开（run.end 之后又来一条 run.start）：上一次的收尾结论作废，
+                    // 否则重开的运行会被读成「已结束但还在跑」，续跑计划直接判 already-succeeded。
+                    // started_at 仍保留最早那条：与 SQLite 侧 ON CONFLICT 的口径一致。
+                    endStatus = null;
+                    endDetail = null;
+                    endedAt = null;
                     if (startedAt == default) startedAt = evt.At;
                     break;
                 case "step":

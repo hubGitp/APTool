@@ -245,9 +245,19 @@ internal sealed partial class TaskLauncher
                     }
 
                     // 不可逆步骤逐条 fsync：崩溃重放窗口从 31 步压到 0（1-3 方案 §2.6）。
-                    if (graph.Options?.HasIrreversibleSteps == true) _rawStore.SetStrictFsync(runIds[index]);
+                    var strict = graph.Options?.HasIrreversibleSteps == true;
+                    if (strict) _rawStore.SetStrictFsync(runIds[index]);
                     _currentTask = step.TaskId;
-                    return await _runner.RunAsync(graph, stepCtx, token).ConfigureAwait(false);
+                    try
+                    {
+                        return await _runner.RunAsync(graph, stepCtx, token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // 任务在写第一行之前就被拒（另一个任务正在跑 / 输入被占）走不到 RunFinished，
+                        // 不显式放开就会把整个进程钉在逐条 fsync 上。已收尾的这次是空操作。
+                        if (strict) _rawStore.ClearStrictFsync(runIds[index]);
+                    }
                 }
 
                 var result = await _chain.RunAsync(steps, onFail, RunStepAsync, ct).ConfigureAwait(false);

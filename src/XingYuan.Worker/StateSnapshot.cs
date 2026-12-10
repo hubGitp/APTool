@@ -66,15 +66,15 @@ internal static class StateSnapshot
     }
 
     /// <summary>
-    /// 最近几条可续的运行（≤5）。走内存摘要，绝不逐次扫盘：QueryState 会被看门狗每秒问一次。
-    /// 已正常跑完的不进列表——「继续上次」列一个跑完的任务没有任何意义。
+    /// 最近几条可续的运行（≤5）。走存储侧的摘要查询，绝不逐次扫盘：QueryState 会被看门狗每秒问一次。
+    /// 「已正常跑完的不列」这条口径已经由 <see cref="IRunLedgerStore.RecentRuns"/> 两种实现共同保证，
+    /// 这里不再重复过滤——重复的判据只会让两处慢慢分叉。
     /// </summary>
     private static JsonArray DescribeResumable(IRunLedgerStore rawStore)
     {
         var runs = new JsonArray();
         foreach (var summary in rawStore.RecentRuns(5))
         {
-            if (summary.HasEnd && summary.Run.Status == TaskRunStatus.Succeeded) continue;
             runs.Add(new JsonObject
             {
                 ["runId"] = summary.Run.RunId,

@@ -33,12 +33,30 @@ public interface IRunLedgerStore : IRunStore, IDisposable
     void SetStrictFsync(string runId);
 
     /// <summary>
+    /// 解除 <see cref="SetStrictFsync"/>。正常收尾由 <c>RunFinished</c> 自动解除；
+    /// 任务在写第一行之前就被拒（另一个任务正在跑 / 输入被占）走不到 RunFinished，
+    /// 必须显式放开，否则后续所有提交都被钉在逐条 fsync 上（写放大）。
+    /// </summary>
+    void ClearStrictFsync(string runId);
+
+    /// <summary>
+    /// 还挂在逐条提交档位上的 run 数。<c>0</c> 是常态：大于 0 说明某个 run 开了 strict 却没人放开，
+    /// 整个进程（PRAGMA synchronous 是连接级设置）都会跟着 fsync——任务明显变慢，且没有任何信号。
+    /// 门禁靠它看住「开了就要放」，也让性能测量能确认自己跑在常态档位上。
+    /// </summary>
+    int ActiveStrictRuns { get; }
+
+    /// <summary>
     /// 读一次运行的全部事实。<paramref name="reason"/> 为 <c>ledger-unreadable</c> 时不得截断使用——
     /// 宁可不续，不可少跑。
     /// </summary>
     bool TryLoadLedger(string runId, out RunLedger ledger, out string? reason);
 
-    /// <summary>最近几条可续运行：已完成至少一步、按开始时间倒序。</summary>
+    /// <summary>
+    /// 最近几条可续运行：已完成至少一步、按开始时间倒序。
+    /// 「已正常跑完（<c>HasEnd</c> 且成功）」的不算可续，不该占配额——否则最近几次都跑完时列表就是空的，
+    /// 更早那条真能续的运行永远轮不到。两种实现共用这条口径。
+    /// </summary>
     IReadOnlyList<RunSummary> RecentRuns(int max = 5);
 
     /// <summary>启动回放：把磁盘上已有的事实装回内存摘要。</summary>
@@ -184,6 +202,9 @@ public sealed class JsonlRunStore : IRunLedgerStore
         // 一条龙把单会话的 run 数放大 5–20 倍，靠进程退出 Dispose 会让句柄一直堆着。
         lock (_gate)
         {
+            // strict 档位也跟着收尾一起放开（与 SqliteRunStore 同口径）：留着它，同一 runId 再开一次
+            // 之后每行都在 fsync，而且没有任何信号。
+            _strictFsync.Remove(runId);
             if (_writers.Remove(runId, out var writer)) writer.Dispose();
         }
     }
@@ -194,6 +215,23 @@ public sealed class JsonlRunStore : IRunLedgerStore
         {
             _strictFsync.Add(runId);
             if (_writers.TryGetValue(runId, out var writer)) writer.Strict = true;
+        }
+    }
+
+    public void ClearStrictFsync(string runId)
+    {
+        lock (_gate)
+        {
+            _strictFsync.Remove(runId);
+            if (_writers.TryGetValue(runId, out var writer)) writer.Strict = false;
+        }
+    }
+
+    public int ActiveStrictRuns
+    {
+        get
+        {
+            lock (_gate) return _strictFsync.Count;
         }
     }
 
@@ -247,7 +285,7 @@ public sealed class JsonlRunStore : IRunLedgerStore
         lock (_gate)
         {
             return _summaries.Values
-                .Where(s => s.DoneSteps > 0)
+                .Where(s => s.DoneSteps > 0 && !(s.HasEnd && s.Run.Status == TaskRunStatus.Succeeded))
                 .OrderByDescending(s => s.Run.StartedAt)
                 .Take(max)
                 .ToArray();
