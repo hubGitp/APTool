@@ -4,8 +4,9 @@
 
 原则：**不读游戏内存、不注入 DLL、不改游戏文件、不执行工坊代码、不做网络拦截**。全部能力由“截图 → 识别 → 模拟键鼠”构成。
 
-## 当前状态：Phase 0（地基，已过评审并修复 P0/P1）
+## 当前状态：P0–P2 已落地（地基 / 能跑日常 / 能自动跑图），P3 长尾待开发
 
+逐项状态以 `docs/功能清单.csv` 的「状态」列为准；路线与里程碑见 `docs/技术路线与功能规划.md`。下表是 P0 地基的底座能力：
 | 能力 | 状态 |
 | --- | --- |
 | 解决方案与 Core（几何/帧池/采集契约/输入租约+守门/任务图/寻路/路线/IPC/台账/日志/时钟/Job 对象） | 完成 |
@@ -13,13 +14,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 954 项 Core 断言 + 23 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite / teleport.go）全过 |
+| 冒烟测试 | 1315 项 Core 断言 + 23 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite / teleport.go）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 954 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 1315 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -86,18 +87,24 @@ ReplayRun → { recording, timeoutMs }   # 用录制帧 + 假输入重演，回 
 
 App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无人值守场景，也用于看门狗实测）。
 
+更新：设置页「下载并覆盖」只负责把清单上的文件搬进暂存目录，真正的覆盖交给独立更新器 `updater\XingYuan.Updater.exe`
+（运行时整包复制到 `%TEMP%\星原助手更新\<8位>`，从安装目录之外跑），它等 App 与本次 Worker 都退出后才动文件。
+等进程超时（退出码 3）、另一个更新器正在处理同一安装目录（4）、覆盖失败（1）都不改目标目录，原因写进
+`更新\上次更新结果.json`，下次启动报一次。开发态没有 `updater\` 时设置页会明确拒绝更新，不会退回“App 一边跑一边覆盖自己”。
+
 ## 目录
 
 ```
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   954 项 Core 断言 + 23 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   1315 项 Core 断言 + 23 个 IPC 集成场景
+src/XingYuan.Updater   独立更新器：等 App 与 Worker 退出、抢安装目录互斥、用 UpdateApplier 覆盖/回滚（发布到 updater\ 子目录）
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray
 tests/XingYuan.Tests.Smoke/bin/Release/net10.0/XingYuan.Tests.Smoke.exe --eval-scenes D:\Download\_gray --anchors=data/scenes/anchors.json
-scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
+scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录，更新器单文件放在 updater\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
 docs/功能清单.csv            可编辑的功能待办表
 docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与处置结果）
@@ -164,5 +171,5 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 | `frame/latest-<seq>-<full\|roi>.bmp` | 导出瞬间那一帧的缩略图（≤960 宽），ROI 模式会显式标 `roi` |
 
 口径：只带证据不带素材——像素只有一张、录制只有头、日志只留尾部。实测四色测试窗口约 27KB；真实游戏画面按 960×540 BMP 估算 0.5–1.5MB。
-ote 超过 200 字会被截断并在 manifest 里标记。
+note 超过 200 字会被截断并在 manifest 里标记。
 注意包内包含窗口标题与画面缩略图，外发前自行确认。
