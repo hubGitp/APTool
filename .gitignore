@@ -24,6 +24,9 @@ data/runtime/
 # 属于本地工具链而不是本项目的源码，跟着各自的安装脚本升级，因此不进仓库。
 .agents/
 
+# docs/ 下只放文档：诊断包等本地导出物（1MB 级 zip）不入库
+docs/*.zip
+
 # 素材与模型（体积大 / 有版权，单独分发）
 models/
 assets/maps/
