@@ -930,8 +930,11 @@ Console.WriteLine("25) 库体量治理（1-11）");
 StoreMaintenanceAssertions.Run(Check);
 Console.WriteLine("26) 地图数据管线（2-1）");
 MapAssertions.Run(Check);
+// 2-3：路线执行器（纯位置/朝向/时刻推演）
 Console.WriteLine("27) 导航网格光栅化（2-2）");
 NavRasterAssertions.Run(Check);
+Console.WriteLine("28) 路线执行器（2-3）");
+RouteAssertions.Run(Check);
 
 
 Console.WriteLine();
