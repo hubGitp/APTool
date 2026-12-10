@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 501 项 Core 断言 + 22 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
+| 冒烟测试 | 570 项 Core 断言 + 22 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 495 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 570 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -91,7 +91,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   501 项 Core 断言 + 22 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   570 项 Core 断言 + 22 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray

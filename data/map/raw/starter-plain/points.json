@@ -1,0 +1,10 @@
+{
+  "points": [
+    { "id": "p-gate", "kind": "waypoint", "x": 0.0, "z": 0.0, "label": "村口传送点" },
+    { "id": "p-camp", "kind": "poi", "x": 42.5, "z": -18.25, "label": "营地" },
+    { "id": "p-iron", "kind": "resource", "x": 128.5, "z": 64.0, "label": "铁矿点（3 簇）" },
+    { "id": "p-wood", "kind": "resource", "x": -66.0, "z": 102.0, "label": "伐木点" },
+    { "id": "p-chest-a", "kind": "chest", "x": 210.0, "z": -140.0, "label": "宝箱 A" },
+    { "id": "p-boss-a", "kind": "boss", "x": 320.0, "z": 240.0, "label": "首领：石甲兽" }
+  ]
+}

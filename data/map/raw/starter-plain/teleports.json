@@ -1,0 +1,5 @@
+{
+  "teleports": [
+    { "id": "t-gate", "pointId": "p-gate", "x": 0.0, "z": 0.0, "name": "村口" }
+  ]
+}

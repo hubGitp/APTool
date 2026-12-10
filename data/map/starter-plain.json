@@ -1,0 +1,184 @@
+{
+  "schema": 1,
+  "map": "starter-plain",
+  "name": "新手平原（自测绘样例）",
+  "source": "self-survey",
+  "bounds": {
+    "minX": -100,
+    "minZ": -200,
+    "maxX": 400,
+    "maxZ": 400
+  },
+  "points": [
+    {
+      "id": "p-boss-a",
+      "kind": "boss",
+      "x": 320,
+      "z": 240,
+      "label": "首领：石甲兽"
+    },
+    {
+      "id": "p-camp",
+      "kind": "poi",
+      "x": 42.5,
+      "z": -18.25,
+      "label": "营地"
+    },
+    {
+      "id": "p-chest-a",
+      "kind": "chest",
+      "x": 210,
+      "z": -140,
+      "label": "宝箱 A"
+    },
+    {
+      "id": "p-gate",
+      "kind": "waypoint",
+      "x": 0,
+      "z": 0,
+      "label": "村口传送点"
+    },
+    {
+      "id": "p-iron",
+      "kind": "resource",
+      "x": 128.5,
+      "z": 64,
+      "label": "铁矿点（3 簇）"
+    },
+    {
+      "id": "p-wood",
+      "kind": "resource",
+      "x": -66,
+      "z": 102,
+      "label": "伐木点"
+    }
+  ],
+  "teleports": [
+    {
+      "id": "t-gate",
+      "pointId": "p-gate",
+      "x": 0,
+      "z": 0,
+      "name": "村口"
+    }
+  ],
+  "regions": [
+    {
+      "id": "r-cliff",
+      "kind": "obstacle",
+      "polygon": [
+        [
+          300,
+          300
+        ],
+        [
+          360,
+          300
+        ],
+        [
+          360,
+          360
+        ],
+        [
+          300,
+          360
+        ]
+      ]
+    },
+    {
+      "id": "r-river",
+      "kind": "water",
+      "polygon": [
+        [
+          60,
+          120
+        ],
+        [
+          110,
+          120
+        ],
+        [
+          110,
+          190
+        ],
+        [
+          60,
+          190
+        ]
+      ]
+    },
+    {
+      "id": "r-road-main",
+      "kind": "road",
+      "polygon": [
+        [
+          -20,
+          -10
+        ],
+        [
+          240,
+          -10
+        ],
+        [
+          240,
+          10
+        ],
+        [
+          -20,
+          10
+        ]
+      ]
+    }
+  ],
+  "navmesh": [
+    {
+      "id": "n-plain",
+      "kind": "walkable",
+      "polygon": [
+        [
+          -100,
+          -200
+        ],
+        [
+          400,
+          -200
+        ],
+        [
+          400,
+          400
+        ],
+        [
+          -100,
+          400
+        ]
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "path": "map.json",
+      "sha256": "b0024fc7daabd16aecf1e0e3bf9c040ceaffd748887dbe784f507ed2c8d2b859",
+      "bytes": 102
+    },
+    {
+      "path": "navmesh.json",
+      "sha256": "2be65af17f74b33887a6fd4823388af4503b144b12dca6c2fa927f08aae7a89e",
+      "bytes": 131
+    },
+    {
+      "path": "points.json",
+      "sha256": "f1e96a16d8a856212b44575717bc2223c23df578af4d15397c8af8e87a9bcae1",
+      "bytes": 571
+    },
+    {
+      "path": "regions.json",
+      "sha256": "229e967815489725545c087a95ac717e951c02d5684afcf14a1755017cd544ca",
+      "bytes": 332
+    },
+    {
+      "path": "teleports.json",
+      "sha256": "2ee2e412f217d977193fe9f6b5aef17dc1ea1c421ff5d117f03d12cab61d0da0",
+      "bytes": 106
+    }
+  ]
+}

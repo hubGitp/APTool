@@ -78,6 +78,9 @@ if (storeChild is not null) return RunStoreAssertions.RunChild(storeChild.Split(
 // 不能只在真实库上“看它没报错”就当成通过。指向正式库会把真库改写，只许给临时副本用。
 var benchImport = args.FirstOrDefault(a => a.StartsWith("--bench-import=", StringComparison.Ordinal));
 if (benchImport is not null) return RunStoreAssertions.BenchImport(benchImport.Split('=', 2)[1]);
+// 2-1：地图数据管线命令行入口（源目录 → 校验 → 修正 → 产物 + 清单）。
+if (MapCli.TryRun(args) is { } mapExitCode) return mapExitCode;
+
 
 var failures = new List<string>();
 
@@ -925,6 +928,10 @@ Console.WriteLine("24) 诊断时间线改查库（1-10）");
 TimelineAssertions.Run(Check);
 Console.WriteLine("25) 库体量治理（1-11）");
 StoreMaintenanceAssertions.Run(Check);
+Console.WriteLine("26) 地图数据管线（2-1）");
+MapAssertions.Run(Check);
+Console.WriteLine("27) 导航网格光栅化（2-2）");
+NavRasterAssertions.Run(Check);
 
 
 Console.WriteLine();

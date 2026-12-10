@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "maps": [
+    {
+      "map": "starter-plain",
+      "name": "新手平原（自测绘样例）",
+      "file": "starter-plain.json",
+      "sha256": "164c26bb84b6dc5987363cdb4ee8bfb4d3666a5e24d878eee26a9b8861d0a02b",
+      "bytes": 3028,
+      "points": 6,
+      "teleports": 1,
+      "regions": 3,
+      "navmesh": 1,
+      "sources": [
+        {
+          "path": "map.json",
+          "sha256": "b0024fc7daabd16aecf1e0e3bf9c040ceaffd748887dbe784f507ed2c8d2b859",
+          "bytes": 102
+        },
+        {
+          "path": "navmesh.json",
+          "sha256": "2be65af17f74b33887a6fd4823388af4503b144b12dca6c2fa927f08aae7a89e",
+          "bytes": 131
+        },
+        {
+          "path": "points.json",
+          "sha256": "f1e96a16d8a856212b44575717bc2223c23df578af4d15397c8af8e87a9bcae1",
+          "bytes": 571
+        },
+        {
+          "path": "regions.json",
+          "sha256": "229e967815489725545c087a95ac717e951c02d5684afcf14a1755017cd544ca",
+          "bytes": 332
+        },
+        {
+          "path": "teleports.json",
+          "sha256": "2ee2e412f217d977193fe9f6b5aef17dc1ea1c421ff5d117f03d12cab61d0da0",
+          "bytes": 106
+        }
+      ]
+    }
+  ]
+}
