@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 402 项 Core 断言 + 20 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
+| 冒烟测试 | 439 项 Core 断言 + 20 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 402 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 439 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -80,14 +80,13 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   402 项 Core 断言 + 20 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   439 项 Core 断言 + 20 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray
 tests/XingYuan.Tests.Smoke/bin/Release/net10.0/XingYuan.Tests.Smoke.exe --eval-scenes D:\Download\_gray --anchors=data/scenes/anchors.json
 scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录）
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
-docs/界面设计约定.md          WPF 壳的色板/字体/组件/交互约定（改界面前先看）
 docs/功能清单.csv            可编辑的功能待办表
 docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与处置结果）
 ```
@@ -115,7 +114,7 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 
 19. **剧情跳过只点「模板过阈值」的控件，选项按行号选、不猜语义**：`Dialog` 场景的 4 类控件（`page.body` / `ctl.close` / `ctl.skip` / `ctl.auto` / `option.row`）分数低于阈值一律不点——锚点阈值默认 0.82，场景阈值 0.66；`synthetic-v1` 占位模板在真机上必然掉到阈值以下，所以首版在真机的正确表现就是「一次都不点」并按 `no-controls` 正常收工（fail-closed）。选项没有 OCR，只能按位置：默认第 1 行，`choice=nth:N` 取第 N 个**存在**的行，行不存在退回第 1 行并留 `option-fallback` 痕迹；选项页必须先连续 2 帧 `page.body` 采样哈希一致才点（打字机逐字出现时哈希会抖动）。同一页在同一次中断代次内只点一次，同页最多补点 2 次、间隔 3000ms，全局冷却 ≥400ms；换页或开闸代次 +1 才恢复。优先级 `ctl.close` > 选项 > `ctl.skip` > `ctl.auto`。三种收工都是正常：`no-controls` / `budget` / `timeout`，不许报成失败。`pageHash` 只是去重键、不是进度依据（32×18 采样会撞哈希，撞了只会少点一次）。
 
-20. **库损坏必须降级并留痕，不许静默重置**：开库先 `PRAGMA quick_check`，不通过（或原生库缺失）时禁止删除/重建——把 `runs.db` 连同 `-wal`/`-shm` 改名成 `runs.db.corrupt-<yyyyMMddHHmmss>`（原生库缺失不改名，库本身没坏）、WARN 留痕、`state.storageFallback` 写明原因，并自动回退 JSONL 继续干活。旧 `runs/*.jsonl` 一律只读不删；首次开空库时一次性导入并记 `meta.jsonl_imported_at`，重复启动不重复导入。
+20. **库损坏必须降级并留痕，不许静默重置**：开库先 `PRAGMA quick_check`（无条件全扫，不看上次是否正常退出），不通过（或原生库缺失）时禁止删除/重建——把 `runs.db` 连同 `-wal`/`-shm` 改名成 `runs.db.corrupt-<yyyyMMddHHmmss>`（原生库缺失不改名，库本身没坏）、WARN 留痕、`state.storageFallback` 写明原因，并自动回退 JSONL 继续干活。旧 `runs/*.jsonl` 一律只读不删；首次开空库时按每秒预算分批导入并记 `meta.jsonl_import_cursor`（整目录导完才写 `meta.jsonl_imported_at`），重复启动不重复导入。
 
 ## 许可
 

@@ -53,7 +53,7 @@
 
 ### 3.3 组 C：一次性导入与开关
 - `--store=sqlite|jsonl`，默认 `sqlite`；认不出的值告警并回落默认，不报错退出。
-- 库为空且 `runs/*.jsonl` 存在 → 单事务逐文件导入（复用 `JsonlLedgerReader`），`INSERT OR IGNORE` 保证幂等；导入后写 `meta(jsonl_imported_at)`，JSONL 文件不动、不删。
+- 库为空且 `runs/*.jsonl` 存在 → **按每秒预算分批**导入（复用 `JsonlLedgerReader`），`INSERT OR IGNORE` 保证幂等；每批导出完成后写 `meta(jsonl_import_cursor)`，整目录导完才写 `meta(jsonl_imported_at)`。JSONL 文件不动、不删；游标之外的文件一份都不许丢。
 - `RebuildFromDisk` 在 SQLite 下 = 开库 + `quick_check` + 统计（`Files=1`），`RebuildReport` 语义与 `Slow` 判据不变。
 
 ### 3.4 组 D：测试与门禁资产
@@ -77,27 +77,32 @@
 
 | 文件 | 行数 | 改动 |
 | --- | --- | --- |
-| `src/XingYuan.Core/Storage/RunStore.cs` | 375 | 加 `IRunLedgerStore` / `RunStoreInfo` / `RunLedgerKinds`；JSONL 读写拆出到独立文件（目标 ≤520，达标） |
-| `src/XingYuan.Core/Storage/JsonlLedgerReader.cs` | 136 | 新增：JSONL 解析与 `BuildLedger`，供回退与导入共用 |
-| `src/XingYuan.Core/Storage/SqliteRunStore.cs` | 459 | 新增：WAL 实现（计划目标 ≤420，**超出 39 行**，仍低于 600 硬红线，见评审 §3） |
-| `src/XingYuan.Core/Storage/RunLedgerStores.cs` | 133 | 新增：开关解析、一次性导入、降级与改名留证 |
+| `src/XingYuan.Core/Storage/RunStore.cs` | 434 | 加 `IRunLedgerStore` / `RunStoreInfo` / `RunLedgerKinds`；JSONL 读写拆出到独立文件 |
+| `src/XingYuan.Core/Storage/JsonlLedgerReader.cs` | 155 | 新增：JSONL 解析与 `BuildLedger`，供回退与导入共用 |
+| `src/XingYuan.Core/Storage/SqliteRunStore.cs` | 448 | 新增：WAL 读写路径（连接、事务、`RecentRuns`、导入、读失败降级） |
+| `src/XingYuan.Core/Storage/SqliteRunStore.Open.cs` | 191 | 新增：建表语句 + 开库完整性/版本门槛（partial 拆出，见评审 §3 的「文件膨胀」处置） |
+| `src/XingYuan.Core/Storage/RunLedgerStores.cs` | 225 | 新增：开关解析、分批导入、降级与改名留证 |
 | `src/XingYuan.Core/XingYuan.Core.csproj` | 13 | 固定 `Microsoft.Data.Sqlite` 版本 |
-| `src/XingYuan.Worker/WorkerHost.cs` | 362 | 走工厂开库、打存储自述日志 |
-| `src/XingYuan.Worker/Program.cs` | 129 | 解析 `--store` |
-| `src/XingYuan.Worker/TaskLauncher.cs` / `LaunchStep.cs` / `StateSnapshot.cs` | 301 / 70 / 81 | 参数类型换接口；`QueryState` 增 3 字段 |
-| `src/XingYuan.Worker/CaptureController.cs` | 298 | 门禁中发现的既有缺陷：`∞`（从未有帧）改为 JSON `null`，见评审 §4 |
-| `tests/XingYuan.Tests.Smoke/RunStoreAssertions.cs` | 214 | 新增：双实现断言 |
-| `tests/XingYuan.Tests.Smoke/StoreScenario.cs` | 98 | 新增：`store.sqlite` 场景 |
-| `tests/XingYuan.Tests.Smoke/Program.cs` | 2144 | 只加 8 行（1 行表头 + 1 行调用 + 1 行场景分发 + 子模式分支），新逻辑不落在宿主里 |
-| `tests/XingYuan.Tests.Smoke/ChainScenarios.cs` | 250 | `StartData` 可见性 `private`→`internal`，供新场景复用 |
-| `scripts/publish-selfcontained.ps1` | 74 | `$checks` 增加 `worker\e_sqlite3.dll` |
+| `src/XingYuan.Worker/WorkerHost.cs` | 406 | 走工厂开库、打存储自述日志 |
+| `src/XingYuan.Worker/Program.cs` | 162 | 解析 `--store` |
+| `src/XingYuan.Worker/TaskLauncher.cs` / `LaunchStep.cs` / `StateSnapshot.cs` | 394 / 81 / 92 | 参数类型换接口；`QueryState` 增 3 字段；任务被拒时显式放开 strict 档位 |
+| `src/XingYuan.Worker/CaptureController.cs` | 327 | 门禁中发现的既有缺陷：`∞`（从未有帧）改为 JSON `null`，见评审 §4 |
+| `tests/XingYuan.Tests.Smoke/RunStoreAssertions.cs` | 479 | 双实现语义断言（落盘/去重/中断/strict/性能） |
+| `tests/XingYuan.Tests.Smoke/RunStoreFallbackAssertions.cs` | 368 | 降级、结构门槛、分批导入、单写者门禁（从上一份拆出，避免单文件破 500 行） |
+| `tests/XingYuan.Tests.Smoke/RunLedgerProbe.cs` | 259 | 新增：与存储无关的台账探针（场景不再只认 `runs/*.jsonl`） |
+| `tests/XingYuan.Tests.Smoke/StoreScenario.cs` | 102 | 新增：`store.sqlite` 场景 |
+| `tests/XingYuan.Tests.Smoke/Program.cs` | 2150 | 只加 6 行（表头 + 调用 + 场景分发 + 子模式分支），新逻辑不落在宿主里 |
+| `tests/XingYuan.Tests.Smoke/ChainScenarios.cs` / `PickupScenario.cs` / `DialogScenario.cs` | 220 / 132 / 169 | 台账读取改走探针（三份合计净减 115 行：删掉文件轮询与手写 JSON 解析）；`StartData` 供新场景复用 |
+| `scripts/publish-selfcontained.ps1` | 95 | `$checks` 增加 `worker\e_sqlite3.dll`；App 侧（`worker\` 之外）递归剥离 `e_sqlite3.dll` 并断言不存在 |
+
+> 行数口径：`[System.IO.File]::ReadAllLines(<path>).Length`（`Get-Content \| Measure` 会漏空行，别用）。
 
 ## 6. 分层验证
 
 | 层级 | 命令 | 预期 |
 | --- | --- | --- |
 | 构建 | `dotnet build XingYuan.slnx -c Release` | 0 error / 0 warning |
-| 单元断言 | `XingYuan.Tests.Smoke.exe`（无参） | `ALL PASSED`，新增 22 条检查全绿 |
+| 单元断言 | `XingYuan.Tests.Smoke.exe`（无参） | `ALL PASSED`，第四轮后 **439 项 / 第 22 组 59 条**（修复轮 410 → 第三轮 434 → 本轮 +5） |
 | 视觉回归 | `--eval-scenes D:\Download\_gray --anchors=data/scenes/anchors.json` | 仍 43/43（存储不该影响识别） |
 | 续跑 | `--pipe <name> --scenario=store.sqlite` | 中断 run 在续跑列表、续跑跳过已完成步、SQLite 下不写 JSONL |
 | 打包 | `powershell -File scripts\publish-selfcontained.ps1` | `$checks` 全过、包内有 `e_sqlite3.dll`、包内跑通 `store.sqlite` |
@@ -132,8 +137,17 @@
 
 ## 落地记录（提交后补）
 
-见 `docs/评审-1-9-SQLite运行态.md` 的「门禁实跑结果」与「偏差」。三处偏差摘要：
+见 `docs/评审-1-9-SQLite运行态.md` 的「门禁实跑结果」与「偏差」。四处偏差摘要：
 
-1. `SqliteRunStore.cs` 459 行，超出计划 420 行目标（未超 600 硬红线）。
+1. `SqliteRunStore.cs` 448 行 + `SqliteRunStore.Open.cs` 191 行（第四轮按「表结构/开库」与「读写路径」拆开，两半都在 500 行以内，见评审 §3）。
 2. 强杀可恢复断言对两种实现都用 strict 模式：非 strict 的 JSONL 允许丢最近 ≤31 行缓冲，属既有语义，不是本批回归。
 3. 门禁中发现并修掉一个**既有缺陷**（非本批引入）：采集未起时 `frameConfirmAgeMs = +∞` 会让 `QueryState` 整条回包序列化失败、连接被关。
+4. 第四轮把「开库是否全扫 `quick_check`」改回**无条件全扫**：原判据（看 WAL 是否残留）在生产上恒为真（App 关窗口是 Kill Worker），既没省下开销，又让「WAL 被外部清掉 + 页损坏」的库溜进写路径。
+
+## 10. 下一步（1-9 收口后）
+
+1. **App 侧消费降级信号**（评审 §5 E2）：`StateSnapshot` 已经认真写了 `runStore` / `runStorePath` / `storageFallback`，但 App 一个都没渲染；库损坏自动回退 JSONL 时用户界面毫无提示。要做的是状态区挂一条常驻黄条（含 `runStorePath`），并把摘要写进 `ExportDiagnostics`。本批计划明写不动 App，故留下一批。
+2. **诊断时间线改查 DB**：`events` 表只写不读（评审 §5 P1-1），内存环仍是唯一可看的时间线。
+3. **Worker 加 `--data`**：集成场景与探针现在直接读写用户正式库 `%LOCALAPPDATA%\XingYuan\worker\runs.db`，sqlite 化之后“测试写正式库”的后果比“多几个 jsonl”重。加一个数据目录覆盖开关，场景改跑临时目录。
+4. **库体量治理**：无 VACUUM / 裁剪策略（评审 §5 P2-1）；`Step()` 每步写 1 行 `steps` + 1 行 `events`（写放大 2 倍），8h 挂机放量后需要一条按时间或体积的裁剪规则。它与 M1 的启动 `quick_check`（无条件全扫）成本同源——两条必须一起排期，只做其中一条，另一条的代价会随库体量继续涨。
+5. **单连接单锁**：App 若将来直接读库，会与 Worker 的单连接模型冲突（评审 §5 P2-2，读侧要么加只读连接池，要么统一走管道）。
