@@ -160,7 +160,14 @@ public sealed class DialogRunner
         if (nowTicks - _lastClickTicks < MsToTicks(_limits.DelayMs)) return DialogTick.Wait("cooldown");
 
         var samePage = probe.PageHash == _pageHash;
-        if (samePage && _clicksOnPage >= 1 + _limits.MaxRetries) return DialogTick.Wait("page-clicked");
+        if (samePage && _clicksOnPage >= 1 + _limits.MaxRetries)
+        {
+            // 补点用尽、页面还是这一页：点了没反应。没有这条兜底时这里只会一直等，静止页上要耗到
+            // MaxDurationMs（默认 15 分钟）才收工，日志里也看不出“点了没反应”。
+            // 计时从最后一次点击算（每次点击都会刷 _lastClickTicks），页面一变就重新计。
+            if (nowTicks - _lastClickTicks >= MsToTicks(_limits.ConfirmTimeoutMs)) return Finish("unconfirmed");
+            return DialogTick.Wait("page-clicked");
+        }
         if (samePage && _clicksOnPage >= 1 && nowTicks - _lastClickTicks < MsToTicks(_limits.RetryMs))
         {
             return DialogTick.Wait("page-clicked");

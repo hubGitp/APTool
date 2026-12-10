@@ -1,5 +1,6 @@
 using XingYuan.Core.Capture;
 using XingYuan.Core.Diagnostics;
+using XingYuan.Core.Frames;
 using XingYuan.Core.Input;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Storage;
@@ -124,7 +125,7 @@ public sealed class TaskContext
     internal void AttachLease(InputLease? lease) => InputLease = lease;
 
     /// <summary>取一帧并把 ROI 换算好；拿不到帧时返回 null（任务必须把它当“暂停”而不是失败）。</summary>
-    public FrameContext? TryFrame(long staleMs = 400)
+    public FrameContext? TryFrame(long staleMs = (long)FrameConfirm.UsableMs)
     {
         if (!Frames.TryGetLatest(out var lease)) return null;
         // 新鲜度看“确认龄”而不是内容帧龄：WGC 只在画面变化时出帧，静止画面上帧龄会一直涨，

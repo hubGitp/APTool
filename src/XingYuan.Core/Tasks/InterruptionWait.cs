@@ -1,4 +1,5 @@
 using XingYuan.Core.Diagnostics;
+using XingYuan.Core.Frames;
 
 namespace XingYuan.Core.Tasks;
 
@@ -33,9 +34,11 @@ internal static class InterruptionWait
         {
             if (ctx.Frames.TryGetLatest(out var probe))
             {
-                var fresh = probe.Meta.IsFresh(Clock.NowTicks());
+                // “能不能用”与 TryFrame 同一口径（FrameConfirm.UsableMs），不再看帧龄：
+                // 静止画面上帧龄一直涨，旧判据会把“画面明明还在”当成“还没等到”，恢复后白白多空转几轮。
+                var usable = ctx.Frames.FrameConfirmAgeMs <= FrameConfirm.UsableMs;
                 probe.Dispose();
-                if (fresh) return true;
+                if (usable) return true;
             }
 
             await Task.Delay(50, ct).ConfigureAwait(false);

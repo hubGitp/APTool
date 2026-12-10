@@ -37,7 +37,8 @@ public sealed record DialogLimits(
     int RetryMs = 3000,
     int MaxRetries = 2,
     int IdleFinishMs = 6000,
-    int MaxDurationMs = 900000)
+    int MaxDurationMs = 900000,
+    int ConfirmTimeoutMs = 12000)
 {
     /// <summary>全局点击冷却下限：一次决策到下一次点击之间至少 400ms（不变式 19）。</summary>
     public const int MinDelayMs = 400;
@@ -47,13 +48,20 @@ public sealed record DialogLimits(
 
     public const int MaxClicksCap = 2000;
 
-    public DialogLimits Normalized() => this with
+    public DialogLimits Normalized()
     {
-        MaxClicks = Math.Clamp(MaxClicks, 0, MaxClicksCap),
-        DelayMs = Math.Max(DelayMs, MinDelayMs),
-        RetryMs = Math.Max(RetryMs, MinRetryMs),
-        MaxRetries = Math.Clamp(MaxRetries, 0, 5),
-        IdleFinishMs = Math.Max(IdleFinishMs, 500),
-        MaxDurationMs = Math.Max(MaxDurationMs, 1000),
-    };
+        var retryMs = Math.Max(RetryMs, MinRetryMs);
+        var retries = Math.Clamp(MaxRetries, 0, 5);
+        return this with
+        {
+            MaxClicks = Math.Clamp(MaxClicks, 0, MaxClicksCap),
+            DelayMs = Math.Max(DelayMs, MinDelayMs),
+            RetryMs = retryMs,
+            MaxRetries = retries,
+            IdleFinishMs = Math.Max(IdleFinishMs, 500),
+            MaxDurationMs = Math.Max(MaxDurationMs, 1000),
+            // 补点窗口（首次点击 + 全部补点）再留 1s 余量：比它短会把“还在补点”的页面提前判死。
+            ConfirmTimeoutMs = Math.Max(ConfirmTimeoutMs, retryMs * (retries + 1) + 1000),
+        };
+    }
 }

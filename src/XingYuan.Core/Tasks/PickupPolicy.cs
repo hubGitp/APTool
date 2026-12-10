@@ -15,6 +15,8 @@ public static class PickupReasons
     public const string RowGone = "row-gone";
     public const string LootGrew = "loot-grew";
     public const string ConfirmFailed = "confirm-failed";
+    /// <summary>点了却一直等不到“点击之后采到的帧”（采集掉线/画面冻结）：按未确认收工，别把这一行永远挂着。</summary>
+    public const string ConfirmTimeout = "confirm-timeout";
     /// <summary>点了还没等到新帧：不算一次确认，只是等游戏把这一下画出来。</summary>
     public const string WaitingFrame = "waiting-frame";
 }

@@ -80,7 +80,9 @@ internal sealed partial class WgcFrameSource : IFrameSource
                     _pool.ConfirmLatest();
                 }
 
-                SleepToTick(options.TargetFps, 0);
+                // 没有新帧时按“心跳上限”而不是帧间隔睡：1fps 监控档的帧间隔是 1000ms，
+                // 确认龄会在 0 与 1000ms 之间跳，越过 400ms 的读帧门槛后任务就“时灵时不灵”（M2 遗留第 1 条）。
+                SleepToTick(options.TargetFps, 0, idle: true);
                 continue;
             }
 
@@ -267,10 +269,15 @@ internal sealed partial class WgcFrameSource : IFrameSource
         }
     }
 
-    private void SleepToTick(int targetFps, double elapsedMs)
+    /// <summary>
+    /// 睡到下一拍。<paramref name="idle"/> 表示“这一拍没取到新帧”：此时睡眠上限是心跳间隔，
+    /// 免得低帧率档把确认心跳也按帧间隔节流成锯齿（见 <see cref="FrameConfirm.IdleIntervalMs"/>）。
+    /// 出帧路径仍按帧间隔，行为不变。
+    /// </summary>
+    private void SleepToTick(int targetFps, double elapsedMs, bool idle = false)
     {
-        var interval = 1000.0 / Math.Clamp(targetFps, 1, 120);
-        var wait = interval - elapsedMs;
+        var frameMs = 1000.0 / Math.Clamp(targetFps, 1, 120);
+        var wait = (idle ? FrameConfirm.IdleIntervalMs(frameMs) : frameMs) - elapsedMs;
         if (wait > 1) Thread.Sleep((int)wait);
         else Thread.Sleep(1);
     }

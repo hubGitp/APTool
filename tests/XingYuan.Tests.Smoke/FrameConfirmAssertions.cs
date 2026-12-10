@@ -18,6 +18,9 @@ internal static class FrameConfirmAssertions
         Decision(check);
         StaticScreen(check);
         PickupGate(check);
+        // 第 26 组（1-13）：M2 遗留三条判据。挂在这里而不是 Program.cs——那个文件正被另一条线的改动占用，
+        // 本批不想把别人的未提交改动搅进同一次提交；语义上也同属“帧确认 / 点击确认”这一族。
+        M2SemanticsAssertions.Run(check);
     }
 
     private static void Thresholds(Action<bool, string> check)

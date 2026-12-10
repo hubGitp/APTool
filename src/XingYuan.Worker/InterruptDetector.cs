@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using XingYuan.Core;
 using XingYuan.Core.Capture;
+using XingYuan.Core.Frames;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Tasks;
 using XingYuan.Worker.Native;
@@ -18,7 +19,7 @@ namespace XingYuan.Worker;
 /// - <c>IsIconic</c>（最小化）/ <c>!IsWindow</c>（窗口没了）是明确的故障，<b>立刻关闸</b>——
 ///   静止画面永远不会让窗口最小化，所以这里不需要再等 2 秒确认；
 /// - 采集侧自报故障（<see cref="CaptureFailure"/>）且已 2 秒没有新帧，才判 <c>capture:xxx</c>；
-/// - 恢复 = 窗口在前台 <b>且</b>“关闸之后确实产生过帧”，连续 2 拍（约 200ms）才开闸，避免前台抖动。
+/// - 恢复 = 窗口在前台 <b>且</b>“关闸之后确实产生过证据”（真帧或静止画面的确认点），连续 2 拍（约 200ms）才开闸，避免前台抖动。
 /// </summary>
 internal sealed class InterruptDetector
 {
@@ -80,11 +81,15 @@ internal sealed class InterruptDetector
             return false;
         }
 
-        // 恢复判据（评审 1-2 第 M2 条）：判“这一帧是不是关闸之后产生的”，而不是“这一帧新不新”。
-        // 两个 age 都出自同一个 Clock：关闸之后产生的帧，帧龄必然小于“已经关闸多久”；
-        // 这一比较对静止画面同样成立（之后不再来帧、两个 age 同步增长，不等式不会翻转），
+        // 恢复判据（评审 1-2 第 M2 条 → 1-13 收紧为“认证据”）：判“关闸之后有没有产生过证据”，而不是“这一帧新不新”。
+        // 两个 age 都出自同一个 Clock：关闸之后产生的证据，age 必然小于“已经关闸多久”；
+        // 这一比较对静止画面同样成立（之后不再来帧、age 同步增长，不等式不会翻转），
         // 也不需要在关闸那一刻记“帧水位”——那会漏掉关闸后一拍内到达的帧，导致永远开不了闸。
-        var producedAfterClose = stats.TotalFrames > 0 && stats.LastFrameAgeMs < _gate.ClosedForMs;
+        // 1-13 起“证据”包含确认点：静止页上画面不动也不会停止确认，所以玩家不用先动一下鼠标才能恢复。
+        // 确认点只在采集健康时打（FrameConfirm.ShouldConfirm 的四条前置条件），采集卡死时帧龄与确认龄
+        // 都只涨不刷，闸门照旧不开——1-2 挡住的老风险仍然堵着。
+        var producedAfterClose = stats.TotalFrames > 0
+            && FrameConfirm.ProducedSinceClose(stats.LastFrameAgeMs, source.FrameConfirmAgeMs, _gate.ClosedForMs);
         var foreground = GameWindowFinder.IsForeground(handle);
         if (!foreground || !producedAfterClose)
         {

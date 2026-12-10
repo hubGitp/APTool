@@ -36,7 +36,12 @@ public readonly record struct PickupTick(PickupKind Kind, string Reason, Interac
     public bool IsConfirmation => Kind is PickupKind.Confirmed or PickupKind.Unconfirmed;
 }
 
-public sealed record PickupLimits(int MaxClicks = 20, int MaxRounds = 600, double ConfirmSettleMs = 50);
+/// <param name="ConfirmTimeoutMs">点了之后多久还没等到“点击之后采到的帧”就按未确认收工（1500ms ≈ 30 帧，远大于 DWM 延迟）。</param>
+public sealed record PickupLimits(
+    int MaxClicks = 20,
+    int MaxRounds = 600,
+    double ConfirmSettleMs = 50,
+    double ConfirmTimeoutMs = 1500);
 
 /// <summary>
 /// 拾取环的状态机：喂一帧，返回这一轮该做什么；真正点击由调用方传入的委托完成
@@ -103,9 +108,10 @@ public sealed class PickupRunner
     /// 推一轮。构造函数之外的唯一入口，调用方循环到 <see cref="Finished"/> 为 true。
     /// <paramref name="click"/> 收到的是帧内像素坐标，抛异常即视为点击失败（本轮不记点击）。
     /// </summary>
-    public PickupTick Tick(FrameBuffer frame, Action<Vec2> click)
+    public PickupTick Tick(FrameBuffer frame, Action<Vec2> click, long nowTicks = 0)
     {
         if (Finished) return new PickupTick(PickupKind.Finished, "finished");
+        if (nowTicks == 0) nowTicks = Clock.NowTicks();
         Rounds++;
         var candidates = _templates.Scan(frame, Band);
 
@@ -116,7 +122,18 @@ public sealed class PickupRunner
             // 而 unconfirmed 的行留在 _done 里再也不点——那件东西整局漏掉（深审 M3）。
             // 余量 50ms：DWM 帧有一到两帧延迟，只判“晚于点击完成”仍可能拿到点击前的画面。
             if (frame.Meta.TimestampTicks < _pendingAfterTicks + Clock.MsToTicks(Limits.ConfirmSettleMs))
+            {
+                // 采集掉线或画面冻结时这条分支会永远等下去：既不算确认也不算未确认，收尾统计少一件，
+                // 行号记忆也停在旧位置。超过窗口就按“未确认”收工（与点完看到没变化同一档处理，不重试点击）。
+                if (Clock.TicksToMs(nowTicks - _pendingAfterTicks) >= Limits.ConfirmTimeoutMs)
+                {
+                    _pending = null;
+                    Unconfirmed++;
+                    return new PickupTick(PickupKind.Unconfirmed, PickupReasons.ConfirmTimeout, pending);
+                }
+
                 return new PickupTick(PickupKind.Idle, PickupReasons.WaitingFrame);
+            }
 
             var rowBest = RowBest(candidates, pending.RowIndex);
             var score = rowBest?.Score ?? 0;
