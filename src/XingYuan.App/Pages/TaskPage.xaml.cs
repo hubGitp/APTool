@@ -84,6 +84,15 @@ public partial class TaskPage : UserControl
         }
     }
 
+    /// <summary>卡片图标：按任务语义挑现成的几何，不为单张卡新造图标。</summary>
+    private static string CardIconKey(string cardKey) => cardKey switch
+    {
+        TaskCards.Daily => "IconChain",
+        "pickup" => "IconAssist",
+        "dialog" => "IconPlay",
+        _ => "IconRefresh",
+    };
+
     private void BuildCards()
     {
         CardList.Children.Clear();
@@ -95,19 +104,53 @@ public partial class TaskPage : UserControl
         foreach (var card in cards)
         {
             var selected = card.Key == _selectedKey;
+            // 选中态：浅蓝底 + 强调描边 + 左侧 3px 竖条；整卡仍然可点选。
             var border = new Border
             {
                 Style = (Style)FindResource("ListCard"),
                 Margin = new Thickness(0, 0, 0, 8),
                 Cursor = Cursors.Hand,
-                BorderBrush = (Brush)FindResource(selected ? "AccentBrush" : "LineBrush"),
+                BorderBrush = (Brush)FindResource(selected ? "AccentBorderBrush" : "LineBrush"),
                 Background = (Brush)FindResource(selected ? "AccentTintBrush" : "CardAltBrush"),
             };
 
             var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new StackPanel();
+
+            var bar = new Border
+            {
+                Width = 3,
+                CornerRadius = new CornerRadius(2),
+                Background = (Brush)FindResource(selected ? "AccentGradient" : "TransparentNavBrush"),
+                Margin = new Thickness(0, 0, 11, 0),
+            };
+            Grid.SetColumn(bar, 0);
+            grid.Children.Add(bar);
+
+            // 左侧图标砖
+            var tile = new Border
+            {
+                Style = (Style)FindResource("IconTile"),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            tile.Child = new Path
+            {
+                Data = (Geometry)FindResource(CardIconKey(card.Key)),
+                Width = 18,
+                Height = 18,
+                Stretch = Stretch.Uniform,
+                Fill = (Brush)FindResource(selected ? "Accent2Brush" : "AccentBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(tile, 1);
+            grid.Children.Add(tile);
+
+            // 中间：标题 + 一行说明
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             text.Children.Add(new TextBlock { Text = card.Title, Style = (Style)FindResource("SectionTitle") });
             text.Children.Add(new TextBlock
             {
@@ -116,24 +159,37 @@ public partial class TaskPage : UserControl
                 Margin = new Thickness(0, 3, 0, 0),
                 TextWrapping = TextWrapping.Wrap,
             });
-            Grid.SetColumn(text, 0);
+            Grid.SetColumn(text, 2);
             grid.Children.Add(text);
 
-            // 右侧的"执行"提示：真正执行在右栏主按钮，双击卡片等同点它。
-            var arrow = new Path
-            {
-                Data = (Geometry)FindResource("IconPlay"),
-                Width = 12,
-                Height = 12,
-                Stretch = Stretch.Uniform,
-                Fill = (Brush)FindResource(selected ? "AccentBrush" : "FaintBrush"),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            Grid.SetColumn(arrow, 1);
-            grid.Children.Add(arrow);
-            border.Child = grid;
-
+            // 右侧圆钮：真正执行，双击卡片等同点它（同一个方法，不另发指令）。
             var captured = card;
+            var run = new Button
+            {
+                Style = (Style)FindResource("RoundRunButton"),
+                ToolTip = UiText.StartTask,
+                Margin = new Thickness(12, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = new Path
+                {
+                    Data = (Geometry)FindResource("IconPlay"),
+                    Width = 16,
+                    Height = 16,
+                    Stretch = Stretch.Uniform,
+                    Fill = (Brush)FindResource("OnAccentBrush"),
+                },
+            };
+            run.Click += (_, _) =>
+            {
+                _selectedKey = captured.Key;
+                BuildCards();
+                Refresh();
+                _ = RunSelectedAsync();
+            };
+            Grid.SetColumn(run, 3);
+            grid.Children.Add(run);
+
+            border.Child = grid;
             border.MouseLeftButtonUp += (_, e) =>
             {
                 _selectedKey = captured.Key;
@@ -149,40 +205,76 @@ public partial class TaskPage : UserControl
     private void BuildTriggers()
     {
         TriggerList.Children.Clear();
+        var first = true;
         foreach (var title in TaskCards.Triggers)
         {
-            var border = new Border
+            // 虚线分隔行：只在行与行之间画线，第一行前面不画。
+            if (!first)
             {
-                Style = (Style)FindResource("ListCard"),
-                Margin = new Thickness(0, 0, 0, 6),
+                TriggerList.Children.Add(new Rectangle
+                {
+                    Style = (Style)FindResource("DashRule"),
+                    Margin = new Thickness(0, 0, 0, 8),
+                });
+            }
+            first = false;
+
+            // 整行保持禁用置灰：触发任务尚未接入，绝不能显示成可用。
+            var row = new Grid
+            {
+                Margin = new Thickness(0, 2, 0, 8),
                 Opacity = 0.6,
+                ToolTip = TaskCards.TriggerNote,
             };
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new StackPanel();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            // 左边 12 号灰点砖：状态点只是装饰，禁用语义靠开关本身与整行置灰。
+            var dotTile = new Border
+            {
+                Width = 12,
+                Height = 12,
+                CornerRadius = new CornerRadius(4),
+                Background = (Brush)FindResource("RecessBrush"),
+                BorderBrush = (Brush)FindResource("LineStrongBrush"),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+            };
+            dotTile.Child = new Ellipse
+            {
+                Width = 4,
+                Height = 4,
+                Fill = (Brush)FindResource("FaintBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(dotTile, 0);
+            row.Children.Add(dotTile);
+
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("SectionTitle") });
             text.Children.Add(new TextBlock
             {
                 Text = TaskCards.TriggerNote,
                 Style = (Style)FindResource("FieldLabel"),
-                Margin = new Thickness(0, 3, 0, 0),
+                Margin = new Thickness(0, 2, 0, 0),
             });
-            Grid.SetColumn(text, 0);
-            grid.Children.Add(text);
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
 
-            // 触发任务永远禁用并置灰：绝不显示成可用。
             var toggle = new ToggleButton
             {
                 Style = (Style)FindResource("SwitchStyle"),
                 IsEnabled = false,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "待实时辅助批次接入",
+                ToolTip = TaskCards.TriggerNote,
             };
-            Grid.SetColumn(toggle, 1);
-            grid.Children.Add(toggle);
-            border.Child = grid;
-            TriggerList.Children.Add(border);
+            Grid.SetColumn(toggle, 2);
+            row.Children.Add(toggle);
+
+            TriggerList.Children.Add(row);
         }
     }
 

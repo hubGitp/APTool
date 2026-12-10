@@ -33,3 +33,9 @@ assets/maps/
 data/maps/_basemap-internal/
 # 场景截图：来自实机/录屏，含游戏画面版权，不进仓库；只提交编译产物 anchors.json
 data/scenes/raw/
+
+# 外部参考产品（星原地图助手）的点位与瓦片数据：仅本机导入、含第三方资源版权，不进仓库。
+# 转换链见 docs/计划-C1-地图浏览与瓦片渲染.md，产物统一落在 data/map/import/ 下。
+data/map/import/
+# 本机临时工作目录（辅助脚本、测试夹具、下载缓存），按工具链约定都放这里，不进仓库
+Temp/

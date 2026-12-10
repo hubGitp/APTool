@@ -1,0 +1,51 @@
+<UserControl x:Class="XingYuan.App.Pages.RoutePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource UiFont}"
+             FontSize="12"
+             Foreground="{StaticResource InkBrush}">
+
+    <!--
+        自定义路线（C3）：一条站点序列，可手工加、排顺序、删；能存文件，也能压成分享码。
+        所有文案都在 RoutePanel.xaml.cs 里从 UiText 取，XAML 不写文字，颜色只引用 Themes 的键。
+    -->
+    <Border Style="{StaticResource RecessPanel}" Padding="10,8" Margin="0,14,0,0">
+        <StackPanel>
+            <TextBlock x:Name="TitleText" Style="{StaticResource GroupLabel}" Margin="0" />
+            <TextBlock x:Name="HintText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+            <TextBlock x:Name="NameLabel" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+            <TextBox x:Name="NameBox" Style="{StaticResource FieldBox}" Margin="0,4,0,0" />
+
+            <TextBlock x:Name="CandidateText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
+                       Margin="0,8,0,0" Foreground="{StaticResource DimBrush}" />
+
+            <TextBlock x:Name="CountText" Style="{StaticResource GroupLabel}" Margin="0,8,0,0" />
+            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                <StackPanel x:Name="StopList" />
+            </ScrollViewer>
+            <TextBlock x:Name="EmptyText" Style="{StaticResource EmptyHint}" TextWrapping="Wrap"
+                       Margin="0,4,0,0" Visibility="Collapsed" />
+
+            <WrapPanel Margin="0,8,0,0">
+                <Button x:Name="AddButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnAddClicked" />
+                <Button x:Name="ClearButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnClearClicked" />
+                <Button x:Name="ExportButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnExportClicked" />
+                <Button x:Name="ImportButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnImportClicked" />
+            </WrapPanel>
+
+            <TextBlock x:Name="CodeLabel" Style="{StaticResource FieldLabel}" Margin="0,6,0,0" />
+            <TextBox x:Name="CodeBox" Style="{StaticResource FieldBox}" Margin="0,4,0,0" Height="56"
+                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+            <WrapPanel Margin="0,6,0,0">
+                <Button x:Name="CopyCodeButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnCopyCodeClicked" />
+                <Button x:Name="PasteCodeButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnPasteCodeClicked" />
+            </WrapPanel>
+
+            <Button x:Name="TrackRouteButton" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
+                    Margin="0,4,0,0" Click="OnTrackClicked" />
+
+            <TextBlock x:Name="StatusText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,6,0,0" />
+        </StackPanel>
+    </Border>
+</UserControl>

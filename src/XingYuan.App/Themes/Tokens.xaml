@@ -19,9 +19,24 @@
     <SolidColorBrush x:Key="ChromeBrush" Color="#F2F7FAFF" />
 
     <!-- 星辉光晕：星蓝（主） + 粉（点缀） —— 吉祥物与夜空的那两组颜色 -->
-
+    <RadialGradientBrush x:Key="StarGlowBrush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.8" RadiusY="0.8">
+        <GradientStop Color="#59FFFFFF" Offset="0" />
+        <GradientStop Color="#004A86FF" Offset="1" />
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="PinkGlowBrush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.8" RadiusY="0.8">
+        <GradientStop Color="#40FFD3E7" Offset="0" />
+        <GradientStop Color="#00F0689F" Offset="1" />
+    </RadialGradientBrush>
     <!-- 极淡点阵：晨雾底上的印刷细点，给纯色底一点"界面感" -->
-
+    <DrawingBrush x:Key="DotPatternBrush" TileMode="Tile" Viewport="0,0,16,16" ViewportUnits="Absolute" Viewbox="0,0,16,16" ViewboxUnits="Absolute">
+        <DrawingBrush.Drawing>
+            <GeometryDrawing Brush="#143D7BFF">
+                <GeometryDrawing.Geometry>
+                    <EllipseGeometry Center="4,4" RadiusX="1" RadiusY="1" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
     <!-- ================= 面板 / 分隔 ================= -->
     <!-- 主卡：近白，保证长文本可读 -->
     <SolidColorBrush x:Key="CardBrush" Color="#FAFFFFFF" />
@@ -60,6 +75,20 @@
     <SolidColorBrush x:Key="PinkBrush" Color="#F0689F" />
     <SolidColorBrush x:Key="PinkDeepBrush" Color="#C4457F" />
     <SolidColorBrush x:Key="PinkTintBrush" Color="#FFF1F7" />
+    <!-- 金色角标（"内部预览版"、用户卡星徽）：淡金底 + 金边 + 压深的金字，亮底上也读得清 -->
+    <SolidColorBrush x:Key="GoldTintBrush" Color="#2EFFC24B" />
+    <SolidColorBrush x:Key="GoldBorderBrush" Color="#B3FFC24B" />
+    <SolidColorBrush x:Key="GoldInkBrush" Color="#8A6A18" />
+    <!-- 夜空上的文字与角标：深底专用，不拿 InkBrush 硬压白字 -->
+    <SolidColorBrush x:Key="OnNightBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="OnNightDimBrush" Color="#C7D9ECFF" />
+    <SolidColorBrush x:Key="NightChipBrush" Color="#26FFFFFF" />
+    <SolidColorBrush x:Key="NightChipBorderBrush" Color="#4DFFFFFF" />
+    <!-- 夜空上的危险按钮：淡红底 + 压深红字。深蓝底上直接压红字会糊，所以底做成"GhostButton 白底的淡红版"，
+         字号与邻居一样亮，红只出现在底色和字色上。 -->
+    <SolidColorBrush x:Key="NightDangerBrush" Color="#F2FFE2E2" />
+    <SolidColorBrush x:Key="NightDangerBorderBrush" Color="#40EC5B5B" />
+    <SolidColorBrush x:Key="NightDangerInkBrush" Color="#B02A2A" />
 
     <LinearGradientBrush x:Key="AccentGradient" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#4A86FF" Offset="0" />
@@ -71,8 +100,22 @@
         <GradientStop Color="#2A5FE6" Offset="1" />
     </LinearGradientBrush>
     <SolidColorBrush x:Key="AccentBorderBrush" Color="#662A5FE6" />
-    <!-- Hero 大标题：深蓝渐变 -->
+    <!-- Hero 大标题：深蓝渐变（用在亮底上） -->
+    <LinearGradientBrush x:Key="HeroTitleDeepGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#1B3E8F" Offset="0" />
+        <GradientStop Color="#2E64D0" Offset="1" />
+    </LinearGradientBrush>
+    <!-- Hero 大标题（夜空横幅上）：白到淡蓝 -->
+    <LinearGradientBrush x:Key="HeroTitleGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFFFFFFF" Offset="0" />
+        <GradientStop Color="#C9DFFF" Offset="1" />
+    </LinearGradientBrush>
     <!-- 夜空：横幅与吉祥物底板的渐变 -->
+    <LinearGradientBrush x:Key="NightSkyGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#0E1F47" Offset="0" />
+        <GradientStop Color="#1B3E8F" Offset="0.55" />
+        <GradientStop Color="#2E64D0" Offset="1" />
+    </LinearGradientBrush>
     <!-- 吉祥物外环：金 -->
     <LinearGradientBrush x:Key="MascotRingBrush" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#FFE08A" Offset="0" />
@@ -100,6 +143,10 @@
     <SolidColorBrush x:Key="TooltipBgBrush" Color="#FFFDFEFF" />
 
     <!-- Hero 包边：上亮下深 -->
+    <LinearGradientBrush x:Key="HeroBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#59FFFFFF" Offset="0" />
+        <GradientStop Color="#2E0B1B3A" Offset="1" />
+    </LinearGradientBrush>
 
     <!-- 导航选中底：星蓝横向淡染 -->
     <LinearGradientBrush x:Key="NavSelectedBrush" StartPoint="0,0" EndPoint="1,0">
@@ -108,12 +155,25 @@
     </LinearGradientBrush>
 
     <!-- 极淡斜纹：Hero 右侧底纹 -->
+    <DrawingBrush x:Key="HatchBrush" TileMode="Tile" Viewport="0,0,12,12" ViewportUnits="Absolute" Viewbox="0,0,12,12" ViewboxUnits="Absolute">
+        <DrawingBrush.Drawing>
+            <GeometryDrawing>
+                <GeometryDrawing.Pen>
+                    <Pen Brush="#17FFFFFF" Thickness="2" />
+                </GeometryDrawing.Pen>
+                <GeometryDrawing.Geometry>
+                    <LineGeometry StartPoint="-3,15" EndPoint="15,-3" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
 
     <!-- ================= 字体 ================= -->
     <FontFamily x:Key="UiFont">Microsoft YaHei UI, Segoe UI</FontFamily>
     <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
     <!-- 衬线标题：游戏标题/剧情页的宋体语汇（本机装有 Noto Serif SC，缺字回退系统宋体，
          末位兜底 YaHei：没有宋体/Noto 的机器上至少不会出现豆腐块） -->
+    <FontFamily x:Key="SerifFont">Noto Serif SC, SimSun, Microsoft YaHei UI</FontFamily>
     <!-- 指标数字：衬线数字，仪表盘感 -->
     <FontFamily x:Key="DisplayFont">Georgia, Noto Serif SC, SimSun, Microsoft YaHei UI</FontFamily>
 
@@ -135,10 +195,26 @@
     <!-- 菱星饰：分割线、角饰、稀有度语汇 -->
     <Geometry x:Key="DiamondGeometry">M6,0 L12,6 L6,12 L0,6 Z</Geometry>
     <!-- 四角星芒：标题两侧的"光点" -->
+    <Geometry x:Key="Star4Geometry">M12,0 L14.4,9.6 L24,12 L14.4,14.4 L12,24 L9.6,14.4 L0,12 L9.6,9.6 Z</Geometry>
+    <!-- 五角星：顶栏徽标、用户卡右上角标 -->
+    <Geometry x:Key="IconStar">M12,2.2 L14.9,9.1 L22.4,9.7 L16.7,14.5 L18.4,21.8 L12,18 L5.6,21.8 L7.3,14.5 L1.6,9.7 L9.1,9.1 Z</Geometry>
+    <!-- 左向箭头：返回上一页 / 回到任务页 -->
+    <Geometry x:Key="IconArrowLeft">M11.2,4 L13.9,6.7 L8.6,12 L13.9,17.3 L11.2,20 L3.2,12 Z</Geometry>
     <!-- 八星罗盘：背景线稿（星辉/航海图气质），只做水印 -->
+    <Geometry x:Key="Compass8Geometry">F0 M12,0.6 L13.6,10.4 L23.4,12 L13.6,13.6 L12,23.4 L10.4,13.6 L0.6,12 L10.4,10.4 Z M12,5.4 L15.2,8.8 L18.6,12 L15.2,15.2 L12,18.6 L8.8,15.2 L5.4,12 L8.8,8.8 Z</Geometry>
 
     <!-- 卡片四角"包角"（描边用）：左上角基准，其余三角靠旋转 -->
+    <Geometry x:Key="CornerTickGeometry">M0,15 L0,0 L15,0</Geometry>
 
     <!-- Hero 卡唯一的柔光（全窗口只用这一处 DropShadowEffect）：星蓝 -->
+    <DropShadowEffect x:Key="HeroGlow" Color="#3D7BFF" BlurRadius="30" ShadowDepth="5" Direction="270" Opacity="0.32" />
+
+    <!-- 彩虹描边：占位页顶那条多色线（"未接入也体面"的唯一装饰） -->
+    <LinearGradientBrush x:Key="SpectrumGradient" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#3D7BFF" Offset="0" />
+        <GradientStop Color="#6FD3FF" Offset="0.35" />
+        <GradientStop Color="#FFD3E7" Offset="0.68" />
+        <GradientStop Color="#FFC24B" Offset="1" />
+    </LinearGradientBrush>
 
 </ResourceDictionary>

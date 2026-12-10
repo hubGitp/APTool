@@ -629,6 +629,8 @@ Console.WriteLine("15) 诊断包与遥测");
         var manifest = System.Text.Json.Nodes.JsonNode.Parse(manifestText)!.AsObject();
         Check(manifest["frameSamples"]!.GetValue<int>() == 3, "manifest 记了帧样本数");
         Check(manifest["entries"]!.AsArray().Count == bundle.Names.Count, "manifest 条目清单与实际条目数一致");
+        Check(manifest["includesDisplayMetrics"]!.GetValue<bool>() == false, "没给显示器明细时 manifest 说没有");
+        Check(manifest["includesLibraryReport"]!.GetValue<bool>() == false, "没给库校验时 manifest 说没有");
     }
 
     // 不带图的导出：必须没有 frame/ 条目，且 manifest 显式说没有
@@ -651,6 +653,65 @@ Console.WriteLine("15) 诊断包与遥测");
         Check(m["includesFrameImage"]!.GetValue<bool>() == false, "manifest 标明没有缩略图");
         Check(m["note"]!.GetValue<string>().Length == 200 && m["noteTruncated"]!.GetValue<bool>(), "超长 note 被截断到 200 并标记");
     }
+
+    // 显示器/DPI 明细与地图库校验：两段都可选，给了就进包、manifest 要说"有"；没给要说"没有"
+    var displayNode = new System.Text.Json.Nodes.JsonObject
+    {
+        ["dpiAwareness"] = "按显示器感知 v2",
+        ["monitorCount"] = 1,
+        ["monitors"] = new System.Text.Json.Nodes.JsonArray(
+            new System.Text.Json.Nodes.JsonObject { ["index"] = 0, ["scalePercent"] = 150 }),
+    };
+    var libraryNode = new System.Text.Json.Nodes.JsonObject
+    {
+        ["kind"] = "map-packages",
+        ["checked"] = true,
+        ["issueCount"] = 0,
+        ["summary"] = "清单与 1 个产物一致，没有缺失或改动",
+    };
+    var enriched = XingYuan.Core.Diagnostics.DiagnosticsBundle.Create(new XingYuan.Core.Diagnostics.DiagnosticsRequest
+    {
+        OutputDirectory = Path.Combine(logDir, "diagnostics"),
+        WorkerVersion = "test",
+        Collector = collector,
+        State = new System.Text.Json.Nodes.JsonObject { ["state"] = "idle" },
+        Log = log,
+        FrameImage = null,
+        RecordingMetaLimit = 0,
+        Display = displayNode,
+        Library = libraryNode,
+    });
+    Check(enriched.Names.Contains("metrics/display.json"), "带显示器明细时包里出现 metrics/display.json");
+    Check(enriched.Names.Contains("metrics/library.json"), "带库校验时包里出现 metrics/library.json");
+    using (var zip = System.IO.Compression.ZipFile.OpenRead(enriched.Path))
+    {
+        var displayText = new StreamReader(zip.GetEntry("metrics/display.json")!.Open()).ReadToEnd();
+        var libraryText = new StreamReader(zip.GetEntry("metrics/library.json")!.Open()).ReadToEnd();
+        var manifestText = new StreamReader(zip.GetEntry("manifest.json")!.Open()).ReadToEnd();
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(manifestText)!.AsObject();
+        // 包里是标准 JSON，中文会被转义成 \uXXXX，所以按"解析后取值"验，别按字面找中文
+        var displayJson = System.Text.Json.Nodes.JsonNode.Parse(displayText)!.AsObject();
+        var libraryJson = System.Text.Json.Nodes.JsonNode.Parse(libraryText)!.AsObject();
+        Check(displayJson["monitors"]!.AsArray()[0]!["scalePercent"]!.GetValue<int>() == 150 &&
+              displayJson["dpiAwareness"]!.GetValue<string>() == "按显示器感知 v2",
+            "显示器段保留了缩放百分比与感知模式");
+        Check(libraryJson["checked"]!.GetValue<bool>() && libraryJson["issueCount"]!.GetValue<int>() == 0 &&
+              libraryJson["summary"]!.GetValue<string>().Length > 0,
+            "库校验段保留了结论（结论在 summary，中文已转义）");
+        Check(manifest["includesDisplayMetrics"]!.GetValue<bool>(), "manifest 标明含显示器明细");
+        Check(manifest["includesLibraryReport"]!.GetValue<bool>(), "manifest 标明含库校验结论");
+    }
+
+    // 地图根目录解析：App 界面与诊断包必须用同一套规则，否则包里核的不是界面在读的那份
+    var rootsBase = Path.Combine(logDir, "roots");
+    var defaultRoot = XingYuan.Core.Maps.MapRoots.Default(rootsBase);
+    Check(defaultRoot == Path.Combine(rootsBase, "data", "map"), "默认地图根是 data/map");
+    Directory.CreateDirectory(defaultRoot);
+    Check(XingYuan.Core.Maps.MapRoots.Resolve(rootsBase) == defaultRoot, "没有 import 清单时用随包目录");
+    Directory.CreateDirectory(Path.Combine(defaultRoot, "import"));
+    File.WriteAllText(Path.Combine(defaultRoot, "import", XingYuan.Core.Maps.MapImporter.ManifestFileName), "{}");
+    Check(XingYuan.Core.Maps.MapRoots.Resolve(rootsBase) == Path.Combine(defaultRoot, "import"),
+        "import 里有清单时优先读 import");
 
     try { Directory.Delete(logDir, recursive: true); } catch { /* 清理失败无所谓 */ }
 }
@@ -951,6 +1012,16 @@ Console.WriteLine("34) 小地图定位器（1-8）");
 LocatorAssertions.Run(Check);
 Console.WriteLine("35) 传送全流程（1-7）");
 TeleportAssertions.Run(Check);
+Console.WriteLine("36) 地图浏览与瓦片底图（C1）");
+MapConvertAssertions.Run(Check);
+Console.WriteLine("37) 追踪（C2）");
+MapTrackAssertions.Run(Check);
+Console.WriteLine("38) 自定义路线（C3）");
+MapRouteAssertions.Run(Check);
+Console.WriteLine("39) 徽标解法（C4）");
+MapSolveAssertions.Run(Check);
+Console.WriteLine("40) 分发与桌面体验（C5）");
+UpdateAssertions.Run(Check);
 
 
 Console.WriteLine();

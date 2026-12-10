@@ -11,6 +11,9 @@ public partial class PlaceholderPage : UserControl
 {
     public PlaceholderPage() => InitializeComponent();
 
+    /// <summary>主窗口：只用来「回到任务页」，不拿它做业务。</summary>
+    public MainWindow? Host { get; set; }
+
     /// <summary>按模块名切换内容。</summary>
     public void Show(string title, string sub)
     {
@@ -18,6 +21,7 @@ public partial class PlaceholderPage : UserControl
         TitleText.Text = title;
         SubText.Text = sub;
         DescText.Text = meta.Desc;
+        IconPath.Data = (System.Windows.Media.Geometry)FindResource(meta.IconKey);
 
         TagPanel.Children.Clear();
         foreach (var tag in meta.Tags)
@@ -36,11 +40,13 @@ public partial class PlaceholderPage : UserControl
         }
     }
 
-    private static (string Desc, string[] Tags) Meta(string title) => title switch
+    private void OnBackToTasksClicked(object sender, RoutedEventArgs e) => Host?.Navigate("task");
+
+    private static (string Desc, string IconKey, string[] Tags) Meta(string title) => title switch
     {
-        "实时辅助" => ("识别到战斗或剧情时自动接管操作，先做识别与提示，再做自动点击。", new[] { "识别", "提示", "自动点击" }),
-        "地图与路线" => ("按点位与路线库展示地图，支持路线追踪与收藏。", new[] { "地图", "点位", "路线追踪" }),
-        "家园自动化" => ("家园的日常收菜与布置，按计划批次接入。", new[] { "日常", "布置", "计划" }),
-        _ => ("这个模块还在计划里。", Array.Empty<string>()),
+        "实时辅助" => ("识别到战斗或剧情时自动接管操作，先做识别与提示，再做自动点击。", "IconAssist", new[] { "识别", "提示", "自动点击" }),
+        "地图与路线" => ("按点位与路线库展示地图，支持路线追踪与收藏。", "IconMap", new[] { "地图", "点位", "路线追踪" }),
+        "家园自动化" => ("家园的日常收菜与布置，按计划批次接入。", "IconHome", new[] { "日常", "布置", "计划" }),
+        _ => ("这个模块还在计划里。", "IconOverview", Array.Empty<string>()),
     };
 }

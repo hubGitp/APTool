@@ -62,6 +62,11 @@ internal static class StateSnapshot
         json["runStore"] = rawStore.Info.Kind;
         json["runStorePath"] = rawStore.Info.Location;
         json["storageFallback"] = rawStore.Info.Fallback;
+
+        // 分发与桌面体验（C5）：F10 全局热键的注册结果。
+        // 注册不上时 Worker 会降级成轮询（功能还在，只是多花一点 CPU），界面必须说明白，
+        // 别让人以为热键彻底没用了。
+        json["emergencyHotkey"] = HotkeyState.Mode;
         return json;
     }
 

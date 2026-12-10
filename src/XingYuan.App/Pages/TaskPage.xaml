@@ -102,7 +102,7 @@
 
                     <StackPanel x:Name="SwitchList" />
 
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,14,0,12" />
+                    <Border Style="{StaticResource HairLine}" Margin="0,14,0,12" />
 
                     <!-- 段进度：按段串行，写"第 1 段／第 2 段"，不写百分比 -->
                     <TextBlock x:Name="SegmentText" Style="{StaticResource SectionTitle}" Text="段进度" />

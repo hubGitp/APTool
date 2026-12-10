@@ -229,4 +229,77 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
+    <!-- ================= 设计图-第一期：Hero 与仪表 ================= -->
+    <!-- 指标卡：四张状态卡（悬停只亮包边，不做位移抖动） -->
+    <Style x:Key="MetricCard" TargetType="Border" BasedOn="{StaticResource PageCard}">
+        <Setter Property="Padding" Value="14,12" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{StaticResource CardHoverBorderBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 夜空横幅（总览页 Hero）：渐变 + 上亮下深包边 + 全窗口唯一柔光 -->
+    <Style x:Key="HeroCard" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource NightSkyGradient}" />
+        <Setter Property="BorderBrush" Value="{StaticResource HeroBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="20" />
+        <Setter Property="Padding" Value="18,16" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Effect" Value="{StaticResource HeroGlow}" />
+    </Style>
+
+    <Style x:Key="HeroTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="23" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource HeroTitleGradient}" />
+    </Style>
+
+    <Style x:Key="HeroLead" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource OnNightDimBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <Style x:Key="HeroEyebrow" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource OnNightBrush}" />
+    </Style>
+
+    <!-- 金色角标："内部预览版" -->
+    <Style x:Key="GoldBadge" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource GoldTintBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource GoldBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="999" />
+        <Setter Property="Padding" Value="7,1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 导航右侧"待接入"浅蓝角标 -->
+    <Style x:Key="NavBadge" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource AccentTintBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BadgeBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="999" />
+        <Setter Property="Padding" Value="6,1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 图标砖：任务卡/占位页左侧那块浅蓝圆角方块 -->
+    <Style x:Key="IconTile" TargetType="Border">
+        <Setter Property="Width" Value="38" />
+        <Setter Property="Height" Value="38" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Background" Value="{StaticResource AccentTintBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BadgeBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
 </ResourceDictionary>

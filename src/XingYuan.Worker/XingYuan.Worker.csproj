@@ -31,6 +31,18 @@
     <Content Include="..\..\data\map\match\**\*" Link="data\map\match\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 传送模板（tp.* 白名单 + guard.* 黑名单）与 interact.json 同一套格式，缺了就报 teleport-templates-missing。 -->
+    <!-- 底图瓦片与展示层（地图转换命令的产物，落本机 data/map/import，不入库）：
+         有就随包发布，没有就整段跳过——地图页据此决定「能画底图」还是「只能看点位」。
+         这张表也决定 App 运行期能否读到 data/map/import（App 的 data/map 由 Worker 输出整目录复制而来）。 -->
+    <Content Include="..\..\data\map\import\**\*" Link="data\map\import\%(RecursiveDir)%(Filename)%(Extension)"
+             Condition="Exists('..\..\data\map\import\manifest.json')"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <!-- 徽标解法示意（C4）：我方自采自写的解法棋盘，按地图编号成文件，随包分发到 data/map/solves。 -->
+    <Content Include="..\..\data\map\solves\**\*" Link="data\map\solves\%(RecursiveDir)%(Filename)%(Extension)"
+             Condition="Exists('..\..\data\map\solves')"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\data\scenes\teleport.json" Link="teleport.json"
              Condition="Exists('..\..\data\scenes\teleport.json')"
              CopyToOutputDirectory="PreserveNewest"

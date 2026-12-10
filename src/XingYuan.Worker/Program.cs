@@ -82,6 +82,7 @@ var hotkeyThread = new Thread(() =>
     {
         // 注册失败（F10 被别的程序占用、或被全屏独占的游戏吞掉）不能就此放弃：
         // 紧急停止是安全底线，降级成 50ms 轮询 GetAsyncKeyState，用边沿触发避免重复喊停。
+        HotkeyState.Report(false);
         log.Warn("RegisterHotKey(F10) 失败，降级为 GetAsyncKeyState 轮询");
         var wasDown = false;
         while (true)
@@ -98,6 +99,7 @@ var hotkeyThread = new Thread(() =>
         }
     }
 
+    HotkeyState.Report(true);
     log.Info("F10 emergency stop registered");
     var msg = default(Win32.MSG);
     while (Win32.GetMessageW(out msg, nint.Zero, 0, 0) > 0)

@@ -43,6 +43,12 @@ public sealed record DiagnosticsRequest
     /// </summary>
     public IReadOnlyList<JsonlRunStore.RunEvent> Events { get; init; } = Array.Empty<JsonlRunStore.RunEvent>();
 
+    /// <summary>显示器与 DPI 明细（采集端按屏枚举的快照）。null 表示这次没采到，包里就不出这一段。</summary>
+    public JsonNode? Display { get; init; }
+
+    /// <summary>随包地图库校验结论（路径、schema、点数、清单哈希问题）。null 表示这次没校验。</summary>
+    public JsonNode? Library { get; init; }
+
     /// <summary>诊断目录保留最近多少个包。</summary>
     public int KeepBundles { get; init; } = 20;
 }
@@ -89,6 +95,9 @@ public static class DiagnosticsBundle
             ["eventSamples"] = request.Events.Count,
             ["eventSource"] = request.Events.Count > 0 ? "store" : "none",
             ["includesFrameImage"] = false,
+            // 这两段是可选证据：老客户端/没接地图时不会出现，manifest 先说是"有没有"，省得读包的人挨个翻。
+            ["includesDisplayMetrics"] = request.Display is not null,
+            ["includesLibraryReport"] = request.Library is not null,
             ["privacy"] = "包内含窗口标题、当日日志尾部与一张画面缩略图；外发前请自行确认",
         };
 
@@ -194,6 +203,11 @@ public static class DiagnosticsBundle
                     manifest["frameSequence"] = request.FrameSequence;
                     manifest["frameLabel"] = request.FrameLabel;
                 }
+
+                // 显示器/DPI 明细与地图库校验结论：两段都是"对方包里也有、我方以前只有零散证据"的东西，
+                // 单独成文件，免得混进 frames.csv 之后没人找得到。
+                if (request.Display is { } display) WriteJson(archive, names, "metrics/display.json", display);
+                if (request.Library is { } library) WriteJson(archive, names, "metrics/library.json", library);
 
                 // 自身也要算进清单：读包的人不该发现"manifest 说 7 条、实际 8 条"
                 var allNames = new List<string>(names) { "manifest.json" };

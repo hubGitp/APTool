@@ -222,6 +222,7 @@ internal sealed class DiagnosticsController
     {
         var note = command.Data?["note"]?.ToString() ?? string.Empty;
         var includeFrame = command.Data?["includeFrame"]?.GetValue<bool>() ?? true;
+        var mapRoot = command.Data?["mapRoot"]?.ToString();
         var frames = _switcher.Current;
 
         byte[]? image = null;
@@ -276,6 +277,10 @@ internal sealed class DiagnosticsController
                 FrameSequence = frameSequence,
                 // ROI 模式下这一帧只是客户区的一块，文件名标出来，免得被当成全屏画面
                 FrameLabel = frames.Options.Region is null ? "full" : "roi",
+                // 显示器/DPI 明细与地图库校验：都是"用户机器差异"证据。地图目录由 App 带过来，
+                // 没带就写"跳过"的原因，不猜自己目录里的那份。
+                Display = DiagnosticsDisplay.Build(),
+                Library = DiagnosticsLibrary.Build(mapRoot),
             });
 
             _log.Info($"diagnostics exported: {result.Path} bytes={result.Bytes} entries={result.Entries}");

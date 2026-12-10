@@ -173,4 +173,163 @@ internal static class UiText
 
         return text[(sep + 2)..];
     }
+
+    // ===== 设计图-第一期：外壳与导航 =====
+    public const string AppTagline = "蓝色星原：旅谣";
+    public const string PreviewBadge = "内部预览版";
+    public const string NavGroupRun = "运行";
+    public const string NavGroupGame = "游戏";
+    public const string NavGroupTool = "工具";
+    public const string NavBadgeTodo = "待接入";
+    public const string NavSubOverview = "今日状态一览";
+    public const string NavSubTask = "四张任务卡";
+    public const string NavSubMap = "点位与传送";
+    public const string NavSubAssist = "屏幕指引 · 未接通";
+    public const string NavSubHome = "委托自动化 · 未接通";
+    public const string NavSubSettings = "采集与台账";
+    public const string UserName = "涂山小玉";
+    public const string StatusShortcuts = "快捷键：紧急停止 F10 · 清空日志 Ctrl+L · 导出诊断包 Ctrl+E";
+    public const string LabelDropFrames = "丢帧";
+    public const string ServiceKeyBadge = "F10";
+    public const string BackToTasks = "回到任务页";
+    public const string PlaceholderPlanned = "计划中的能力";
+
+    /// <summary>状态栏里的通道说明：界面只说中文，管道标识（英文）收进悬停提示。</summary>
+    public const string ChannelReady = "通道 本地连接";
+
+    public static string ChannelHint(string pipeName) => $"界面与执行进程的本地通道：{pipeName}";
+
+    /// <summary>导航底部用户卡的一行状态（"今日委托 · 空闲"）。</summary>
+    public static string UserTaskLine(string state) => $"今日委托 · {state}";
+
+    // ===== 设计图-第一期：总览页 =====
+    public const string HeroEyebrow = "星原旅途 · 今日委托";
+    public const string HeroTitle = "把日常交给星原助手";
+    public const string HeroLead = "四张任务卡按顺序跑，随时能停下看清每一步。";
+    public const string MetricHintWorker = "空闲 · 可开始任务";
+    public const string MetricHintFps = "最近一次心跳";
+    public const string MetricHintDrop = "本次启动以来";
+    public const string MetricHintMode = "自动选择 · 未降级";
+    public const string ResumableEmpty = "还没有可续的运行记录";
+    public const string ResumableNote = "不支持续跑的任务不会出现在这里";
+
+    // ===== 批次 B：地图与传送 =====
+    public const string MapSearchHint = "搜索点位名称";
+    public const string MapPackageLabel = "地图包";
+    public const string MapNoPackage = "还没有导入地图包，请先在数据目录跑一次地图导入";
+    public const string MapNoPoints = "这张图上没有点位";
+    public const string MapDetailTitle = "点位详情";
+    public const string MapGoHere = "到这里";
+    public const string MapPhaseTitle = "执行阶段";
+    public const string MapPhaseIdle = "等待开始";
+    public const string MapNoSelection = "在左边选一个点位";
+    public const string MapReload = "重新读取";
+    public const string MapTypeTeleport = "传送点";
+    public const string MapTypePoint = "普通点位";
+    public const string MapPackageOk = "地图包已校验";
+    public const string MapNote = "点位来自本机地图包，和后台读的是同一份。";
+    public static string MapPointCount(int count) => $"共 {count} 个点";
+
+    // ===== 批次 B：地图页（页面引导语与执行阶段用词） =====
+    public const string MapPageLead = "左边挑点位，中间看详情，右边看阶段。";
+    public const string MapPhaseRecognize = "识别地图";
+    public const string MapPhaseMove = "移动到点";
+    public const string MapPhaseArrive = "到达确认";
+    public const string MapPhaseRunning = "进行中";
+    public const string MapPhaseDone = "已完成";
+    public const string MapPhaseFailed = "失败";
+    public const string MapPhaseHint = "点「到这里」开始；阶段只按服务上报显示，没上报就保持等待开始。";
+    public const string MapReadFailed = "地图包读不出来，请重新导入";
+    public const string MapNoMatch = "没有匹配的点位";
+    public const string MapNoTeleportAnchor = "这个点位上没有传送锚点，不能传送";
+    public const string MapPointTeleportable = "这个点位上有一个传送锚点，可以直接传过去。";
+    public const string MapPointNotTeleportable = "这个点位上没有传送锚点，只能看图定位。";
+    public const string MapStartRejected = "服务没有接受这次传送";
+    public const string MapRunCanceled = "这次传送已被取消";
+    public const string MapFailUnreadable = "这次传送失败了，服务没有给出可读原因";
+
+    // ===== 批次 C1：地图浏览与瓦片底图 =====
+    public const string MapCanvasTitle = "底图";
+    public const string MapFit = "回到全图";
+    public const string MapZoomInTip = "放大";
+    public const string MapZoomOutTip = "缩小";
+    public const string MapCanvasHint = "滚轮缩放，按住拖动平移，点一下点位看详情";
+    public const string MapAllCategories = "全部类型";
+    public const string MapCategoryLabel = "按类型看";
+    public const string MapNoBasemap = "这张图还没有底图，只能看点位";
+    public const string MapTileMissing = "底图瓦片缺失，先跑一次地图导入";
+    public const string MapZoomReadout = "缩放";
+    public const string MapDetailCategory = "类型";
+    public const string MapDetailNote = "说明";
+    public const string MapDetailNoNote = "没有更多说明";
+    public static string MapCategoryEntry(string name, int count) => $"{name} · {count}";
+
+    // ===== C2 追踪 =====
+
+    public const string MapTrackTitle = "追踪";
+    public const string MapTrackFollow = "追踪这个点";
+    public const string MapTrackCancel = "取消追踪";
+    public const string MapTrackRouteStart = "按当前筛选顺序追踪";
+    public const string MapTrackRouteStop = "停止路线追踪";
+    public const string MapTrackNoRoute = "当前列表没有点位，先筛选出要走的点";
+    public const string MapTrackRouteDone = "全程走完";
+    public const string MapTrackArrived = "到达目标点";
+    public const string MapTrackNoPosition = "定位未就绪：还没有拿到当前位置";
+    public static string MapTrackDistance(int meters) => $"离目标还有 {meters} 米";
+    public static string MapTrackRouteLine(int index, int total, int meters) => $"第 {index} / {total} 站 · 还有 {meters} 米";
+    public static string MapTrackTarget(string name) => $"正在追踪 {name}";
+    public static string MapPositionWhy(string? code) => code switch
+    {
+        null or "" => "定位未就绪：还没有拿到当前位置",
+        "no-frame" or "no-usable-frame" => "定位未就绪：读不到游戏画面",
+        "not-calibrated" or "calibration-missing" => "定位未就绪：缺少小地图标定",
+        "no-minimap" or "minimap-hidden" => "定位未就绪：小地图没打开",
+        "match-low" or "low-confidence" => "定位未就绪：画面与底图对不上",
+        "stale" or "timeout" => "定位未就绪：位置太旧，稍等一下",
+        "map-unknown" => "定位未就绪：认不出是哪张图",
+        _ => "定位未就绪：稍等或重开地图",
+    };
+
+    // ===== C3 自定义路线 =====
+
+    public const string RoutePanelTitle = "自定义路线";
+    public const string RoutePanelHint = "挑点位加进来，用上移下移排顺序；能存成文件，也能压成一串分享码发给别人。";
+    public const string RouteNameLabel = "路线名";
+    public const string RouteAddCurrent = "加入当前点位";
+    public const string RouteAddHint = "先在左边列表里选一个点位，才能加进路线";
+    public const string RouteClear = "清空路线";
+    public const string RouteExport = "导出文件";
+    public const string RouteImport = "导入文件";
+    public const string RouteCopyCode = "复制分享码";
+    public const string RoutePasteCode = "从分享码导入";
+    public const string RouteCodeLabel = "分享码（复制给别人，或把别人的贴进来）";
+    public const string RouteTrackThis = "按这条路线追踪";
+    public const string RouteStopUp = "上移";
+    public const string RouteStopDown = "下移";
+    public const string RouteStopRemove = "删除";
+    public const string RouteEmpty = "还没有站点";
+    public const string RouteCleared = "路线已清空";
+    public const string RouteCodeCopied = "分享码已复制，也填在下面的框里";
+    public const string RouteClipboardBusy = "剪贴板被别的程序占着，稍后再试";
+    public const string RouteNeedStops = "路线里还没有站点，先加两个再追踪";
+    public const string RouteAlreadyDone = "这条路线已经走完，重新点一次从头走";
+    public const string RouteExportTitle = "导出路线文件";
+    public const string RouteImportTitle = "导入路线文件";
+    public const string RouteFileFilter = "星原路线 (*.json)|*.json";
+    public static string RouteCount(int count) => $"共 {count} 站";
+    public static string RouteCandidate(string? name) => name is null ? RouteAddHint : $"当前点位：{name}";
+    public static string RouteStopLine(int index, string name) => $"{index}. {name}";
+    public static string RouteStopMoveName(int index, string action) => $"第 {index} 站{action}";
+    public static string RouteAdded(string name) => $"已加入：{name}";
+    public static string RouteSaved(string file) => $"已存到 {file}";
+    public static string RouteLoaded(string name, int count) => $"已导入「{name}」，共 {count} 站";
+    public static string RouteTracking(string name) => $"正在按「{name}」追踪";
+    // ===== C4 徽标解法 =====
+
+    public const string SolveTitle = "解法";
+    public const string SolveLegend = "图例：深色块是障碍，浅色块是起点，绿格是目标格，黄格是亮点，橙点是箱子，紫点是石柱，圆点里的数字是先后顺序";
+    public const string SolveEmpty = "这个点位还没有解法示意图";
+    public static string SolveKindLine(string kind, string title) => $"{kind} · {title}";
+    public static string SolveSteps(int count) => count <= 0 ? "只有站位图，没有先后顺序" : $"共 {count} 步，按数字顺序走";
+    public static string SolveBroken(string reason) => $"解法数据读不了：{reason}";
 }

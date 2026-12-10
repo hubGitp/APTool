@@ -23,24 +23,26 @@ public partial class MainWindow : Window
     private bool _navCompact;
     private bool _suppressNavEvent;
 
-    private sealed record NavEntry(string Key, string Title, string Sub, string IconKey, string Group);
+    private sealed record NavEntry(string Key, string Title, string Sub, string IconKey, string Group, bool Placeholder = false);
 
-    // 导航项：运行（总览是首页）/ 工具 / 未接入。改导航只改这张表。
+    // 导航项：运行（总览是首页）/ 游戏 / 工具。改导航只改这张表。
+    // Placeholder=true 的项仍可点进去，但进去的是说明页（"待接入"角标说的就是这件事）。
     private static readonly NavEntry[] NavEntries =
     {
-        new("overview", "总览", "首页", "IconOverview", "run"),
-        new("task", "任务", "日常试跑", "IconChain", "run"),
+        new("overview", "总览", "今日状态一览", "IconOverview", "run"),
+        new("task", "任务", "四张任务卡", "IconChain", "run"),
+        new("map", "地图与路线", "点位与传送", "IconMap", "game"),
+        new("assist", "实时辅助", "屏幕指引 · 未接通", "IconAssist", "game", true),
+        new("home", "家园自动化", "委托自动化 · 未接通", "IconHome", "game", true),
         new("settings", "设置与诊断", "采集与台账", "IconSettings", "tool"),
-        new("assist", "实时辅助", "待接入", "IconAssist", "todo"),
-        new("map", "地图与路线", "待接入", "IconMap", "todo"),
-        new("home", "家园自动化", "待接入", "IconHome", "todo"),
     };
 
     public MainWindow()
     {
         InitializeComponent();
         RestoreWindowBounds();
-        PipeText.Text = $"通道 {_pipeName}";
+        PipeText.Text = UiText.ChannelReady;
+        PipeText.ToolTip = UiText.ChannelHint(_pipeName);
         _navCompact = Settings.NavCollapsed;
         ApplyNavCompact();
         BuildNav();
@@ -48,6 +50,8 @@ public partial class MainWindow : Window
         OverviewPage.Host = this;
         TaskPage.Host = this;
         SettingsPage.Host = this;
+        MapPage.Host = this;
+        PlaceholderPage.Host = this;
 
         AppStateChanged += UpdateChrome;
         Loaded += async (_, _) =>
@@ -70,14 +74,14 @@ public partial class MainWindow : Window
     private void BuildNav()
     {
         NavRun.Items.Clear();
+        NavGame.Items.Clear();
         NavTool.Items.Clear();
-        NavTodo.Items.Clear();
 
         foreach (var entry in NavEntries)
         {
             var item = new ListBoxItem
             {
-                Content = _navCompact ? string.Empty : entry.Title,
+                Content = BuildNavContent(entry),
                 Tag = (Geometry)FindResource(entry.IconKey),
                 Uid = entry.Key,
                 // 直接塞 ListBoxItem 时不会套 ItemContainerStyle，样式得自己给。
@@ -88,12 +92,36 @@ public partial class MainWindow : Window
             {
                 "run" => NavRun,
                 "tool" => NavTool,
-                _ => NavTodo,
+                _ => NavGame,
             };
             list.Items.Add(item);
         }
 
         SelectNav(_currentPage);
+    }
+
+    /// <summary>导航项内容：标题 +「待接入」浅蓝角标；折叠时只留图标。</summary>
+    private object BuildNavContent(NavEntry entry)
+    {
+        if (_navCompact) return string.Empty;
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock { Text = entry.Title, VerticalAlignment = VerticalAlignment.Center });
+        if (entry.Placeholder)
+        {
+            panel.Children.Add(new Border
+            {
+                Style = (Style)FindResource("NavBadge"),
+                Margin = new Thickness(6, 0, 0, 0),
+                Child = new TextBlock
+                {
+                    Text = UiText.NavBadgeTodo,
+                    FontSize = 9.5,
+                    Foreground = (Brush)FindResource("Accent2Brush"),
+                },
+            });
+        }
+
+        return panel;
     }
 
     private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -110,10 +138,11 @@ public partial class MainWindow : Window
         SelectNav(key);
 
         var entry = NavEntries.FirstOrDefault(n => n.Key == key);
-        var isPlaceholder = entry is { Group: "todo" };
+        var isPlaceholder = entry?.Placeholder == true;
         OverviewPage.Visibility = key == "overview" ? Visibility.Visible : Visibility.Collapsed;
         TaskPage.Visibility = key == "task" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = key == "settings" ? Visibility.Visible : Visibility.Collapsed;
+        MapPage.Visibility = key == "map" ? Visibility.Visible : Visibility.Collapsed;
         PlaceholderPage.Visibility = isPlaceholder ? Visibility.Visible : Visibility.Collapsed;
         if (isPlaceholder) PlaceholderPage.Show(entry!.Title, entry.Sub);
     }
@@ -122,7 +151,7 @@ public partial class MainWindow : Window
     {
         // 三组导航互斥：选中一组时清掉另外两组的选中态。
         _suppressNavEvent = true;
-        foreach (var list in new[] { NavRun, NavTool, NavTodo })
+        foreach (var list in new[] { NavRun, NavGame, NavTool })
         {
             list.SelectedItem = list.Items.OfType<ListBoxItem>().FirstOrDefault(i => i.Uid == key);
         }
@@ -142,11 +171,14 @@ public partial class MainWindow : Window
     private void ApplyNavCompact()
     {
         NavBorder.Width = _navCompact ? 56 : 196;
+        NavGroups.Margin = _navCompact ? new Thickness(6, 10, 6, 0) : new Thickness(10, 10, 10, 0);
         NavToggleText.Text = _navCompact ? UiText.ExpandNav : UiText.CollapseNav;
         var labels = Visibility.Collapsed;
         NavLabelRun.Visibility = labels;
+        NavLabelGame.Visibility = labels;
         NavLabelTool.Visibility = labels;
-        NavLabelTodo.Visibility = labels;
+        // 折叠时用户卡也收起，只留「展开导航」按钮。
+        UserCard.Visibility = _navCompact ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // ===== 顶栏与状态栏 =====
@@ -191,5 +223,8 @@ public partial class MainWindow : Window
         });
         StatusScene.Text = State.Scene;
         StatusFps.Text = State.Fps > 0 ? $"帧率 {State.Fps:F1}" : "帧率 --";
+        StatusDrop.Text = $"{UiText.LabelDropFrames} {State.Dropped}";
+        // 导航底部用户卡：状态与状态栏同源，不另开一条探测。
+        UserStatusText.Text = UiText.UserTaskLine(status);
     }
 }

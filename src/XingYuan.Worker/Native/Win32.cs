@@ -220,6 +220,32 @@ internal static class Win32
     [DllImport("user32.dll")]
     internal static extern bool GetCursorPos(out POINT point);
 
+    // ===== 显示器枚举与每屏 DPI（诊断包要它：多屏错位与缩放不一致是"点偏了"的另一大来源） =====
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    internal delegate bool MonitorEnumProc(nint hMonitor, nint hdc, nint lprc, nint data);
+
+    [DllImport("user32.dll")]
+    internal static extern bool EnumDisplayMonitors(nint hdc, nint clip, MonitorEnumProc proc, nint data);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern bool GetMonitorInfoW(nint hMonitor, ref MONITORINFO info);
+
+    /// <summary>每屏 DPI。进程按显示器感知 v2 时返回真实值；1 表示 effective dpi。</summary>
+    [DllImport("shcore.dll")]
+    internal static extern int GetDpiForMonitor(nint hMonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    internal const int MDT_EFFECTIVE_DPI = 0;
+    internal const uint MONITORINFOF_PRIMARY = 1;
+
     /// <summary>F10 热键注册失败时的降级探测（低级钩子要管理员/易被杀软拦，这里用轮询）。</summary>
     [DllImport("user32.dll")]
     internal static extern short GetAsyncKeyState(int virtualKey);

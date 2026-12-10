@@ -56,6 +56,9 @@ internal sealed class AppState
 
     public string? StorageFallback { get; set; }
 
+    /// <summary>紧急停止热键（F10）的注册结果码：registered / polled；空表示还没收到服务状态。</summary>
+    public string? EmergencyHotkey { get; set; }
+
     public int TargetFps { get; set; }
 
     public string? OutputFormat { get; set; }
@@ -73,6 +76,33 @@ internal sealed class AppState
     public int HeldKeys { get; set; }
 
     public int HeldButtons { get; set; }
+
+    // ===== 定位（地图追踪要「我在哪」）=====
+
+    /// <summary>定位给出的世界坐标 X（米）；没有定位就是 null。</summary>
+    public double? PositionX { get; set; }
+
+    /// <summary>定位给出的世界坐标 Z（米）。</summary>
+    public double? PositionZ { get; set; }
+
+    /// <summary>朝向（度）；<see cref="PositionFacingAvailable"/> 为 false 时不可信。</summary>
+    public double PositionFacing { get; set; }
+
+    public bool PositionFacingAvailable { get; set; }
+
+    /// <summary>定位认出来的地图编号（与地图包编号同一套）。</summary>
+    public string? PositionMapId { get; set; }
+
+    /// <summary>定位是否新鲜可用。</summary>
+    public bool PositionFresh { get; set; }
+
+    public int PositionAgeMs { get; set; }
+
+    /// <summary>没定位时的中文原因（Worker 给的说法）。</summary>
+    public string? PositionReason { get; set; }
+
+    /// <summary>有没有可信的当前坐标：坐标非空且定位新鲜。</summary>
+    public bool HasPosition => PositionFresh && PositionX is not null && PositionZ is not null;
 
     /// <summary>有没有任务在跑（runningTask 非空）。</summary>
     public bool TaskRunning => !string.IsNullOrEmpty(RunningTask);
@@ -120,6 +150,7 @@ internal sealed class AppState
         RunStore = Text(data, "runStore");
         RunStorePath = Text(data, "runStorePath");
         StorageFallback = Text(data, "storageFallback");
+        EmergencyHotkey = Text(data, "emergencyHotkey");
 
         TargetFps = (int)Num(data, "targetFps");
         OutputFormat = Text(data, "outputFormat");
@@ -130,6 +161,19 @@ internal sealed class AppState
         CopyMs = data["copyMs"] is { } copy ? copy.GetValue<double>() : null;
         HeldKeys = (int)Num(data, "heldKeys");
         HeldButtons = (int)Num(data, "heldButtons");
+
+        // 定位字段只有 QueryState 回包里有：缺键时保持上一次的值，别让一次心跳把位置抹成空。
+        if (data is JsonObject pos && (pos["positionX"] is not null || pos["positionReason"] is not null))
+        {
+            PositionX = pos["positionX"] is JsonValue px && px.TryGetValue<double>(out var slashX) ? slashX : null;
+            PositionZ = pos["positionZ"] is JsonValue pz && pz.TryGetValue<double>(out var slashZ) ? slashZ : null;
+            PositionFacing = Num(pos, "positionFacing");
+            PositionFacingAvailable = Bool(pos, "positionFacingAvailable");
+            PositionMapId = Text(pos, "positionMapId");
+            PositionFresh = Bool(pos, "positionFresh");
+            PositionAgeMs = (int)Num(pos, "positionAgeMs");
+            PositionReason = Text(pos, "positionReason");
+        }
 
         Resumable.Clear();
         if (data["resumableRuns"] is JsonArray runs)

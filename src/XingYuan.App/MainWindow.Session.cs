@@ -57,6 +57,11 @@ public partial class MainWindow
     /// <summary>状态变了（心跳、QueryState 回包、连接状态变化都会触发）。</summary>
     public event Action? AppStateChanged;
 
+    /// <summary>
+    /// 地图追踪要每秒读一次「我在哪」，空闲时把它抬成 1 秒轮询；关掉追踪就退回 5 秒，别白烧。
+    /// </summary>
+    public bool FastStatePoll { get; set; }
+
     /// <summary>诊断包导出完成（路径、大小、条目数、帧样本数、步骤样本数）。</summary>
     internal event Action<DiagnosticsResult>? DiagnosticsExported;
 
@@ -218,7 +223,12 @@ public partial class MainWindow
             return;
         }
 
-        await SendCommandAsync(Methods.ExportDiagnostics, new JsonObject { ["note"] = "app-ui" },
+        await SendCommandAsync(Methods.ExportDiagnostics, new JsonObject
+            {
+                ["note"] = "app-ui",
+                // 顺带带上本次真正在读的地图目录：采集端据此核清单哈希，包里"库校验"段才有结论。
+                ["mapRoot"] = XingYuan.Core.Maps.MapRoots.Resolve(AppContext.BaseDirectory),
+            },
             TimeSpan.FromSeconds(30), _diagnosticsRequests);
     }
 
@@ -247,7 +257,8 @@ public partial class MainWindow
             // 运行中 1 秒一次、空闲 5 秒一次：页面不逐帧刷新，也不让"断在哪"等太久。
             if (_statePoller is not null)
             {
-                _statePoller.Interval = State.TaskRunning ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(5);
+                var seconds = State.TaskRunning || FastStatePoll ? 1 : 5;
+                _statePoller.Interval = TimeSpan.FromSeconds(seconds);
             }
         }
     }

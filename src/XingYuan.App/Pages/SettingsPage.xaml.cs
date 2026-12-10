@@ -204,6 +204,8 @@ public partial class SettingsPage : UserControl
                 ? "画面比例不标准，识别可能不稳。"
                 : $"采集发生降级：{UiText.FailReason(state.CaptureFallback ?? state.CaptureError)}";
         }
+
+        RefreshVersionAndUpdate(state);
     }
 
     private static void SetChecked(Dictionary<string, ToggleButton> map, string key)

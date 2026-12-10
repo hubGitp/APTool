@@ -27,6 +27,16 @@ public partial class OverviewPage : UserControl
     public OverviewPage()
     {
         InitializeComponent();
+        // 横幅、指标卡副说明、可续运行说明的静态文案统一走 UiText，页面里不重复写长句。
+        HeroEyebrowText.Text = UiText.HeroEyebrow;
+        HeroTitleText.Text = UiText.HeroTitle;
+        HeroLeadText.Text = UiText.HeroLead;
+        WorkerHintText.Text = UiText.MetricHintWorker;
+        FpsHintText.Text = UiText.MetricHintFps;
+        DropHintText.Text = UiText.MetricHintDrop;
+        ModeHintText.Text = UiText.MetricHintMode;
+        ResumableEmpty.Text = UiText.ResumableEmpty;
+        ResumableNoteText.Text = UiText.ResumableNote;
         // 日志自动跟随：模板里的滚动条要等加载后才有，所以延迟取一次 PART_ContentHost。
         LogBox.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnLogScrollChanged));
         Loaded += OnLoaded;
@@ -48,6 +58,7 @@ public partial class OverviewPage : UserControl
         _host.ClearLogRequested += ClearLog;
         _host.DiagnosticsExported += OnDiagnosticsExported;
         _logScroll = LogBox.Template?.FindName("PART_ContentHost", LogBox) as ScrollViewer;
+        FitPageToViewport();
         Refresh();
     }
 
@@ -59,6 +70,18 @@ public partial class OverviewPage : UserControl
         _host.ClearLogRequested -= ClearLog;
         _host.DiagnosticsExported -= OnDiagnosticsExported;
     }
+
+    /// <summary>
+    /// 视口比内容高时把内容撑满（大窗口不留空），视口不够时整页纵向滚动
+    /// （1020×640 也不会把横幅按钮或日志卡压扁、裁掉）。
+    /// </summary>
+    private void FitPageToViewport()
+    {
+        var target = Math.Max(0, PageScroll.ViewportHeight - 1);
+        if (Math.Abs(PageBody.MinHeight - target) > 0.5) PageBody.MinHeight = target;
+    }
+
+    private void OnPageScrollSizeChanged(object sender, SizeChangedEventArgs e) => FitPageToViewport();
 
     // ===== 刷新 =====
 
@@ -91,11 +114,25 @@ public partial class OverviewPage : UserControl
         if (!hasRun) return;
 
         LastRunTask.Text = UiText.TaskName(state.LastTask);
-        var segments = state.ChainLength > 1 ? $"{state.ChainLength} 段" : "1 段";
-        LastRunResult.Text = $"{UiText.RunStatus(state.LastStatus)} · {segments}";
+        ApplyLastRunBadge(state.LastStatus);
+
         var reason = UiText.FailReason(state.LastReason);
-        LastRunReason.Text = string.IsNullOrEmpty(reason) ? "没有需要说明的原因" : reason;
-        LastRunReason.Visibility = string.IsNullOrEmpty(reason) ? Visibility.Collapsed : Visibility.Visible;
+        LastRunReason.Text = reason;
+        LastRunReasonRow.Visibility = string.IsNullOrEmpty(reason) ? Visibility.Collapsed : Visibility.Visible;
+
+        // 段数单独一行，用仪表数字；链式任务才写多段。
+        LastRunResult.Text = state.ChainLength > 1 ? $"{state.ChainLength} 段" : "1 段";
+    }
+
+    /// <summary>状态角标：颜色只是辅助，角标文字本身写明结论（已完成/失败/已取消）。</summary>
+    private void ApplyLastRunBadge(string? status)
+    {
+        LastRunBadgeText.Text = UiText.RunStatus(status);
+        var ok = status == "Succeeded";
+        var failed = status == "Failed";
+        LastRunBadge.Background = (Brush)FindResource(failed ? "ErrTintBrush" : "AccentTintBrush");
+        LastRunBadge.BorderBrush = (Brush)FindResource(ok ? "BadgeBorderBrush" : failed ? "ErrBorderBrush" : "LineStrongBrush");
+        LastRunBadgeText.Foreground = (Brush)FindResource(ok ? "OkBrush" : failed ? "ErrBrush" : "FaintBrush");
     }
 
     private void RefreshResumable(AppState state)
@@ -119,8 +156,14 @@ public partial class OverviewPage : UserControl
                 Style = (Style)FindResource("ListCard"),
                 Margin = new Thickness(0, 0, 0, 6),
                 Cursor = Cursors.Hand,
-                BorderBrush = (Brush)FindResource(selected ? "AccentBrush" : "LineBrush"),
+                BorderBrush = (Brush)FindResource(selected ? "AccentBorderBrush" : "LineBrush"),
+                Background = (Brush)FindResource(selected ? "AccentTintBrush" : "CardAltBrush"),
             };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
             var panel = new StackPanel();
             panel.Children.Add(new TextBlock
             {
@@ -137,8 +180,26 @@ public partial class OverviewPage : UserControl
                 Margin = new Thickness(0, 2, 0, 0),
                 TextWrapping = TextWrapping.Wrap,
             });
-            card.Child = panel;
+            Grid.SetColumn(panel, 0);
+            grid.Children.Add(panel);
+
+            // 行右侧的「继续上次」：和"点这一行"走同一个方法，只填好按钮，不自己发指令。
             var captured = run;
+            var resume = new Button
+            {
+                Content = UiText.ResumeLast,
+                Style = (Style)FindResource("GhostButton"),
+                Height = 28,
+                Padding = new Thickness(12, 0, 12, 0),
+                FontSize = 11,
+                Margin = new Thickness(12, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            resume.Click += (_, _) => SelectResumable(captured);
+            Grid.SetColumn(resume, 1);
+            grid.Children.Add(resume);
+
+            card.Child = grid;
             card.MouseLeftButtonUp += (_, _) => SelectResumable(captured);
             ResumableList.Children.Add(card);
         }
@@ -193,7 +254,7 @@ public partial class OverviewPage : UserControl
         }
 
         LogBox.AppendText($"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
-        LogCountText.Text = $"{LogBox.LineCount} 行";
+        LogCountText.Text = $"共 {LogBox.LineCount} 行";
         LogEmptyHint.Visibility = Visibility.Collapsed;
         // 只有"自动跟随"开着才拽到底部；用户往上翻看旧日志时不该被新行顶走。
         if (_followLog) _logScroll?.ScrollToEnd();
@@ -202,7 +263,7 @@ public partial class OverviewPage : UserControl
     private void ClearLog()
     {
         LogBox.Clear();
-        LogCountText.Text = "0 行";
+        LogCountText.Text = "共 0 行";
         LogEmptyHint.Visibility = Visibility.Visible;
     }
 
