@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 470 项 Core 断言 + 20 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
+| 冒烟测试 | 495 项 Core 断言 + 20 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 470 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 495 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -89,7 +89,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   470 项 Core 断言 + 20 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   495 项 Core 断言 + 20 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray
@@ -118,7 +118,7 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 14. **定时器精度只在 Worker 生命周期内提高**：`timeBeginPeriod(1)` 在启动时设、退出时必然恢复（`timeEndPeriod`），否则 30fps 会被 Sleep 粒度压到 21fps，而常驻高精度会显著费电。
 15. **回放只允许假输入**：回放走 `FakeInputBackend` 并把 `Preflight` 置空——回放绝不能对真实窗口发键；一致性判定用 `kind|A|B` 序列哈希，时间与帧序号不参与，否则永远判不一致。
 16. **中断是“等回来”，暂停是“等到你让我继续”**：窗口最小化 / 窗口消失 / 失焦 / 采集自报故障 → 关口闸门、任务停在节点边界、期间不发任何输入；恢复要求「窗口在前台 + 有一帧新鲜的」连续成立约 200ms 才开闸，开闸代次 +1（中断前的场景结论一律作废）。等待上限默认 120s（`StartTask` 的 `maxInterruptionMs` 可覆盖），超时才以 `interrupted:<原因>` 失败。**只有“没有新帧”不算中断**——WGC 只在画面变化时出帧，静止画面本来就是 0 新帧。这道闸门与开闸条件里的“有一帧新鲜的”只看真帧，**不认采集的确认心跳**：心跳证明的是“画面没变、还看得见”，不是“采集还活着”，拿它开闸会把“采集卡死”掩盖成“一切正常”。
-17. **运行态以持久化存储为准**：`LoadCheckpoints` 的真相是落盘的运行态——默认 SQLite WAL 库 `%LOCALAPPDATA%\XingYuan\worker\runs.db`，`--store=jsonl` 一条命令回退到 `runs/*.jsonl`（回退路径保留 20 万行 / 8MB 上限与 `ledger-too-large` 语义）；内存只是正在写的那半截。SQLite 下没有行数/体积上限，超长运行照样可续。读不全就明确 `ledger-unreadable`，**绝不返回部分步骤**。WAL 提交即事实：`run.end` 与 strict 运行用 `synchronous=FULL`，其余 `NORMAL`（进程被杀不丢已提交事务，掉电最多丢最近事务，且不会留下半条记录）。续跑只跳过「前序已成功且可逆」的步骤——图里只要有一个不可逆步骤，`CanSkip` 恒 false，整条重跑；判断/并行节点需要重算语义，含这类节点的图**整条拒绝**（`resume-unsupported:<节点>`），不许静默从头跑。没有 `run.end` 的台账视为 `interrupted` 且可续。
+17. **运行态以持久化存储为准**：`LoadCheckpoints` 的真相是落盘的运行态——默认 SQLite WAL 库 `%LOCALAPPDATA%\XingYuan\worker\runs.db`，`--store=jsonl` 一条命令回退到 `runs/*.jsonl`（回退路径保留 20 万行 / 8MB 上限与 `ledger-too-large` 语义）；内存只是正在写的那半截。SQLite 下单次运行没有行数与体积上限，超长运行照样可续（历史运行按不变式 22 裁剪）。读不全就明确 `ledger-unreadable`，**绝不返回部分步骤**。WAL 提交即事实：`run.end` 与 strict 运行用 `synchronous=FULL`，其余 `NORMAL`（进程被杀不丢已提交事务，掉电最多丢最近事务，且不会留下半条记录）。续跑只跳过「前序已成功且可逆」的步骤——图里只要有一个不可逆步骤，`CanSkip` 恒 false，整条重跑；判断/并行节点需要重算语义，含这类节点的图**整条拒绝**（`resume-unsupported:<节点>`），不许静默从头跑。没有 `run.end` 的台账视为 `interrupted` 且可续。
 18. **拾取只认视觉模板、每行只点一次**：白名单是 `interact.json` 里的 32×18 模板（不引 OCR，也就没法按名字过滤），分数低于集合阈值（默认 0.82）一律不点——阈值按「点错一行比漏点一行贵」定，实测半遮挡 0.396 会被挡住、异类上界 0.151 留足余量；`guard.*` 这类黑名单名字即使分数最高也不点，只让路给下一条。取到没取到分三档判：低于 0.25 算「这一行空了」、0.25~阈值算「被压住看不清」、过了阈值但换成了别的图标算「下面那行上移顶进来」——只有第一、第三档算取到，第二档既不算数也不挪行号；再不行才看 `loot.` 命中数有没有变多，都不做数字差（没有 OCR 读不到数量）。确认必须看「点击完成之后采到的帧」（留 50ms 余量），否则每一下都会记成没确认、那件东西整局漏掉。同一行点过就不再点，但列表上移后同一行号站着新图标时必须放行——`rows=` 是「当前还在记忆里的行数」，不是点过几件。条带是参考坐标下的单列竖排（默认 `1520,300,380,360,36`），行高取 18 的整数倍，换行后重采样相位才对得上。最小化/丢焦点按 1-2 的中断闸门当暂停，不按 `no-frame` 判死；中断代次一变就清空行号记忆。
 
 19. **剧情跳过只点「模板过阈值」的控件，选项按行号选、不猜语义**：`Dialog` 场景的 4 类控件（`page.body` / `ctl.close` / `ctl.skip` / `ctl.auto` / `option.row`）分数低于阈值一律不点——锚点阈值默认 0.82，场景阈值 0.66；`synthetic-v1` 占位模板在真机上必然掉到阈值以下，所以首版在真机的正确表现就是「一次都不点」并按 `no-controls` 正常收工（fail-closed）。选项没有 OCR，只能按位置：默认第 1 行，`choice=nth:N` 取第 N 个**存在**的行，行不存在退回第 1 行并留 `option-fallback` 痕迹；选项页必须先连续 2 帧 `page.body` 采样哈希一致才点（打字机逐字出现时哈希会抖动）。同一页在同一次中断代次内只点一次，同页最多补点 2 次、间隔 3000ms，全局冷却 ≥400ms；换页或开闸代次 +1 才恢复。优先级 `ctl.close` > 选项 > `ctl.skip` > `ctl.auto`。三种收工都是正常：`no-controls` / `budget` / `timeout`，不许报成失败。`pageHash` 只是去重键、不是进度依据（32×18 采样会撞哈希，撞了只会少点一次）。
@@ -126,6 +126,8 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 20. **库损坏必须降级并留痕，不许静默重置**：开库先 `PRAGMA quick_check`（无条件全扫，不看上次是否正常退出），不通过（或原生库缺失）时禁止删除/重建——把 `runs.db` 连同 `-wal`/`-shm` 改名成 `runs.db.corrupt-<yyyyMMddHHmmss>`（原生库缺失不改名，库本身没坏）、WARN 留痕、`state.storageFallback` 写明原因，并自动回退 JSONL 继续干活。旧 `runs/*.jsonl` 一律只读不删；首次开空库时按每秒预算分批导入并记 `meta.jsonl_import_cursor`（整目录导完才写 `meta.jsonl_imported_at`），重复启动不重复导入。
 
 21. **降级信号必须被消费，数据目录只有一个入口**：`state.storageFallback` 非空时 App 必须在总览页显示常驻黄条（含 `runStorePath`），诊断包 manifest 也要带 `storage` 段——只写进状态快照不算留痕，用户看不见等于没留。诊断时间线优先查库（`events` 表，**查询一律带 `LIMIT`**），读不到才退回内存步骤环并 WARN。Worker 的数据目录由 `--data <目录>` 单一入口决定，单实例 Mutex 跟着数据目录走（否则测试实例与正式实例互踢）；集成场景与探针一律跑临时目录，不写用户正式库。
+
+22. **历史会被裁剪，但可续证据与在跑的时间线不受牵连**：启动时按保留策略删窗口外的运行（默认「最近 2000 次已收尾运行」**且**「最近 90 天」两侧都满足才删），`runs`/`steps`/`events` 同事务级联；顺序固定为「开库 → 导入旧 JSONL → 治理」，反了就会「刚导进来立刻被删」。**未收尾的运行（`has_end=0`，即可续证据）任何策略都删不到**；`events` 另有 20 万行上限、至少留 2000 条，且只删已收尾运行的事件——进行中那次的时间线必须完整。维护自带毫秒预算（默认 250ms），超了就标 `partial` 并**只在确认真有下一批时**才标记，下次启动接着删；任何异常只 WARN 留痕，绝不许把启动拖下水。删掉的页进自由列表被后续写入复用，文件到顶不再涨（不做自动 `VACUUM`：它要独占锁 + 约等体积临时空间，压在启动路径上就是偶发几秒）。日志里 `cc=` / `pages=` / `free=` / `deleted-runs=` 是这件事的可见面。
 
 ## 许可
 
