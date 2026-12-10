@@ -1,0 +1,46 @@
+using System.Windows;
+using System.Windows.Controls;
+
+namespace XingYuan.App.Pages;
+
+/// <summary>
+/// 未接入模块的占位页：只说明这个模块打算做什么，不提供任何可点的功能。
+/// 模块的说明与标签写在这里，导航只负责把名字传进来。
+/// </summary>
+public partial class PlaceholderPage : UserControl
+{
+    public PlaceholderPage() => InitializeComponent();
+
+    /// <summary>按模块名切换内容。</summary>
+    public void Show(string title, string sub)
+    {
+        var meta = Meta(title);
+        TitleText.Text = title;
+        SubText.Text = sub;
+        DescText.Text = meta.Desc;
+
+        TagPanel.Children.Clear();
+        foreach (var tag in meta.Tags)
+        {
+            TagPanel.Children.Add(new Border
+            {
+                Style = (Style)FindResource("AccentChip"),
+                Margin = new Thickness(0, 0, 6, 6),
+                Child = new TextBlock
+                {
+                    Text = tag,
+                    FontSize = 11,
+                    Foreground = (System.Windows.Media.Brush)FindResource("Accent2Brush"),
+                },
+            });
+        }
+    }
+
+    private static (string Desc, string[] Tags) Meta(string title) => title switch
+    {
+        "实时辅助" => ("识别到战斗或剧情时自动接管操作，先做识别与提示，再做自动点击。", new[] { "识别", "提示", "自动点击" }),
+        "地图与路线" => ("按点位与路线库展示地图，支持路线追踪与收藏。", new[] { "地图", "点位", "路线追踪" }),
+        "家园自动化" => ("家园的日常收菜与布置，按计划批次接入。", new[] { "日常", "布置", "计划" }),
+        _ => ("这个模块还在计划里。", Array.Empty<string>()),
+    };
+}

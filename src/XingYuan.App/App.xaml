@@ -3,15 +3,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <!--
-        视觉基调：《蓝色星原：旅谣》的二游工具气质 —— 奶油纸底 + 麦金主色 + 天青辅色 + 衬线标题。
-        颜色、字体、图标几何只在 Themes/Tokens.xaml 定义；控件外观只在 Themes/Controls.xaml 定义。
-        页面里禁止再写裸色值 —— 想让风格统一，先往令牌里加。
+        视觉基调：星原助手的二游工具气质 —— 晨雾蓝底 + 星蓝主色 + 粉金点缀。
+        颜色、字体、图标几何只在 Themes/Tokens.xaml 定义；控件外观在 Themes/Controls.xaml；
+        页面自己用的卡片/开关/输入框在 Themes/Pages.xaml。页面里禁止再写裸色值。
     -->
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Themes/Tokens.xaml" />
                 <ResourceDictionary Source="Themes/Controls.xaml" />
+                <ResourceDictionary Source="Themes/Pages.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

@@ -3,38 +3,37 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        设计令牌 —— 《蓝色星原：旅谣》气质的一套界面原语。
-        依据：游戏本体菜单 = 奶油纸底面 + 半透白圆角面板 + 胶囊页签 + 麦金高亮；
-              剧情/活动页 = 衬线标题 + 金棕细包边 + 菱形星饰 + 天空色点缀。
+        设计令牌 —— 星原助手的界面原语（第一期定稿：星蓝为主 + 粉金点缀）。
+        依据：docs/计划-UI-1-App页面第一期.md 与《设计图-第一期界面（立绘版）》。
         规矩：页面与样式只准引用这里的键，不准在页面里写裸色值，风格才收得住。
         图标一律用可填充几何（Path），不依赖 Segoe MDL2 字形，换机器不会出现豆腐块。
     -->
 
-    <!-- ================= 背景：奶油纸 + 天光 ================= -->
+    <!-- ================= 背景：晨雾蓝 ================= -->
     <LinearGradientBrush x:Key="BgGradientBrush" StartPoint="0,0" EndPoint="0.55,1">
-        <GradientStop Color="#FDFBF4" Offset="0" />
-        <GradientStop Color="#F8F2E4" Offset="0.5" />
-        <GradientStop Color="#F1E9D7" Offset="1" />
+        <GradientStop Color="#F6FAFF" Offset="0" />
+        <GradientStop Color="#EAF2FF" Offset="0.5" />
+        <GradientStop Color="#DFEBFF" Offset="1" />
     </LinearGradientBrush>
-    <SolidColorBrush x:Key="BgBrush" Color="#FDFBF4" />
-    <!-- 标题栏/状态栏：半透纸面，压住背景的星辉 -->
-    <SolidColorBrush x:Key="ChromeBrush" Color="#F4FDFAF2" />
+    <SolidColorBrush x:Key="BgBrush" Color="#EAF2FF" />
+    <!-- 标题栏/状态栏：半透晨雾，压住背景的星辉 -->
+    <SolidColorBrush x:Key="ChromeBrush" Color="#F2F7FAFF" />
 
-    <!-- 星辉光晕：天青（海） + 暖金（麦） —— 旅谣的两组主色 -->
+    <!-- 星辉光晕：星蓝（主） + 粉（点缀） —— 吉祥物与夜空的那两组颜色 -->
     <RadialGradientBrush x:Key="GlowCyanBrush">
-        <GradientStop Color="#33A6D8E6" Offset="0" />
-        <GradientStop Color="#00A6D8E6" Offset="1" />
+        <GradientStop Color="#333D7BFF" Offset="0" />
+        <GradientStop Color="#003D7BFF" Offset="1" />
     </RadialGradientBrush>
     <RadialGradientBrush x:Key="GlowVioletBrush">
-        <GradientStop Color="#38E8CE86" Offset="0" />
-        <GradientStop Color="#00E8CE86" Offset="1" />
+        <GradientStop Color="#30F0689F" Offset="0" />
+        <GradientStop Color="#00F0689F" Offset="1" />
     </RadialGradientBrush>
 
-    <!-- 极淡点阵：纸面上的印刷细点，给纯色底一点"界面感" -->
+    <!-- 极淡点阵：晨雾底上的印刷细点，给纯色底一点"界面感" -->
     <DrawingBrush x:Key="DotPatternBrush" TileMode="Tile" Stretch="None"
                   Viewport="0,0,20,20" ViewportUnits="Absolute">
         <DrawingBrush.Drawing>
-            <GeometryDrawing Brush="#0FA08A5C">
+            <GeometryDrawing Brush="#143D7BFF">
                 <GeometryDrawing.Geometry>
                     <EllipseGeometry Center="1,1" RadiusX="0.8" RadiusY="0.8" />
                 </GeometryDrawing.Geometry>
@@ -43,101 +42,121 @@
     </DrawingBrush>
 
     <!-- ================= 面板 / 分隔 ================= -->
-    <!-- 主卡：几乎不透明的奶油白，保证长文本可读 -->
-    <SolidColorBrush x:Key="CardBrush" Color="#FAFFFCF5" />
-    <!-- 卡片包边：上沿亮、下沿沉，一块"纸"被光压住的感觉（静态渐变，无模糊开销） -->
+    <!-- 主卡：近白，保证长文本可读 -->
+    <SolidColorBrush x:Key="CardBrush" Color="#FAFFFFFF" />
+    <!-- 卡片包边：上沿亮、下沿沉，一块"卡"被光压住的感觉（静态渐变，无模糊开销） -->
     <LinearGradientBrush x:Key="CardBorderGradient" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#D9FFFFFF" Offset="0" />
-        <GradientStop Color="#4DB08A4B" Offset="0.3" />
-        <GradientStop Color="#40A97E42" Offset="1" />
+        <GradientStop Color="#E6FFFFFF" Offset="0" />
+        <GradientStop Color="#293D7BFF" Offset="0.35" />
+        <GradientStop Color="#333D7BFF" Offset="1" />
     </LinearGradientBrush>
-    <!-- 次卡 / 内嵌面板：略深一档，做出"纸面下凹"的层次 -->
-    <SolidColorBrush x:Key="CardAltBrush" Color="#F7FBF3E4" />
-    <SolidColorBrush x:Key="RecessBrush" Color="#F7F0DB" />
-    <SolidColorBrush x:Key="CardBorderBrush" Color="#4DB08A4B" />
-    <SolidColorBrush x:Key="LineBrush" Color="#33B49A6A" />
-    <SolidColorBrush x:Key="LineStrongBrush" Color="#59B08A4B" />
-    <SolidColorBrush x:Key="GlassBrush" Color="#F2FDFAF0" />
-    <SolidColorBrush x:Key="HoverFillBrush" Color="#12C09045" />
-    <SolidColorBrush x:Key="InnerLineBrush" Color="#26C09A55" />
+    <!-- 次卡 / 内嵌面板：浅一档，做出层次 -->
+    <SolidColorBrush x:Key="CardAltBrush" Color="#F5F8FCFF" />
+    <SolidColorBrush x:Key="RecessBrush" Color="#E9F1FF" />
+    <SolidColorBrush x:Key="CardBorderBrush" Color="#293D7BFF" />
+    <SolidColorBrush x:Key="LineBrush" Color="#1F3D7BFF" />
+    <SolidColorBrush x:Key="LineStrongBrush" Color="#403D7BFF" />
+    <SolidColorBrush x:Key="GlassBrush" Color="#F2FFFFFF" />
+    <SolidColorBrush x:Key="HoverFillBrush" Color="#143D7BFF" />
+    <SolidColorBrush x:Key="InnerLineBrush" Color="#1A3D7BFF" />
     <SolidColorBrush x:Key="InnerHighlightBrush" Color="#B3FFFFFF" />
 
-    <!-- ================= 文字：暖墨 ================= -->
-    <SolidColorBrush x:Key="InkBrush" Color="#312E27" />
-    <SolidColorBrush x:Key="DimBrush" Color="#6B6557" />
-    <SolidColorBrush x:Key="FaintBrush" Color="#9A9284" />
-    <SolidColorBrush x:Key="LogBrush" Color="#4C463B" />
+    <!-- ================= 文字：深蓝墨 ================= -->
+    <SolidColorBrush x:Key="InkBrush" Color="#16233F" />
+    <SolidColorBrush x:Key="DimBrush" Color="#4A5B7D" />
+    <SolidColorBrush x:Key="FaintBrush" Color="#8494B0" />
+    <SolidColorBrush x:Key="LogBrush" Color="#2B3A5C" />
 
-    <!-- ================= 强调：麦金为主，天青为辅 ================= -->
-    <SolidColorBrush x:Key="AccentBrush" Color="#AC7B2A" />
-    <SolidColorBrush x:Key="Accent2Brush" Color="#4688AC" />
-    <SolidColorBrush x:Key="SkyBrush" Color="#79C4DB" />
-    <SolidColorBrush x:Key="GoldBrush" Color="#D9B268" />
-    <SolidColorBrush x:Key="OkBrush" Color="#5C9A75" />
-    <SolidColorBrush x:Key="WaitBrush" Color="#BE7F33" />
-    <SolidColorBrush x:Key="ErrBrush" Color="#B24C4C" />
-    <SolidColorBrush x:Key="ErrHoverBrush" Color="#A03F3F" />
-    <SolidColorBrush x:Key="OnAccentBrush" Color="#3A290E" />
+    <!-- ================= 强调：星蓝为主，粉金点缀 ================= -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#3D7BFF" />
+    <SolidColorBrush x:Key="Accent2Brush" Color="#1F4FD8" />
+    <SolidColorBrush x:Key="SkyBrush" Color="#7FB4FF" />
+    <SolidColorBrush x:Key="GoldBrush" Color="#FFC24B" />
+    <!-- 状态三色：永远配文字一起出现，不靠颜色单独表意 -->
+    <SolidColorBrush x:Key="OkBrush" Color="#2DBE8B" />
+    <SolidColorBrush x:Key="WaitBrush" Color="#F5A83C" />
+    <SolidColorBrush x:Key="ErrBrush" Color="#EC5B5B" />
+    <SolidColorBrush x:Key="ErrHoverBrush" Color="#D64848" />
+    <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
+    <!-- 粉金点缀：只用在徽章、吉祥物外环、选中角标这些"少量提亮"的地方 -->
+    <SolidColorBrush x:Key="PinkBrush" Color="#F0689F" />
+    <SolidColorBrush x:Key="PinkDeepBrush" Color="#C4457F" />
+    <SolidColorBrush x:Key="PinkTintBrush" Color="#FFF1F7" />
+    <SolidColorBrush x:Key="CreamBrush" Color="#FFF9F0" />
+    <SolidColorBrush x:Key="GoldDeepBrush" Color="#B8862B" />
 
     <LinearGradientBrush x:Key="AccentGradient" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#D9B268" Offset="0" />
-        <GradientStop Color="#A97A2B" Offset="1" />
+        <GradientStop Color="#4A86FF" Offset="0" />
+        <GradientStop Color="#1F4FD8" Offset="1" />
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="AccentGradientH" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#00A97A2B" Offset="0" />
-        <GradientStop Color="#D9B268" Offset="0.5" />
-        <GradientStop Color="#79C4DB" Offset="1" />
+        <GradientStop Color="#001F4FD8" Offset="0" />
+        <GradientStop Color="#3D7BFF" Offset="0.5" />
+        <GradientStop Color="#7FB4FF" Offset="1" />
     </LinearGradientBrush>
-    <!-- 主操作：游戏"确认键"的麦金渐变 -->
+    <!-- 主操作：星蓝渐变（确认键） -->
     <LinearGradientBrush x:Key="GoldButtonGradient" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#F6E3B4" Offset="0" />
-        <GradientStop Color="#D4A34E" Offset="1" />
+        <GradientStop Color="#4F8BFF" Offset="0" />
+        <GradientStop Color="#2A5FE6" Offset="1" />
     </LinearGradientBrush>
-    <!-- Hero 大标题：古金棕渐变 -->
+    <SolidColorBrush x:Key="AccentBorderBrush" Color="#662A5FE6" />
+    <!-- Hero 大标题：深蓝渐变 -->
     <LinearGradientBrush x:Key="HeroTitleBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#7E5D22" Offset="0" />
-        <GradientStop Color="#B0802C" Offset="1" />
+        <GradientStop Color="#17379E" Offset="0" />
+        <GradientStop Color="#3D7BFF" Offset="1" />
+    </LinearGradientBrush>
+    <!-- 夜空：横幅与吉祥物底板的渐变 -->
+    <LinearGradientBrush x:Key="NightGradientBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#17379E" Offset="0" />
+        <GradientStop Color="#2C5FE0" Offset="0.55" />
+        <GradientStop Color="#63A6FF" Offset="1" />
+    </LinearGradientBrush>
+    <!-- 吉祥物外环：金 -->
+    <LinearGradientBrush x:Key="MascotRingBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FFE08A" Offset="0" />
+        <GradientStop Color="#FFC24B" Offset="0.5" />
+        <GradientStop Color="#B8862B" Offset="1" />
     </LinearGradientBrush>
 
     <!-- 淡染底色（页面只准引用这些键） -->
-    <SolidColorBrush x:Key="AccentTintBrush" Color="#1AB4833E" />
-    <SolidColorBrush x:Key="OkTintBrush" Color="#1A5C9A75" />
-    <SolidColorBrush x:Key="WaitTintBrush" Color="#1ABE7F33" />
+    <SolidColorBrush x:Key="AccentTintBrush" Color="#1A3D7BFF" />
+    <SolidColorBrush x:Key="OkTintBrush" Color="#1A2DBE8B" />
+    <SolidColorBrush x:Key="WaitTintBrush" Color="#1AF5A83C" />
     <!-- 1-10：运行态降级黄条的边框与底纹（正文/图标复用 WaitBrush、WaitTintBrush，不新增第三种琥珀） -->
-    <SolidColorBrush x:Key="WarnBorderBrush" Color="#59BE7F33" />
-    <SolidColorBrush x:Key="WarnSurfaceBrush" Color="#1FBE7F33" />
-    <SolidColorBrush x:Key="Accent2TintBrush" Color="#1A4688AC" />
-    <SolidColorBrush x:Key="SkyTintBrush" Color="#2679C4DB" />
-    <SolidColorBrush x:Key="ErrTintBrush" Color="#14B24C4C" />
-    <SolidColorBrush x:Key="ErrBorderBrush" Color="#66B24C4C" />
-    <SolidColorBrush x:Key="BadgeBgBrush" Color="#1AB4833E" />
-    <SolidColorBrush x:Key="BadgeBorderBrush" Color="#40B4833E" />
-    <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#73B4833E" />
-    <SolidColorBrush x:Key="DashBorderBrush" Color="#40B49A6A" />
-    <SolidColorBrush x:Key="HeroGlowLayerBrush" Color="#55E3C078" />
+    <SolidColorBrush x:Key="WarnBorderBrush" Color="#59F5A83C" />
+    <SolidColorBrush x:Key="WarnSurfaceBrush" Color="#1FF5A83C" />
+    <SolidColorBrush x:Key="Accent2TintBrush" Color="#1A1F4FD8" />
+    <SolidColorBrush x:Key="SkyTintBrush" Color="#267FB4FF" />
+    <SolidColorBrush x:Key="ErrTintBrush" Color="#14EC5B5B" />
+    <SolidColorBrush x:Key="ErrBorderBrush" Color="#66EC5B5B" />
+    <SolidColorBrush x:Key="BadgeBgBrush" Color="#1A3D7BFF" />
+    <SolidColorBrush x:Key="BadgeBorderBrush" Color="#403D7BFF" />
+    <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#733D7BFF" />
+    <SolidColorBrush x:Key="DashBorderBrush" Color="#403D7BFF" />
+    <SolidColorBrush x:Key="HeroGlowLayerBrush" Color="#553D7BFF" />
     <SolidColorBrush x:Key="WhiteOverlayBrush" Color="#FFFFFFFF" />
-    <!-- 亮底上的悬停/按压罩层：暖墨低透明度（白罩层在亮底上看不见） -->
-    <SolidColorBrush x:Key="SlateOverlayBrush" Color="#312E27" />
-    <SolidColorBrush x:Key="NavHoverBrush" Color="#12B4833E" />
-    <SolidColorBrush x:Key="TransparentNavBrush" Color="#00B4833E" />
-    <SolidColorBrush x:Key="ThumbBrush" Color="#4D9A9284" />
-    <SolidColorBrush x:Key="ThumbHoverBrush" Color="#8C6B6557" />
-    <SolidColorBrush x:Key="TooltipBgBrush" Color="#FDFCF8ED" />
+    <!-- 亮底上的悬停/按压罩层：深蓝墨低透明度（白罩层在亮底上看不见） -->
+    <SolidColorBrush x:Key="SlateOverlayBrush" Color="#16233F" />
+    <SolidColorBrush x:Key="NavHoverBrush" Color="#123D7BFF" />
+    <SolidColorBrush x:Key="TransparentNavBrush" Color="#003D7BFF" />
+    <SolidColorBrush x:Key="ThumbBrush" Color="#4D8494B0" />
+    <SolidColorBrush x:Key="ThumbHoverBrush" Color="#8C4A5B7D" />
+    <SolidColorBrush x:Key="TooltipBgBrush" Color="#FFFDFEFF" />
 
-    <!-- Hero 包边：游戏 UI 的"细金包角"，上亮下深 -->
+    <!-- Hero 包边：上亮下深 -->
     <LinearGradientBrush x:Key="HeroBorderBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#B3CDA968" Offset="0" />
+        <GradientStop Color="#B37FB4FF" Offset="0" />
         <GradientStop Color="#66FFFFFF" Offset="0.46" />
-        <GradientStop Color="#99D9B268" Offset="1" />
+        <GradientStop Color="#993D7BFF" Offset="1" />
     </LinearGradientBrush>
 
-    <!-- 导航选中底：麦金横向淡染 -->
+    <!-- 导航选中底：星蓝横向淡染 -->
     <LinearGradientBrush x:Key="NavSelectedBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#1FB4833E" Offset="0" />
-        <GradientStop Color="#00D9B36A" Offset="1" />
+        <GradientStop Color="#1F3D7BFF" Offset="0" />
+        <GradientStop Color="#007FB4FF" Offset="1" />
     </LinearGradientBrush>
 
-    <!-- 极淡斜纹：Hero 右侧底纹（纸纹/布纹） -->
+    <!-- 极淡斜纹：Hero 右侧底纹 -->
     <DrawingBrush x:Key="HatchBrush" TileMode="Tile" Stretch="None"
                   Viewport="0,0,10,10" ViewportUnits="Absolute">
         <DrawingBrush.Drawing>
@@ -146,7 +165,7 @@
                     <LineGeometry StartPoint="0,10" EndPoint="10,0" />
                 </GeometryDrawing.Geometry>
                 <GeometryDrawing.Pen>
-                    <Pen Brush="#0AB49A6A" Thickness="1" />
+                    <Pen Brush="#0A3D7BFF" Thickness="1" />
                 </GeometryDrawing.Pen>
             </GeometryDrawing>
         </DrawingBrush.Drawing>
@@ -158,7 +177,7 @@
     <!-- 衬线标题：游戏标题/剧情页的宋体语汇（本机装有 Noto Serif SC，缺字回退系统宋体，
          末位兜底 YaHei：没有宋体/Noto 的机器上至少不会出现豆腐块） -->
     <FontFamily x:Key="SerifFont">Noto Serif SC, Source Han Serif SC, STSong, SimSun, Microsoft YaHei UI</FontFamily>
-    <!-- 指标数字：衬线数字，纸面仪表盘感 -->
+    <!-- 指标数字：衬线数字，仪表盘感 -->
     <FontFamily x:Key="DisplayFont">Georgia, Noto Serif SC, SimSun, Microsoft YaHei UI</FontFamily>
 
     <!-- ================= 图标几何（24×24 视箱，可填充） ================= -->
@@ -195,7 +214,7 @@
     <!-- 卡片四角"包角"（描边用）：左上角基准，其余三角靠旋转 -->
     <Geometry x:Key="CornerBracket">M0,15 L0,5 Q0,0 5,0 L15,0</Geometry>
 
-    <!-- Hero 卡唯一的柔光（全窗口只用这一处 DropShadowEffect）：暖金 -->
-    <DropShadowEffect x:Key="HeroGlow" Color="#D9B268" BlurRadius="46" ShadowDepth="0" Opacity="0.28" />
+    <!-- Hero 卡唯一的柔光（全窗口只用这一处 DropShadowEffect）：星蓝 -->
+    <DropShadowEffect x:Key="HeroGlow" Color="#3D7BFF" BlurRadius="46" ShadowDepth="0" Opacity="0.22" />
 
 </ResourceDictionary>

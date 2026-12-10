@@ -13,7 +13,7 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 495 项 Core 断言 + 20 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
+| 冒烟测试 | 501 项 Core 断言 + 22 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
 
 ## 构建与运行
 
@@ -51,6 +51,7 @@ $pipe = "XingYuan.Worker." + $env:USERNAME + "." + (Get-Content "$env:LOCALAPPDA
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=config-pause  # 热更新 + 暂停/恢复
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pause-task    # 任务级暂停接续
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pause-natural-end # 没有在跑的任务时 Resume 必须落回空闲（界面计划第十节第一条）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.wgc   # WGC 出帧/ROI/格式热更/降级往返
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.perf  # WGC vs BitBlt 性能对比（需前台可见窗口）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=replay.determinism  # 录制→回放 5 次，校验动作序列一致
@@ -60,6 +61,7 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=interruption.minimize # 最小化→任务等住不失败→还原→自己跑完（“8h 不误点”的自动验收）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=capture.leak          # WGC 启停 10 轮的句柄门禁（≤ 基线+100）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=resume.checkpoint # 断点续跑：失败后带 resumeFrom 重启，前 5 步写 skipped(completed)、从失败那步接着跑
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=resume.realtime   # 声明不支持续跑的实时任务：续跑被拒、状态不变、可续列表不列它（界面计划第十节第二条）
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=chain.sequence    # 一条龙串行：两段各写一份台账、采样期间状态一次不掉回 idle
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=chain.failpolicy  # 段级失败策略：stop 停在失败段、continue 跳过并记 partial:1
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pickup.rows     # 自动拾取：模板/条带参数真的进了任务、结论真的进台账、坏模板与坏参数变成失败理由
@@ -89,7 +91,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   495 项 Core 断言 + 20 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   501 项 Core 断言 + 22 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray

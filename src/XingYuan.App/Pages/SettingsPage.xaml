@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl x:Class="XingYuan.App.Pages.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource UiFont}"
+             FontSize="12"
+             Foreground="{StaticResource InkBrush}">
+
+    <!-- 设置与诊断：左栏设置分组，右栏健康摘要。 -->
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="360" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Margin="0,0,14,0">
+            <StackPanel>
+                <!-- 采集设置 -->
+                <Border Style="{StaticResource PageCard}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="采集设置" />
+                        <TextBlock x:Name="SaveHint" Style="{StaticResource PageLead}" Margin="0,4,0,0"
+                                   Text="改完立即写入本地设置；采集在跑且任务空闲时立即生效。" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Margin="0,14,0,4"
+                                   Text="帧率（1–120，默认 30，运行中可改并立即生效）" />
+                        <TextBox x:Name="FpsBox" Style="{StaticResource FieldBox}" Width="120" HorizontalAlignment="Left"
+                                 LostFocus="OnFpsCommitted" KeyDown="OnFpsKeyDown" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Margin="0,14,0,4" Text="采集方式（任务运行中只读）" />
+                        <WrapPanel x:Name="ModePanel" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Margin="0,14,0,4" Text="像素格式（空闲可改）" />
+                        <WrapPanel x:Name="FormatPanel" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Margin="0,14,0,4" Text="帧池（2–4，空闲可改）" />
+                        <WrapPanel x:Name="PoolPanel" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Margin="0,14,0,4" Text="当前区域（只读）" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="RegionText" Style="{StaticResource PageLead}" VerticalAlignment="Center"
+                                       Text="全屏" />
+                            <Button x:Name="RestoreFullButton" Style="{StaticResource GhostButton}" Margin="10,0,0,0"
+                                    Content="恢复全屏" Click="OnRestoreFullClicked" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 诊断 -->
+                <Border Style="{StaticResource PageCard}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="诊断" />
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button x:Name="ExportButton" Style="{StaticResource PrimaryButton}" Content="导出诊断包"
+                                    Click="OnExportClicked" />
+                            <Button x:Name="OpenFolderButton" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    Content="打开数据目录" Click="OnOpenFolderClicked" />
+                            <Button x:Name="SelfCheckButton" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    Content="采集自检" Click="OnSelfCheckClicked" />
+                        </WrapPanel>
+                        <TextBlock x:Name="DiagResult" Style="{StaticResource PageLead}" Margin="0,10,0,0" Text="--" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 运行台账 -->
+                <Border Style="{StaticResource PageCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="运行台账" />
+                        <TextBlock x:Name="StoreKindText" Style="{StaticResource PageLead}" Margin="0,8,0,0" Text="存储方式 --" />
+                        <TextBlock x:Name="StorePathText" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="路径 --" />
+                        <TextBlock x:Name="StoreFallbackText" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="未降级" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 健康摘要 -->
+        <Border Grid.Column="1" Style="{StaticResource PageCard}" VerticalAlignment="Top">
+            <StackPanel>
+                <TextBlock Style="{StaticResource SectionTitle}" Text="健康摘要" />
+                <Border x:Name="HealthBanner" Style="{StaticResource BannerCard}" Margin="0,10,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="HealthBannerText" Style="{StaticResource PageLead}" Text="--" />
+                </Border>
+                <TextBlock x:Name="HealthFrame" Style="{StaticResource PageLead}" Margin="0,10,0,0" Text="画面尺寸 --" />
+                <TextBlock x:Name="HealthAspect" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="画面比例 --" />
+                <TextBlock x:Name="HealthFps" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="实际帧率 --" />
+                <TextBlock x:Name="HealthDrop" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="累计丢帧 --" />
+                <TextBlock x:Name="HealthMode" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="当前采集方式 --" />
+                <TextBlock x:Name="HealthFallback" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="降级原因 无" />
+                <TextBlock x:Name="HealthCost" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="单帧耗时 --" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

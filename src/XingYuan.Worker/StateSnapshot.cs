@@ -55,7 +55,7 @@ internal static class StateSnapshot
         }
 
         json["resumeFrom"] = tasks.ResumeFrom;
-        json["resumableRuns"] = DescribeResumable(rawStore);
+        json["resumableRuns"] = DescribeResumable(rawStore, tasks);
 
         // 1-9：存储自述进快照。降级（库损坏 / 原生库缺失 → 回退 JSONL）必须能被外部看见，
         // 否则“怎么突然少了几天台账”只能靠翻日志猜。
@@ -70,11 +70,17 @@ internal static class StateSnapshot
     /// 「已正常跑完的不列」这条口径已经由 <see cref="IRunLedgerStore.RecentRuns"/> 两种实现共同保证，
     /// 这里不再重复过滤——重复的判据只会让两处慢慢分叉。
     /// </summary>
-    private static JsonArray DescribeResumable(IRunLedgerStore rawStore)
+    /// <remarks>
+    /// 声明“不支持中间续跑”的任务（拾取 / 剧情跳过）一律不列：它们中途取消时照样写了检查点，
+    /// 列出来就是个点了会被后台拒绝的假承诺（界面计划第十节第二条）。
+    /// </remarks>
+    private static JsonArray DescribeResumable(IRunLedgerStore rawStore, TaskLauncher tasks)
     {
         var runs = new JsonArray();
         foreach (var summary in rawStore.RecentRuns(5))
         {
+            if (!tasks.SupportsResume(summary.Run.TaskId)) continue;
+
             runs.Add(new JsonObject
             {
                 ["runId"] = summary.Run.RunId,

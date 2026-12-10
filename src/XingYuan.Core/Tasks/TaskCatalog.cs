@@ -40,6 +40,15 @@ public sealed class TaskCatalog
 
     public bool Contains(string? id) => !string.IsNullOrEmpty(id) && _modules.ContainsKey(id);
 
+    /// <summary>
+    /// 这个任务支不支持从检查点中间续跑。未注册的 id 一律按“不支持”处理：
+    /// 可续列表宁可少列，也不能列一条点了会被后台拒绝的记录（界面计划第十节第二条）。
+    /// </summary>
+    public bool SupportsResume(string? id) =>
+        !string.IsNullOrEmpty(id)
+        && _modules.TryGetValue(id, out var module)
+        && module.Resume != ResumePolicy.NotResumable;
+
     /// <summary>按 id 建图。返回 false 表示 id 未注册（调用方应回 unknown-task，而不是跑别的任务）。</summary>
     public bool TryBuild(string? id, TaskContext ctx, JsonNode? args, out TaskGraph graph)
     {

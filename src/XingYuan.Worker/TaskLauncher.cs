@@ -94,6 +94,9 @@ internal sealed partial class TaskLauncher
     /// <summary>本次运行从哪份台账续的（没续跑时为 null），供 QueryState 的 resumeFrom 用。</summary>
     public string? ResumeFrom => _resumeFrom;
 
+    /// <summary>这个任务支不支持中间续跑（口径同注册表；可续列表与续跑守门共用）。</summary>
+    public bool SupportsResume(string? taskId) => _catalog.SupportsResume(taskId);
+
     /// <summary>
     /// StartTask 的全部前置检查与启动动作。返回失败时状态已回滚到 idle，
     /// 调用方只管把回包写回去，不用再操心清理。
@@ -136,6 +139,19 @@ internal sealed partial class TaskLauncher
             _store.RunFinished(rejectedRunId, TaskRunStatus.Failed, $"unknown-task:{unknown.TaskId}");
             _log.Warn($"start rejected: unknown-task:{unknown.TaskId}（已注册：{string.Join(", ", _catalog.Ids)}）");
             return WireMessage.Reply(command.RequestId, false, $"unknown-task:{unknown.TaskId}");
+        }
+
+        // 续跑守门：声明“不支持中间续跑”的实时任务（拾取 / 剧情跳过）必须在动状态之前拒绝。
+        // 放在 TryTransition 之前：拒绝后状态一个字都不改，采集也不会被重建（界面计划第十节第二条）。
+        var requestedResumeFrom = command.Data?["resumeFrom"]?.ToString();
+        if (!string.IsNullOrWhiteSpace(requestedResumeFrom))
+        {
+            var blocked = steps.FirstOrDefault(s => !_catalog.SupportsResume(s.TaskId));
+            if (blocked is not null)
+            {
+                _log.Warn($"start rejected: resume-unavailable:not-resumable（{blocked.TaskId}）");
+                return WireMessage.Reply(command.RequestId, false, "resume-unavailable:not-resumable");
+            }
         }
 
         // 脏后端守门：假后端残留（只在收尾超时/断连这类极端路径之后才可能出现）必须明确拒绝，

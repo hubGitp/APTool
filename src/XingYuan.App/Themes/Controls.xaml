@@ -139,7 +139,7 @@
                 <ControlTemplate TargetType="Button">
                     <Grid>
                         <Border x:Name="Bg" CornerRadius="21" Background="{StaticResource GoldButtonGradient}"
-                                BorderBrush="#7FB4833E" BorderThickness="1" />
+                                BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" />
                         <!-- 上沿高光：模拟游戏按钮的"金属包边" -->
                         <Border CornerRadius="20" Margin="1,1,1,0" Background="{StaticResource WhiteOverlayBrush}" Opacity="0.22" />
                         <Border x:Name="Sheen" CornerRadius="21" Background="{StaticResource WhiteOverlayBrush}" Opacity="0" />

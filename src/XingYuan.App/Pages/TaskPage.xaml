@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl x:Class="XingYuan.App.Pages.TaskPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource UiFont}"
+             FontSize="12"
+             Foreground="{StaticResource InkBrush}">
+
+    <!--
+        任务页（三栏）：中栏任务列表 + 右栏详情与设置。
+        常驻提示放在中栏标题下方，不弹窗。
+    -->
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="400" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ================= 中栏：任务列表 ================= -->
+        <Grid Grid.Column="0" Margin="0,0,14,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource PageTitle}" Text="任务" />
+                <TextBlock x:Name="CountText" Style="{StaticResource FieldLabel}" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Text="共 0 项" />
+            </StackPanel>
+            <TextBlock Grid.Row="1" Style="{StaticResource PageLead}" Margin="0,4,0,10"
+                       Text="会模拟鼠标点击，开始前请把游戏切到前台，随时可以停止。" />
+
+            <!-- 筛选标签：只切换列表，不改变右栏选中的任务 -->
+            <WrapPanel x:Name="FilterPanel" Grid.Row="2" Margin="0,0,0,10" />
+
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <StackPanel x:Name="CardList" />
+                    <TextBlock x:Name="EmptyText" Style="{StaticResource EmptyHint}" Margin="0,18,0,0"
+                               Text="该分类下还没有任务" Visibility="Collapsed" />
+                    <Button x:Name="ShowAllButton" Style="{StaticResource GhostButton}" Margin="0,8,0,0"
+                            HorizontalAlignment="Center" Content="看全部" Visibility="Collapsed"
+                            Click="OnShowAllClicked" />
+
+                    <TextBlock Style="{StaticResource GroupLabel}" Text="触发任务（未接入）" Margin="0,16,0,4" />
+                    <StackPanel x:Name="TriggerList" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ================= 右栏：详情与设置 ================= -->
+        <Border Grid.Column="1" Style="{StaticResource PageCard}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <!-- 标题行：主按钮在右；运行中变「停止」，旁边出现「暂停」 -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="DetailTitle" Grid.Column="0" FontSize="16" FontWeight="Bold"
+                                   Foreground="{StaticResource InkBrush}" Text="一键日常（试跑）"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Button x:Name="PauseButton" Grid.Column="1" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                Content="暂停" Click="OnPauseClicked" Visibility="Collapsed" />
+                        <Button x:Name="RunButton" Grid.Column="2" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
+                                Content="开始执行" Click="OnRunClicked" />
+                    </Grid>
+
+                    <TextBlock x:Name="DetailSummary" Style="{StaticResource PageLead}" Margin="0,6,0,0"
+                               MaxHeight="40" TextTrimming="CharacterEllipsis" Text="--" />
+
+                    <!-- 顶部黄字：没找到游戏窗口 / 画面还不可用 / 至少选择一段 -->
+                    <TextBlock x:Name="WarnText" Style="{StaticResource PageLead}" Margin="0,8,0,0"
+                               Foreground="{StaticResource WaitBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+
+                    <Grid Margin="0,16,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource SectionTitle}" Text="设置" VerticalAlignment="Center" />
+                        <Button x:Name="RestoreButton" Grid.Column="1" Style="{StaticResource GhostButton}"
+                                Content="恢复默认" Click="OnRestoreClicked" />
+                    </Grid>
+
+                    <!-- 恢复默认的页内确认条（不弹系统对话框） -->
+                    <Border x:Name="RestoreConfirm" Style="{StaticResource BannerCard}" Margin="0,0,0,8" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource PageLead}" Text="把任务页开关恢复默认值？" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Style="{StaticResource PrimaryButton}" Content="确认恢复" Click="OnRestoreConfirmed" />
+                                <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="取消"
+                                        Click="OnRestoreCancelled" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel x:Name="SwitchList" />
+
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,14,0,12" />
+
+                    <!-- 段进度：按段串行，写"第 1 段／第 2 段"，不写百分比 -->
+                    <TextBlock x:Name="SegmentText" Style="{StaticResource SectionTitle}" Text="段进度" />
+                    <TextBlock x:Name="SegmentDetail" Style="{StaticResource PageLead}" Margin="0,4,0,6" Text="还没有开始" />
+                    <Grid x:Name="SegmentBar" Height="8" Margin="0,0,0,14" Visibility="Collapsed">
+                        <Border Style="{StaticResource ProgressTrack}" />
+                        <Border x:Name="SegmentFill" Style="{StaticResource ProgressFill}" Width="0" />
+                    </Grid>
+
+                    <!-- 最近一次运行：只显示结论、段数；点它跳到总览 -->
+                    <Button x:Name="LastRunButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left" Click="OnLastRunClicked">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="最近一次运行" />
+                            <TextBlock x:Name="LastRunText" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="还没有运行记录" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

@@ -86,6 +86,13 @@ public enum ResumePolicy
     /// 没有 resumeFrom 时运行器明确拒绝（resume-no-checkpoint），绝不静默从头跑。
     /// </summary>
     FromLastCheckpoint = 1,
+
+    /// <summary>
+    /// 明确声明“不支持中间续跑”（实时动作：拾取、剧情跳过）。与默认的 <see cref="FromStart"/> 不同——
+    /// 默认值只表示“没声明”，带 resumeFrom 仍然能续；这个值是硬拒绝：续跑请求一律回
+    /// <c>resume-unavailable:not-resumable</c>，可续列表也不列它（界面计划第十节第二条）。
+    /// </summary>
+    NotResumable = 2,
 }
 
 public sealed record TaskGraph(

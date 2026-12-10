@@ -317,7 +317,9 @@ internal sealed class WorkerHost
                 case Methods.Pause:
                     return _capture.SetPaused(true, command);
                 case Methods.Resume:
-                    return _capture.SetPaused(false, command);
+                    // 没有在跑的任务就落回空闲：暂停中收工的任务会把状态留在 paused，
+                    // 继续后写成 running 会让之后每次 StartTask 都 busy（界面计划第十节第一条）。
+                    return _capture.SetPaused(false, command, _tasks.CurrentTask is not null);
                 case Methods.CapturePreview:
                     // 只回“尺寸/格式/帧龄 + ROI 通道均值”，不回原图字节：
                     // 4MB 的 JSON 管道塞不下整帧，而验收真正需要的是“颜色与几何对不对”。

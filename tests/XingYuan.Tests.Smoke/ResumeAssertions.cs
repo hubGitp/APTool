@@ -23,6 +23,7 @@ internal static class ResumeAssertions
             ZeroStepRunHidden(check, root);
             RunIdFromLine(check, root);
             PlanRules(check);
+            ResumePolicyGate(check);
             WriterClosedAfterEnd(check, root);
             StrictFsyncVisible(check, root);
             ChainParser(check);
@@ -213,6 +214,45 @@ internal static class ResumeAssertions
         var emptyLedger = new RunLedger(ledger.Record, Array.Empty<StepCheckpoint>(), false);
         ResumePlan.TryCreate(seq, emptyLedger, out _, out var whyEmpty);
         check(whyEmpty == "resume-unavailable:no-checkpoints", $"没有检查点时明确拒绝（{whyEmpty}）");
+
+        // 声明“不支持中间续跑”的实时任务：台账里照样有成功步骤，也一律拒绝（界面计划第十节第二条）。
+        var notResumable = new TaskGraph("t.seq", "实时动作", TaskCategory.Realtime, seq.Root,
+            new TaskOptions { Resume = ResumePolicy.NotResumable });
+        ResumePlan.TryCreate(notResumable, ledger, out var blockedPlan, out var whyNotResumable);
+        check(whyNotResumable == "resume-unavailable:not-resumable",
+            $"声明不支持续跑的任务被拒（{whyNotResumable}）");
+        check(blockedPlan is null, "被拒时不给出计划（不会有人在别处拿半份计划去跑）");
+    }
+
+    /// <summary>
+    /// 续跑口径只有一处：注册表按模块声明判断“这个任务支不支持中间续跑”。
+    /// 可续列表与 StartTask 的续跑守门都读它——两处口径分叉就等于又出现一个假承诺。
+    /// </summary>
+    private static void ResumePolicyGate(Action<bool, string> check)
+    {
+        var catalog = new TaskCatalog();
+        catalog.Add(new FakeModule("t.default"));
+        catalog.Add(new FakeModule("t.realtime", ResumePolicy.NotResumable));
+
+        check(catalog.SupportsResume("t.default"), "没声明的任务默认可续");
+        check(!catalog.SupportsResume("t.realtime"), "声明不支持续跑的任务不可续");
+        check(!catalog.SupportsResume("t.unregistered"), "未注册的任务按不可续处理（宁可少列）");
+        check(!catalog.SupportsResume(null), "空任务名按不可续处理");
+    }
+
+    /// <summary>只用来验注册表口径的假模块：建图永远返回一张空图。</summary>
+    private sealed class FakeModule(string id, ResumePolicy resume = ResumePolicy.FromStart) : ITaskModule
+    {
+        public string Id => id;
+
+        public string Name => id;
+
+        public TaskCategory Category => TaskCategory.Utility;
+
+        public ResumePolicy Resume => resume;
+
+        public TaskGraph Build(TaskContext ctx, System.Text.Json.Nodes.JsonNode? args) => new(
+            id, id, TaskCategory.Utility, new SequenceNode("root", Array.Empty<TaskNode>()));
     }
 
     /// <summary>run.end 之后句柄必须已经释放：一条龙会把 run 数放大 5–20 倍，堆着就是泄漏。</summary>

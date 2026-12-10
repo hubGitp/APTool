@@ -235,7 +235,11 @@ internal sealed class CaptureController
     }
 
     /// <summary>暂停/恢复采集（Pause / Resume 命令）。任务级暂停闸门与采集暂停要一起动。</summary>
-    public WireMessage SetPaused(bool paused, WireMessage command)
+    /// <param name="hasRunningTask">
+    /// Resume 时是否还有任务在跑。暂停期间任务可能已经自己收工（收尾时闸门还按着，状态停在 paused），
+    /// 这时再写 running 就成了“没有任务却在运行”，之后 StartTask 的 idle→starting 永远失败（界面计划第十节第一条）。
+    /// </param>
+    public WireMessage SetPaused(bool paused, WireMessage command, bool hasRunningTask = true)
     {
         if (!_switcher.Current.IsRunning)
         {
@@ -252,9 +256,12 @@ internal sealed class CaptureController
         {
             _pause.Resume();
             _switcher.Current.SetPaused(false);
-            // 与拆分前一致：Resume 回 running。写 idle 会让运行中的任务与状态自相矛盾，
-            // 还会让 StartTask 的 idle→starting 迁移成功，在运行中再起任务拆掉采集源。
-            _state.Set(_pause.IsPaused ? WorkerState.Paused : WorkerState.Running);
+            // 有任务在跑才回 running：写成 idle 会让运行中的任务与状态自相矛盾，
+            // 还能让 StartTask 的 idle→starting 迁移成功，在运行中再起任务拆掉采集源。
+            // 没有任务就落回 idle：暂停中收工的任务已经把状态留在 paused，这里必须把它放回空闲。
+            _state.Set(_pause.IsPaused
+                ? WorkerState.Paused
+                : hasRunningTask ? WorkerState.Running : WorkerState.Idle);
         }
 
         _log.Info($"{(paused ? "paused" : "resumed")} by request");

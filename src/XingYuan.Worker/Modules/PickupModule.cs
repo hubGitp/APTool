@@ -19,8 +19,8 @@ namespace XingYuan.Worker.Modules;
 /// </para>
 ///
 /// <para>
-/// 注意 <c>Resume = FromStart</c>：拾取是一次性实时动作，没有“从第 3 步续跑”的意义，
-/// 半途续上的循环反而可能对着已经变了的画面继续点。
+/// 注意 <c>Resume = NotResumable</c>：拾取是一次性实时动作，没有“从第 3 步续跑”的意义，
+/// 半途续上的循环反而可能对着已经变了的画面继续点。声明在这里，可续列表与续跑守门都读它。
 /// </para>
 /// </summary>
 internal sealed class PickupModule : ITaskModule
@@ -30,6 +30,8 @@ internal sealed class PickupModule : ITaskModule
     public string Name => "自动拾取与交互确认";
 
     public TaskCategory Category => TaskCategory.Realtime;
+
+    public ResumePolicy Resume => ResumePolicy.NotResumable;
 
     public TaskGraph Build(TaskContext ctx, JsonNode? args)
     {
@@ -46,7 +48,7 @@ internal sealed class PickupModule : ITaskModule
             new TaskOptions
             {
                 HasIrreversibleSteps = false,
-                Resume = ResumePolicy.FromStart,
+                Resume = Resume,
                 DefaultStepTimeout = options.Timeout,
             });
     }

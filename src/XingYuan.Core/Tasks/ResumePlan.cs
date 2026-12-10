@@ -48,6 +48,14 @@ public sealed class ResumePlan
         plan = null;
         reason = null;
 
+        if (graph.Options?.Resume == ResumePolicy.NotResumable)
+        {
+            // 实时动作（拾取 / 剧情跳过）明确不支持中间续跑：半途续上会对着已经变了的画面继续点。
+            // 放在最前面拒绝，理由也最具体——别让用户以为是台账坏了。
+            reason = "resume-unavailable:not-resumable";
+            return false;
+        }
+
         if (ledger.Record.TaskId != graph.Id)
         {
             // 任务名对不上就是续错任务：宁可拒绝，也不能拿别的任务的步骤去跳过。

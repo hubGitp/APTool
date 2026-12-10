@@ -19,7 +19,8 @@ namespace XingYuan.Worker.Modules;
 /// <c>config-invalid</c> / <c>no-frame</c>。空转收工（<c>no-controls</c>/<c>budget</c>/<c>timeout</c>）不是失败。
 /// </para>
 /// <para>
-/// <c>Resume = FromStart</c>：剧情跳过是实时动作，半途续上会对着已经变了的画面继续点。
+/// <c>Resume = NotResumable</c>：剧情跳过是实时动作，半途续上会对着已经变了的画面继续点。
+/// 声明在这里，可续列表与续跑守门都读它。
 /// </para>
 /// </summary>
 internal sealed class DialogModule : ITaskModule
@@ -29,6 +30,8 @@ internal sealed class DialogModule : ITaskModule
     public string Name => "剧情跳过与选项确认";
 
     public TaskCategory Category => TaskCategory.Realtime;
+
+    public ResumePolicy Resume => ResumePolicy.NotResumable;
 
     public TaskGraph Build(TaskContext ctx, JsonNode? args)
     {
@@ -45,7 +48,7 @@ internal sealed class DialogModule : ITaskModule
             new TaskOptions
             {
                 HasIrreversibleSteps = false,
-                Resume = ResumePolicy.FromStart,
+                Resume = Resume,
                 DefaultStepTimeout = options.Timeout,
             });
     }

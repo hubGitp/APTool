@@ -27,4 +27,11 @@ public interface ITaskModule
     /// 因此建图本身不做任何 IO；<paramref name="args"/> 是 StartTask 的原始参数（业务任务在这里读自己的配置）。
     /// </summary>
     TaskGraph Build(TaskContext ctx, JsonNode? args);
+
+    /// <summary>
+    /// 续跑口径：默认 <see cref="ResumePolicy.FromStart"/>（“没声明”，带 resumeFrom 仍可续）。
+    /// 实时动作覆写成 <see cref="ResumePolicy.NotResumable"/>：建图时的 <see cref="TaskOptions.Resume"/>
+    /// 与可续列表的过滤都读这一个值，声明只写一次，不会两处跑偏。
+    /// </summary>
+    ResumePolicy Resume => ResumePolicy.FromStart;
 }

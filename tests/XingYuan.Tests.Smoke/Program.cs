@@ -1224,9 +1224,12 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         var resumed = await Send(Methods.QueryState);
         var fpsAfterResume = resumed?.Data?["fps"]?.GetValue<double>() ?? 0;
         Check(resumed?.Data?["paused"]?.GetValue<bool>() == false, "paused 标志已清除");
-        // Resume 必须回到 running：写成 idle 会让运行中的任务与状态自相矛盾，
-        // 还能让 StartTask 的 idle→starting 迁移成功，在运行中再起一个任务拆掉采集源。
-        Check(Text(resumed?.Data, "state") == "running", $"Resume 后状态回到 running（{Text(resumed?.Data, "state")}）");
+        // 任务（capture.smoke）到这里早已自己跑完，暂停只是把状态留在 paused。
+        // 没有在跑的任务时 Resume 必须落回 idle：写成 running 就是“没有任务却在运行”，
+        // 之后 StartTask 的 idle→starting 永远失败（界面计划第十节第一条）。
+        // “有任务在跑时 Resume 仍回 running”由 pause-task 场景守着，两条分支各有一条断言。
+        Check(Text(resumed?.Data, "runningTask").Length == 0, "确认此刻没有在跑的任务");
+        Check(Text(resumed?.Data, "state") == "idle", $"无在跑任务时 Resume 落回 idle（{Text(resumed?.Data, "state")}）");
         Check(fpsAfterResume > 0, $"恢复后重新出帧（fps={fpsAfterResume:F1}）");
 
         await Send(Methods.Stop);
@@ -1262,6 +1265,159 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         var done = await Send(Methods.QueryState);
         Check(done?.Data?["lastStatus"]?.GetValue<string>() == "Succeeded", "恢复后任务跑完");
         Check(done?.Data?["state"]?.GetValue<string>() == "idle", "任务结束后回到 idle");
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+
+    else if (scenario == "pause-natural-end")
+    {
+        // 界面计划第十节第一条的回归：没有在跑的任务时 Resume 必须落回空闲，之后能再次启动。
+        // 老毛病的前提是“状态停在 paused 但任务已经收工”——这有两种来法：
+        //   a) 暂停期间任务自己收工（Pause 落在最后一个节点上）；
+        //   b) 任务先跑完、之后才按 Pause（可观察到的状态与 a 完全相同）。
+        // b 是确定性的，先按 b 断言；a 再试几次，命中就追加断言，没命中只记一行说明（不是失败）。
+        Console.WriteLine("scenario: pause-natural-end");
+        using var window = new TestWindow(1280, 720);
+        System.Text.Json.Nodes.JsonObject Start(string taskId) => new()
+        {
+            ["taskId"] = taskId,
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 30,
+        };
+
+        async Task<bool> WaitUntilAsync(Func<System.Text.Json.Nodes.JsonNode?, bool> until, int timeoutMs)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < timeoutMs)
+            {
+                var probe = await Send(Methods.QueryState, null, 5000);
+                if (until(probe?.Data)) return true;
+                await Task.Delay(100);
+            }
+
+            return false;
+        }
+
+        // b) 任务跑完 → Pause → 状态停在 paused 且没有在跑的任务。
+        var first = await Send(Methods.StartTask, Start("capture.longrun"));
+        Check(first?.Error is null, $"启动长跑任务（{first?.Error}）");
+        var ended = await WaitUntilAsync(
+            d => Text(d, "runningTask").Length == 0 && Text(d, "lastStatus") == "Succeeded", 15000);
+        Check(ended, "任务已自己跑完");
+        var pause = await Send(Methods.Pause);
+        Check(pause?.Error is null, $"Pause 被接受（{pause?.Error}）");
+        var paused = await Send(Methods.QueryState);
+        Check(Text(paused?.Data, "state") == "paused", $"暂停后状态为 paused（{Text(paused?.Data, "state")}）");
+        Check(Text(paused?.Data, "runningTask").Length == 0, "此刻没有在跑的任务");
+
+        var resume = await Send(Methods.Resume);
+        Check(resume?.Error is null, $"Resume 被接受（{resume?.Error}）");
+        Check(Text(resume?.Data, "state") == "idle", $"Resume 后状态落回 idle（{Text(resume?.Data, "state")}）");
+        var afterResume = await Send(Methods.QueryState);
+        Check(Text(afterResume?.Data, "state") == "idle", $"QueryState 也是 idle（{Text(afterResume?.Data, "state")}）");
+
+        var again = await Send(Methods.StartTask, Start("capture.smoke"));
+        Check(again?.Error is null, $"能再次启动（{again?.Error}）");
+        await Send(Methods.Stop);
+        await Task.Delay(600);
+
+        // a) 真正“暂停期间收工”：Pause 要落在最后一个节点那一拍（8 步 × 250ms ≈ 2s）。
+        // 落早了任务停在节点边界不会结束，落晚了就是 b。逐个延时试，命中才断言。
+        var hit = false;
+        for (var delayMs = 1300; delayMs <= 2300 && !hit; delayMs += 100)
+        {
+            var start = await Send(Methods.StartTask, Start("capture.longrun"));
+            if (start?.Error is not null)
+            {
+                await Send(Methods.Stop);
+                await Task.Delay(500);
+                continue;
+            }
+
+            await Task.Delay(delayMs);
+            await Send(Methods.Pause);
+            hit = await WaitUntilAsync(
+                d => Text(d, "runningTask").Length == 0 && Text(d, "state") == "paused", 3000);
+            if (!hit)
+            {
+                await Send(Methods.Stop);
+                await Task.Delay(600);
+            }
+        }
+
+        if (hit)
+        {
+            var resumeMid = await Send(Methods.Resume);
+            Check(resumeMid?.Error is null, $"暂停中收工后 Resume 被接受（{resumeMid?.Error}）");
+            Check(Text(resumeMid?.Data, "state") == "idle",
+                $"暂停中收工后 Resume 落回 idle（{Text(resumeMid?.Data, "state")}）");
+            var restart = await Send(Methods.StartTask, Start("capture.smoke"));
+            Check(restart?.Error is null, $"暂停中收工后能再次启动（{restart?.Error}）");
+        }
+        else
+        {
+            Console.WriteLine("  note  本轮没撞上「暂停期间收工」那一拍（b 已覆盖同一状态契约，不判失败）");
+        }
+
+        await Send(Methods.Stop);
+        await Task.Delay(500);
+    }
+
+    else if (scenario == "resume.realtime")
+    {
+        // 界面计划第十节第二条的回归：声明“不支持中间续跑”的实时任务，
+        // 续跑请求必须被明确拒绝，状态一个字都不改，可续列表里也不许出现它。
+        Console.WriteLine("scenario: resume.realtime");
+        using var window = new TestWindow(1280, 720);
+        var templates = PickupFixtures.WriteTemplates(Path.Combine(Path.GetTempPath(), "xy-pickup", "interact.json"));
+        var start = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "pickup.rows",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 15,
+            ["templates"] = templates,
+            ["maxRounds"] = 4000,
+            ["maxClicks"] = 2,
+            ["delayMs"] = 50,
+        }, 20000);
+        Check(start?.Error is null, $"启动实时任务（{start?.Error}）");
+        var runId = Text(start?.Data, "runId");
+        Check(runId.Length > 0, $"拿到 runId（{runId}）");
+        await Task.Delay(1500);
+
+        // 中途取消：这就是老毛病里“中途取消时仍写了检查点”的那种运行。
+        await Send(Methods.Stop, null, 20000);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 10000)
+        {
+            var probe = await Send(Methods.QueryState, null, 5000);
+            if (Text(probe?.Data, "state") is not ("running" or "starting")) break;
+            await Task.Delay(100);
+        }
+
+        var before = await Send(Methods.QueryState);
+        var stateBefore = Text(before?.Data, "state");
+        var listed = before?.Data?["resumableRuns"] as System.Text.Json.Nodes.JsonArray;
+        var leaked = listed?.Any(r => Text(r, "taskId") == "pickup.rows") == true;
+        Check(!leaked, $"可续列表里没有实时任务（{listed?.Count ?? 0} 条）");
+
+        var resume = await Send(Methods.StartTask, new System.Text.Json.Nodes.JsonObject
+        {
+            ["taskId"] = "pickup.rows",
+            ["hwnd"] = $"0x{window.Handle:X}",
+            ["captureMode"] = "Wgc",
+            ["targetFps"] = 15,
+            ["templates"] = templates,
+            ["resumeFrom"] = runId,
+        }, 20000);
+        Check(resume?.Error == "resume-unavailable:not-resumable", $"续跑被明确拒绝（{resume?.Error}）");
+
+        var after = await Send(Methods.QueryState);
+        Check(Text(after?.Data, "state") == stateBefore, $"状态没被改（{Text(after?.Data, "state")}）");
+        Check(Text(after?.Data, "runningTask").Length == 0, "没有任务被偷偷拉起来");
 
         await Send(Methods.Stop);
         await Task.Delay(500);

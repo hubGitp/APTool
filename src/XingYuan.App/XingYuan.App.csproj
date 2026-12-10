@@ -21,6 +21,12 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
 
+  <!-- 吉祥物立绘：作为资源打进程序集，页面用相对 URI 引用（pack://application:,,,/Assets/…）。 -->
+  <ItemGroup>
+    <Resource Include="Assets\mascot-bust.png" />
+    <Resource Include="Assets\mascot-figure.png" />
+  </ItemGroup>
+
   <!--
     App 通过 BaseDirectory 找 Worker.exe：构建和发布都必须把它放到同一个目录，
     否则“启动 Worker”在打包后必然抛 FileNotFoundException（Phase 0 评审 P0-3）。
