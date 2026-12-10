@@ -33,6 +33,7 @@ internal sealed partial class TaskLauncher
     private readonly RunOwnership _ownership;
     private readonly InterruptionGate? _interruption;
     private readonly Func<SceneObservation?>? _observation;
+    private readonly Func<PositionSnapshot> _position;
     private readonly IRunLedgerStore _rawStore;
     private readonly TaskChainRunner _chain;
 
@@ -60,7 +61,8 @@ internal sealed partial class TaskLauncher
         PauseToken pause,
         RunOwnership ownership,
         InterruptionGate? interruption,
-        Func<SceneObservation?>? observation = null)
+        Func<SceneObservation?>? observation = null,
+        Func<PositionSnapshot>? position = null)
     {
         _log = log;
         _switcher = switcher;
@@ -76,6 +78,7 @@ internal sealed partial class TaskLauncher
         _ownership = ownership;
         _interruption = interruption;
         _observation = observation;
+        _position = position ?? (() => PositionSnapshot.Unknown);
 
         // 输入守门：每次发键/点击前确认目标窗口仍在前台且客户区几何没变。
         // 不做这一步，游戏失焦时点击会落到桌面/别的窗口上（本机实测能点开开始菜单）。
@@ -326,7 +329,7 @@ internal sealed partial class TaskLauncher
     }
 
     private TaskContext NewContext(string runId, ResumePlan? plan) => new(
-        runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause,
+        runId, _switcher.Current, _input, _store, _log, _position, _pause,
         _interruption, _observation, plan);
 
     /// <summary>

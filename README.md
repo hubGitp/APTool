@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 835 项 Core 断言 + 22 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
+| 冒烟测试 | 954 项 Core 断言 + 23 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite / teleport.go）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 835 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 954 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -66,6 +66,7 @@ tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=chain.failpolicy  # 段级失败策略：stop 停在失败段、continue 跳过并记 partial:1
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=pickup.rows     # 自动拾取：模板/条带参数真的进了任务、结论真的进台账、坏模板与坏参数变成失败理由
 tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=dialog.skip     # 剧情跳过：桌面上没有过阈值的控件时一次都不点（fail-closed），锚点缺失/写坏/缺控件/坏参数各成一条失败理由
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe $pipe --scenario=teleport.go   # 1-7 传送全流程：锁定输入进任务、每条失败理由对上、绝不自动重跑、不可逆动作一次不点
 ```
 
 集成场景依赖 Worker 的任务：`capture.smoke` 是产品功能、常驻注册（只验帧、不发输入），`capture.longrun` / `demo.actions`
@@ -91,7 +92,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   835 项 Core 断言 + 22 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   954 项 Core 断言 + 23 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray
@@ -130,6 +131,10 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 21. **降级信号必须被消费，数据目录只有一个入口**：`state.storageFallback` 非空时 App 必须在总览页显示常驻黄条（含 `runStorePath`），诊断包 manifest 也要带 `storage` 段——只写进状态快照不算留痕，用户看不见等于没留。诊断时间线优先查库（`events` 表，**查询一律带 `LIMIT`**），读不到才退回内存步骤环并 WARN。Worker 的数据目录由 `--data <目录>` 单一入口决定，单实例 Mutex 跟着数据目录走（否则测试实例与正式实例互踢）；集成场景与探针一律跑临时目录，不写用户正式库。
 
 22. **历史会被裁剪，但可续证据与在跑的时间线不受牵连**：启动时按保留策略删窗口外的运行（默认「最近 2000 次已收尾运行」**且**「最近 90 天」两侧都满足才删），`runs`/`steps`/`events` 同事务级联；顺序固定为「开库 → 导入旧 JSONL → 治理」，反了就会「刚导进来立刻被删」。**未收尾的运行（`has_end=0`，即可续证据）任何策略都删不到**；`events` 另有 20 万行上限、至少留 2000 条，且只删已收尾运行的事件——进行中那次的时间线必须完整。维护自带毫秒预算（默认 250ms），超了就标 `partial` 并**只在确认真有下一批时**才标记，下次启动接着删；任何异常只 WARN 留痕，绝不许把启动拖下水。删掉的页进自由列表被后续写入复用，文件到顶不再涨（不做自动 `VACUUM`：它要独占锁 + 约等体积临时空间，压在启动路径上就是偶发几秒）。日志里 `cc=` / `pages=` / `free=` / `deleted-runs=` 是这件事的可见面。
+
+23. **地图定位只有一个出口，标定不可信就闭嘴**：小地图定位走 `MinimapLocator`（纯函数：帧进、坐标出），标定只从 `LocatorCalibration`（自带 checksum 与残差上限）来；标定缺失/版本不对/残差超限一律 fail-closed 报具名原因，绝不返回“大概在这”。缩放、旋转、小地图 ROI 三件事必须同一份标定说了算——真机标定尚未做，交付包里是能读、能校验、但一定判不可用的占位（`map-package-missing` 那类具名原因，不许猜）。
+
+24. **传送是不可逆动作，只允许点一次**：`TeleportJob` 起跑先 fail-closed 校验（地图包 + 源哈希是否漂移 → 锚点 → 模板 → 会话是不是真的在地图上），全部过关才动手；确认按钮点一次即落 `StepConfirm` 并声明 `HasIrreversibleSteps`，于是整条不续跑（`resume-unavailable:not-resumable`），失败只报原因、**绝不自动重试**。选中传送点靠模板 id 命名约定（`tp.<节点>`，`guard.*` 黑名单），不靠 OCR 猜名字。
 
 ## 许可
 

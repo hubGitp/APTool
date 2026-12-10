@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using XingYuan.Core.Frames;
@@ -181,6 +182,81 @@ public sealed class InteractTemplateSet
         return result;
     }
 
+    /// <summary>
+    /// 在参考系矩形内按步长滑窗扫描（传送地图这类二维散布的图标用；<see cref="Scan"/> 只支持单列条带）。
+    ///
+    /// 契约：① 步长必须落在 [窗口短边/2, 窗口短边]，非法抛 <see cref="ScanGridException"/>；
+    /// ② 窗口与 region 边缘相交不足 100% 的不采（被视口裁掉一半的图标分数不可信，点了会点偏）；
+    /// ③ 每窗取最高分模板，低于 <paramref name="minScore"/> 的窗口不留；**一个都没过时回一条最高分**，
+    /// 让策略层能报具名的低分理由，又不至于把 1320 个窗口全倒给上层；
+    /// ④ 超耗时上界抛 <see cref="ScanTimeoutException"/>（不变式 4：只在事件驱动时扫，不进 30fps 热路径）。
+    /// </summary>
+    public IReadOnlyList<RegionCandidate> ScanRegion(
+        FrameBuffer frame, RectI region, int stepX, int stepY, double minScore,
+        RectI? window = null, int budgetMs = TeleportScanLimits.DefaultBudgetMs, double minScoreGap = 0)
+    {
+        var size = window ?? new RectI(0, 0, TeleportScanLimits.DefaultWindowWidth, TeleportScanLimits.DefaultWindowHeight);
+        if (!TeleportScanLimits.IsValidStep(stepX, stepY, size.Width, size.Height))
+        {
+            throw new ScanGridException($"step={stepX}x{stepY} window={size.Width}x{size.Height}");
+        }
+
+        if (_templates.Count == 0 || frame.Meta.Width <= 0 || frame.Meta.Height <= 0)
+        {
+            return Array.Empty<RegionCandidate>();
+        }
+
+        var hits = new List<RegionCandidate>();
+        var best = default(RegionCandidate);
+        var bestScore = double.NegativeInfinity;
+        var scanned = 0;
+        var clock = Stopwatch.StartNew();
+        Span<byte> sample = stackalloc byte[SceneAnchorSet.GridWidth * SceneAnchorSet.GridHeight];
+
+        for (var y = region.Y; y + size.Height <= region.Y + region.Height; y += stepY)
+        {
+            for (var x = region.X; x + size.Width <= region.X + region.Width; x += stepX)
+            {
+                var win = new RectI(x, y, size.Width, size.Height);
+                SceneAnchorSet.SampleInto(frame, win, sample);
+                InteractTemplate? hit = null;
+                var score = double.NegativeInfinity;
+                var runnerUp = double.NegativeInfinity;
+                foreach (var template in _templates)
+                {
+                    var value = SceneAnchorSet.Similarity(sample, template.Gray, template.Mean, template.Std);
+                    if (value <= score)
+                    {
+                        runnerUp = Math.Max(runnerUp, value);
+                        continue;
+                    }
+
+                    runnerUp = score;
+                    score = value;
+                    hit = template;
+                }
+
+                scanned++;
+                if (scanned % TeleportScanLimits.BudgetCheckEvery == 0 && clock.ElapsedMilliseconds > budgetMs)
+                    throw new ScanTimeoutException(scanned, clock.ElapsedMilliseconds, budgetMs);
+
+                if (hit is null || score - runnerUp < minScoreGap) continue;
+                var candidate = new RegionCandidate(hit.Id, score, win);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = candidate;
+                }
+
+                if (score >= minScore) hits.Add(candidate);
+
+            }
+        }
+
+        if (hits.Count == 0 && bestScore > double.NegativeInfinity) hits.Add(best);
+        return hits;
+    }
+
     public string ToJson()
     {
         var templates = new JsonArray();
@@ -283,4 +359,65 @@ public sealed class InteractTemplateSet
 
         return set;
     }
+}
+/// <summary>
+/// 二维区域滑窗的一次命中：命中的模板 id、分数、窗口在参考系里的矩形。
+/// 窗口中心同时给出参考系与帧内像素两套坐标，避免调用方各算一份。
+/// </summary>
+public readonly record struct RegionCandidate(string TemplateId, double Score, RectI Window)
+{
+    public Vec2 ReferenceCenter => new(Window.X + Window.Width / 2.0, Window.Y + Window.Height / 2.0);
+
+    public Vec2 FrameCenter(FrameMeta meta) => new(
+        ReferenceCenter.X * meta.Width / SceneAnchorSet.ReferenceWidth,
+        ReferenceCenter.Y * meta.Height / SceneAnchorSet.ReferenceHeight);
+}
+
+/// <summary>区域滑窗的步长与预算约束（不变式：步长 ≥ 图标短边一半、≤ 图标短边，否则会重复计数或漏检）。</summary>
+public static class TeleportScanLimits
+{
+    /// <summary>滑窗参考尺寸（1920×1080 口径）。传送点图标在参考系里约 44~48 px。</summary>
+    public const int DefaultWindowWidth = 48;
+
+    public const int DefaultWindowHeight = 44;
+
+    /// <summary>单次全屏扫描的耗时上界（毫秒）。超界报 <c>scan-timeout</c>，绝不硬等。</summary>
+    public const int DefaultBudgetMs = 400;
+
+    /// <summary>预算检查的窗口间隔：每 64 窗看一次表，避免每窗读时钟把预算本身吃掉。</summary>
+    public const int BudgetCheckEvery = 64;
+
+    public const string ScanGridInvalid = "scan-grid-invalid";
+
+    public const string ScanTimeout = "scan-timeout";
+
+    /// <summary>步长合法区间 = [窗口短边/2, 窗口短边]。非法直接抛，不进扫描循环。</summary>
+    public static bool IsValidStep(int stepX, int stepY, int windowWidth, int windowHeight)
+    {
+        var shortSide = Math.Min(windowWidth, windowHeight);
+        var minStep = Math.Max(2, (shortSide + 1) / 2);
+        return stepX >= minStep && stepX <= shortSide && stepY >= minStep && stepY <= shortSide;
+    }
+}
+
+/// <summary>扫描步长越界。<see cref="Reason"/> 就是台账里的失败原因字面量。</summary>
+public sealed class ScanGridException(string detail)
+    : Exception($"{TeleportScanLimits.ScanGridInvalid}:{detail}")
+{
+    public string Reason => TeleportScanLimits.ScanGridInvalid;
+
+    public string Detail { get; } = detail;
+}
+
+/// <summary>单次扫描超耗时上界。<see cref="Reason"/> 就是台账里的失败原因字面量。</summary>
+public sealed class ScanTimeoutException(int windows, long elapsedMs, int budgetMs)
+    : Exception($"{TeleportScanLimits.ScanTimeout}:{elapsedMs}ms/{budgetMs}ms ({windows} 窗)")
+{
+    public string Reason => TeleportScanLimits.ScanTimeout;
+
+    public int Windows { get; } = windows;
+
+    public long ElapsedMs { get; } = elapsedMs;
+
+    public int BudgetMs { get; } = budgetMs;
 }

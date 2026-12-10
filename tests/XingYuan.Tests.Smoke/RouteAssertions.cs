@@ -40,7 +40,7 @@ internal static class RouteAssertions
         for (var z = 0; z < 100; z++) walled.SetWalkable(50, z, false);
         var blocked = Route("r-blocked", Seg("s1", P("far", 90, 50)));
         var walledRun = Simulate(new RouteExecutor(blocked, walled, new RouteExecutorOptions { MaxReplans = 1 }), new Vec2(10, 50));
-        check(walledRun.Decisions[^1].Status == RouteRunStatus.Failed && walledRun.Decisions[^1].Reason == "no-path",
+        check(walledRun.Decisions.Count == 1 && walledRun.Decisions[0].Status == RouteRunStatus.Failed && walledRun.Decisions[0].Reason == "no-path",
             $"墙后目标报 no-path（{walledRun.Decisions[^1].Reason} / 重规划 {walledRun.Decisions[^1].Replans} 次）");
 
         // 5. 飞行段：同一张被墙隔断的图，飞行段直线飞过去，不会被墙挡住

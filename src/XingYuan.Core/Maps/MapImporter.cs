@@ -163,6 +163,33 @@ public static class MapImporter
         return issues;
     }
 
+    /// <summary>校验并读取随包地图，解析的字节与校验的字节相同。</summary>
+    public static MapPackage LoadPublished(string outputRoot, string mapId)
+    {
+        if (string.IsNullOrWhiteSpace(mapId) || mapId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || mapId is "." or ".." || mapId.Contains('/') || mapId.Contains('\\'))
+            throw new FormatException("invalid map id");
+
+        var file = mapId + ".json";
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(outputRoot, ManifestFileName)));
+        var matches = (manifest?["maps"] as JsonArray)?.OfType<JsonObject>()
+            .Where(map => map["map"]?.GetValue<string>() == mapId && map["file"]?.GetValue<string>() == file)
+            .Take(2).ToArray();
+        var path = Path.Combine(outputRoot, file);
+        if (matches is not { Length: 1 })
+            throw new MapSourceException("package-drift", path, "发布清单缺少唯一的地图条目");
+
+        var bytes = File.ReadAllBytes(path);
+        var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        if (matches[0]["sha256"]?.GetValue<string>() != actual)
+            throw new MapSourceException("package-drift", path, "产物哈希与发布清单不一致");
+
+        var package = MapPackage.Parse(System.Text.Encoding.UTF8.GetString(bytes), path);
+        if (package.MapId != mapId)
+            throw new MapSourceException("package-drift", path, "地图标识与发布清单不一致");
+        return package;
+    }
+
     /// <summary>从产物目录读回一张图。</summary>
     public static MapPackage Load(string outputRoot, string mapId)
     {

@@ -15,6 +15,9 @@ namespace XingYuan.Worker;
 /// </summary>
 internal sealed class RecordingController
 {
+    private const long RecordingByteLimit = 2L * 1024 * 1024 * 1024;
+    private const long FreeSpaceReserve = 256L * 1024 * 1024;
+
     private readonly AgentLog _log;
     private readonly CaptureSwitcher _switcher;
     private readonly InputArbiter _input;
@@ -135,10 +138,18 @@ internal sealed class RecordingController
     private void RecordLoop(RecordingWriter writer)
     {
         var lastTicks = 0L;
+        var nextSpaceCheck = 0L;
+        string? reason = null;
         while (_recording)
         {
             try
             {
+                if (writer.WriteFailed)
+                {
+                    reason = "record-write-failed";
+                    break;
+                }
+
                 if (_switcher.Current.TryGetLatest(out var lease))
                 {
                     using (lease)
@@ -146,6 +157,24 @@ internal sealed class RecordingController
                         if (lease.Meta.TimestampTicks != lastTicks)
                         {
                             lastTicks = lease.Meta.TimestampTicks;
+                            var frameBytes = (long)lease.Meta.Stride * lease.Meta.Height;
+                            if (writer.PixelBytes + frameBytes > RecordingByteLimit)
+                            {
+                                reason = "record-size-limit";
+                                break;
+                            }
+
+                            if (Environment.TickCount64 >= nextSpaceCheck)
+                            {
+                                nextSpaceCheck = Environment.TickCount64 + 1000;
+                                var volume = new DriveInfo(Path.GetPathRoot(writer.Directory)!);
+                                if (volume.AvailableFreeSpace < FreeSpaceReserve + frameBytes)
+                                {
+                                    reason = "record-low-space";
+                                    break;
+                                }
+                            }
+
                             if (writer.TryAppendFrame(lease.Meta, lease.Span))
                             {
                                 _lastPublishedSeq = writer.FrameCount;
@@ -153,7 +182,7 @@ internal sealed class RecordingController
                             else
                             {
                                 // 几何/格式变了：继续录只会录进废数据，直接停下并留痕。
-                                _log.Warn("录制的帧格式与录制头不一致，停止录制");
+                                reason = "record-frame-format-changed";
                                 break;
                             }
                         }
@@ -162,11 +191,23 @@ internal sealed class RecordingController
             }
             catch (Exception ex)
             {
-                _log.Warn($"record loop: {ex.Message}");
+                writer.Invalidate();
+                reason = $"record-write-failed:{ex.GetType().Name}";
+                break;
             }
 
             Thread.Sleep(10);
         }
+
+        if (reason is null) return;
+        _log.Warn($"录制提前结束：{reason}");
+        _ = Task.Run(() =>
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_recorder, writer)) StopForShutdownCore();
+            }
+        });
     }
 
     /// <summary>停止录制并收尾（RecordStop 命令）。</summary>
@@ -199,9 +240,10 @@ internal sealed class RecordingController
         {
             return WireMessage.Reply(command.RequestId, false, $"record-close-failed:{ex.Message}");
         }
-
-        // 谁装谁拆：装饰器是我们装上去的，租约也是在它上面发的，收回它不需要征求租约同意。
-        TryRestoreInstalled("录制收尾时");
+        finally
+        {
+            TryRestoreInstalled("录制收尾时");
+        }
 
         _log.Info($"recording stopped: frames={meta.FrameCount} actions={meta.ActionCount} dir={writer.Directory}");
         return WireMessage.Reply(command.RequestId, true, null, new JsonObject
@@ -233,7 +275,7 @@ internal sealed class RecordingController
         _recording = false;
         _recordThread?.Join(TimeSpan.FromSeconds(2));
         _recordThread = null;
-        try { _recorder.Close(); } catch { /* 停止路径不能因为录制报错而中断 */ }
+        try { _recorder.Close(); } catch (Exception ex) { _log.Warn($"录制未完成：{ex.Message}"); }
         _recorder = null;
         TryRestoreInstalled("录制停止时");
     }

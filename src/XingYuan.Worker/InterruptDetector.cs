@@ -105,6 +105,8 @@ internal sealed class InterruptDetector
     }
 
     /// <summary>QueryState / 诊断包里的中断字段。</summary>
+    public bool IsBlocked => _gate.IsClosed;
+
     public JsonObject DescribeFields() => new()
     {
         ["interrupted"] = _gate.IsClosed,

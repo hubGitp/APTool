@@ -11,11 +11,32 @@ namespace XingYuan.Core.Vision;
 /// </summary>
 public static class Coordinates
 {
+    /// <summary>
+    /// 帧像素 → 客户区屏幕坐标。content ≠ client（缩放/DPI）时按比例换算，绝不静默偏移；
+    /// 尺寸一致时就是纯平移，与原行为完全一致。
+    /// </summary>
     public static Vec2 FrameToScreen(FrameMeta meta, double px, double py)
-        => new(meta.ClientRect.X + px, meta.ClientRect.Y + py);
+        => new(meta.ClientRect.X + px * ContentScaleX(meta), meta.ClientRect.Y + py * ContentScaleY(meta));
 
     public static Vec2 FrameToScreen(RectI clientRect, double px, double py)
         => new(clientRect.X + px, clientRect.Y + py);
+
+    /// <summary>内容 → 客户区的横向/纵向比例（尺寸非法时按 1:1）。</summary>
+    public static double ContentScaleX(FrameMeta meta)
+        => meta.Width <= 0 ? 1 : meta.ClientRect.Width / (double)meta.Width;
+
+    public static double ContentScaleY(FrameMeta meta)
+        => meta.Height <= 0 ? 1 : meta.ClientRect.Height / (double)meta.Height;
+
+    /// <summary>
+    /// content ≠ client 的具名原因（差 ≤ 1px 视为一致）。只用于台账与状态展示：
+    /// 换算已按比例做掉，这里不返回失败，也不静默当成客户区坐标。
+    /// </summary>
+    public static string? ContentClientMismatch(FrameMeta meta, int tolerance = 1)
+        => Math.Abs(meta.Width - meta.ClientRect.Width) <= tolerance
+           && Math.Abs(meta.Height - meta.ClientRect.Height) <= tolerance
+            ? null
+            : $"content-client-mismatch:{meta.Width}x{meta.Height} vs {meta.ClientRect.Width}x{meta.ClientRect.Height}";
 
     /// <summary>屏幕坐标反推帧内像素（做“鼠标是否悬停在按钮上”这类自检时用）。</summary>
     public static Vec2 ScreenToFrame(RectI clientRect, double sx, double sy)

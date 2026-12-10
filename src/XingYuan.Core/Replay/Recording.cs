@@ -115,6 +115,7 @@ public sealed class RecordingWriter : IDisposable
     private int _frames;
     private int _actionCount;
     private bool _closed;
+    private volatile bool _writeFailed;
 
     private RecordingWriter(string directory, int width, int height, int stride, PixelFormat format, RectI clientRect)
     {
@@ -132,6 +133,8 @@ public sealed class RecordingWriter : IDisposable
     public string Directory => _directory;
 
     public int FrameCount { get { lock (_gate) return _frames; } }
+    public bool WriteFailed => _writeFailed;
+    public long PixelBytes { get { lock (_gate) return _pixels.Position; } }
 
     public int ActionCount { get { lock (_gate) return _actionCount; } }
 
@@ -181,9 +184,14 @@ public sealed class RecordingWriter : IDisposable
     {
         lock (_gate)
         {
-            if (_closed) return;
-            _actionCount++;
-            _actions.WriteLine(JsonSerializer.Serialize(action, Json));
+            if (_closed || _writeFailed) return;
+            try
+            {
+                _actions.WriteLine(JsonSerializer.Serialize(action, Json));
+                _actionCount++;
+            }
+            catch (IOException) { _writeFailed = true; }
+            catch (UnauthorizedAccessException) { _writeFailed = true; }
         }
     }
 
@@ -195,23 +203,24 @@ public sealed class RecordingWriter : IDisposable
             if (!_closed)
             {
                 _closed = true;
-                _actions.Flush();
-                _frameIndex.Flush();
-                _pixels.Flush();
-
-                // 必须在这里真正关句柄：不关的话回放端连 frames.jsonl 都打不开（共享模式不允许读），
-                // 表现为“刚录完就回放不了”，很难联想到是录制端还握着文件。
-                _actions.Dispose();
-                _frameIndex.Dispose();
-                _pixels.Dispose();
+                // Dispose 会刷缓冲区。某一个写入失败时，剩余句柄仍必须关闭。
+                try { _actions.Dispose(); }
+                finally
+                {
+                    try { _frameIndex.Dispose(); }
+                    finally { _pixels.Dispose(); }
+                }
             }
 
             var meta = new RecordingMeta(1, DateTimeOffset.Now.ToString("O"), _width, _height,
                 _format.ToString(), _clientRect, _frames, _actionCount);
+            if (_writeFailed) throw new IOException("录制文件不完整");
             File.WriteAllText(Path.Combine(_directory, "meta.json"), JsonSerializer.Serialize(meta, Json));
             return meta;
         }
     }
+
+    public void Invalidate() => _writeFailed = true;
 
     public void Dispose() => Close();
 }

@@ -85,14 +85,61 @@ public sealed class InputLease : IDisposable
         _backend.KeyUp(virtualKey);
     }
 
-    public void Click(int x, int y, InputButton button = InputButton.Left)
+    public void Click(int x, int y, InputButton button = InputButton.Left, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         _owner.Guard();
         _backend.MouseMove(x, y);
-        Thread.Sleep(15);
+        if (ct.WaitHandle.WaitOne(15)) ct.ThrowIfCancellationRequested();
+        _owner.Guard();
         _backend.MouseDown(button);
-        Thread.Sleep(25);
-        _backend.MouseUp(button);
+        try { Thread.Sleep(25); }
+        finally { _backend.MouseUp(button); }
+    }
+
+    /// <summary>
+    /// 拖拽：每步 <c>MouseMove</c> 前都过 <see cref="InputArbiter.Guard"/>（失焦/几何变化即抛），
+    /// <c>finally</c> 保证 <c>MouseUp</c> —— 中断、取消、异常三条路径都不许把鼠标键按在屏幕上。
+    /// </summary>
+    public void Drag(
+        int x1, int y1, int x2, int y2, int steps = 8, int stepDelayMs = 16,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        steps = Math.Max(InputDragLimits.MinSteps, steps);
+        stepDelayMs = Math.Max(InputDragLimits.MinStepDelayMs, stepDelayMs);
+
+        _owner.Guard();
+        _backend.MouseMove(x1, y1);
+        if (ct.WaitHandle.WaitOne(stepDelayMs)) ct.ThrowIfCancellationRequested();
+        ct.ThrowIfCancellationRequested();
+        _owner.Guard();
+        _backend.MouseDown(InputButton.Left);
+        try
+        {
+            for (var i = 1; i <= steps; i++)
+            {
+                if (ct.IsCancellationRequested) ct.ThrowIfCancellationRequested();
+                _owner.Guard();
+                _backend.MouseMove(
+                    x1 + (int)Math.Round((x2 - x1) * (double)i / steps),
+                    y1 + (int)Math.Round((y2 - y1) * (double)i / steps));
+                Thread.Sleep(stepDelayMs);
+            }
+        }
+        finally
+        {
+            // 第二道兜底在租约 Dispose 的 ReleaseAll，这里必须先抬，别指望兜底。
+            _backend.MouseUp(InputButton.Left);
+        }
+    }
+
+    /// <summary>滚轮（缩放地图）：clicks &gt; 0 向前滚，&lt; 0 向后滚。</summary>
+    public void Scroll(int clicks)
+    {
+        if (clicks == 0) return;
+        _owner.Guard();
+        _backend.Scroll(clicks);
     }
 
     public void Dispose()
@@ -219,4 +266,13 @@ public sealed class InputBlockedException : Exception
     public InputBlockedException(string reason) : base($"input blocked: {reason}") => Reason = reason;
 
     public string Reason { get; }
+}
+/// <summary>
+/// 拖拽的参数下限（不变式 23）：位移过小或过快会被游戏当成“点击”，
+/// 把地图点开别的东西。下限不可由任务参数调低，只能调高。
+/// </summary>
+public static class InputDragLimits
+{
+    public const int MinSteps = 4;
+    public const int MinStepDelayMs = 8;
 }

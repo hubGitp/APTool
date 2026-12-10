@@ -32,6 +32,8 @@ public sealed class SceneObserver
 
     public SceneTracker Tracker => _tracker;
 
+    public SceneAnchorSet? Anchors { get; private init; }
+
     /// <summary>本次会话加载到的锚点总数（诊断与“锚点为空”的排障入口）。</summary>
     public int AnchorCount { get; }
 
@@ -76,7 +78,7 @@ public sealed class SceneObserver
             return null;
         }
 
-        return new SceneObserver(new SceneTracker(new SceneClassifier(set)), set.AnchorCount);
+        return new SceneObserver(new SceneTracker(new SceneClassifier(set)), set.AnchorCount) { Anchors = set };
     }
 
     /// <summary>拉一帧做观察；返回当前结论（帧号没变时原样返回上一次的结论）。</summary>

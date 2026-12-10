@@ -40,7 +40,12 @@
       <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*"
                           Exclude="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*.pdb" />
     </ItemGroup>
+    <ItemGroup>
+      <WorkerMapFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\data\map\**\*" />
+    </ItemGroup>
     <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(WorkerMapFiles)" DestinationFolder="$(OutDir)data\map\%(WorkerMapFiles.RecursiveDir)"
+          SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="CopyWorkerToPublishOutput" AfterTargets="Publish"
@@ -51,7 +56,12 @@
       <WorkerRuntimeFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*"
                           Exclude="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\*.pdb" />
     </ItemGroup>
+    <ItemGroup>
+      <WorkerPublishMapFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\data\map\**\*" />
+    </ItemGroup>
     <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(PublishDir)worker" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(WorkerPublishMapFiles)" DestinationFolder="$(PublishDir)worker\data\map\%(WorkerPublishMapFiles.RecursiveDir)"
+          SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

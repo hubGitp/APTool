@@ -947,6 +947,10 @@ Console.WriteLine("32) 采集/挖矿/砍树（2-6）");
 GatherAssertions.Run(Check);
 Console.WriteLine("33) 大世界战斗模板（2-7）");
 CombatAssertions.Run(Check);
+Console.WriteLine("34) 小地图定位器（1-8）");
+LocatorAssertions.Run(Check);
+Console.WriteLine("35) 传送全流程（1-7）");
+TeleportAssertions.Run(Check);
 
 
 Console.WriteLine();
@@ -2045,6 +2049,10 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         await DialogScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
     else if (scenario is "store.sqlite")
         await StoreScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
+    // 1-7：整轮第 23 个场景。传送到点不可逆，端到端只验“接线 + fail-closed + 失败不自动重跑”；
+    // 真点下去那一套由第 35 组在 Core 合成帧上覆盖。
+    else if (scenario is "teleport.go")
+        await TeleportScenario.RunAsync(new ScenarioIo(Send, Begin, Check));
     cts.Cancel();
     try { await pump.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* 收尾 */ }
 

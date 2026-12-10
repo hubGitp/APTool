@@ -51,11 +51,17 @@ internal static class MapAssertions
 
         // 2. 清单自检：正常通过，产物被改一个字就报 package-drift
         check(MapImporter.Verify(outA).Count == 0, "清单与产物自检通过");
+        check(MapImporter.LoadPublished(outA, a[0].MapId).MapId == a[0].MapId,
+            "随包地图可在无原始测绘数据的产物目录内通过运行时校验");
         var text = Encoding.UTF8.GetString(bytesA);
         var tampered = text.Replace("100.123", "100.124", StringComparison.Ordinal);
         check(!string.Equals(text, tampered, StringComparison.Ordinal), "篡改样本确实改到了字节");
         File.WriteAllText(fileA, tampered, new UTF8Encoding(false));
         var drift = MapImporter.Verify(outA);
+        var runtimeRejected = false;
+        try { MapImporter.LoadPublished(outA, a[0].MapId); }
+        catch (MapSourceException error) when (error.Code == "package-drift") { runtimeRejected = true; }
+        check(runtimeRejected, "运行时拒绝清单通过后被修改的地图产物");
         check(drift.Any(i => i.Code == "package-drift"), $"改一个字符即报产物漂移（{string.Join(",", drift.Select(i => i.Code).Distinct())}）");
         File.WriteAllBytes(fileA, bytesA);
         check(MapImporter.Verify(outA).Count == 0, "还原字节后自检重新通过");

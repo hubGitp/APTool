@@ -47,11 +47,55 @@ try {
         # 场景锚点与拾取模板：识别能力的唯一输入。缺了不会崩，但“看得见却认不出/不会点”，
         # 而这类缺失在开发机上永远发现不了（开发机输出目录里有）。发布即校验。
         "$Out\\worker\\anchors.json",
-        "$Out\\worker\\interact.json"
+        "$Out\\worker\\anchors.json",
+        "$Out\\worker\\interact.json",
+        # 传送全流程（1-7）的两份输入：模板白名单 + 地图包。缺模板 → teleport-templates-missing，
+        # 缺包 → map-package-missing，都是 fail-closed，所以发布就得拦住，不能等到真机上看任务失败。
+        "$Out\\worker\\teleport.json",
+        "$Out\\worker\\data\\map\\manifest.json"
     )
     foreach ($path in $checks) {
         if (-not (Test-Path $path)) { throw "产物缺失：$path" }
     }
+    # 地图包正向校验（文档 §5.3 第 7 条 / §9）：包里不能只有 manifest，产物也必须在，且
+    # 逐个文件重算 sha256 —— manifest 是 Worker 做 map-package-drift 的判据，它要是骗人，
+    # 传送任务就会在“数据没变”的假前提下拿错坐标。两处都不许静默通过。
+    $mapRoot = Join-Path $Out "worker\data\map"
+    $mapManifest = Get-Content (Join-Path $mapRoot "manifest.json") -Raw | ConvertFrom-Json
+    $mapCount = 0
+    foreach ($map in $mapManifest.maps) {
+        $file = Join-Path $mapRoot $map.file
+        if (-not (Test-Path $file)) { throw "地图产物缺失：$file" }
+        $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $map.sha256) { throw "地图产物哈希与 manifest 不符：$file（manifest=$($map.sha256)，实际=$actual）" }
+        if (-not $map.sources) { throw "manifest 缺少来源声明（sources）：$file" }
+        $mapCount++
+    }
+    if ($mapCount -eq 0) { throw "manifest.json 里一个地图都没有：地图包是空的" }
+    $workerRoot = Join-Path (Resolve-Path $Out) "worker"
+    $locatorConfig = Join-Path $workerRoot "locator-calibration.json"
+    if (Test-Path -LiteralPath $locatorConfig) {
+        $calibration = Get-Content -LiteralPath $locatorConfig -Raw | ConvertFrom-Json
+        $relativeBasemap = [string]$calibration.basemap.file
+        if ([string]::IsNullOrWhiteSpace($relativeBasemap) -or [IO.Path]::IsPathRooted($relativeBasemap)) {
+            throw "定位器底图必须使用包内相对路径"
+        }
+        $basemap = [IO.Path]::GetFullPath((Join-Path $workerRoot $relativeBasemap))
+        if (-not $basemap.StartsWith($workerRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "定位器底图路径超出 Worker 目录"
+        }
+        $expectedSize = [long]$calibration.basemap.width * [long]$calibration.basemap.height
+        if ($expectedSize -le 0 -or $expectedSize -gt 64MB -or (Get-Item -LiteralPath $basemap).Length -ne $expectedSize) {
+            throw "定位器底图尺寸不符：$basemap"
+        }
+        if ((Get-FileHash -LiteralPath $basemap -Algorithm SHA256).Hash -ne $calibration.basemap.sha256) {
+            throw "定位器底图哈希不符：$basemap"
+        }
+    } else {
+        Write-Host "定位未启用：当前没有可发布的真机标定与底图"
+    }
+    Write-Host "地图包校验通过：$mapCount 个地图，产物 sha256 与 manifest 一致"
+
 
     # 反向门禁：只有 Worker 碰库（WAL 单写者）。App 通过 Core 的传递引用会把整个存储栈打进来，
     # 一旦有人在 App 侧 new 一个 SqliteRunStore，就成了双写者——不会立刻炸，只在 checkpoint /

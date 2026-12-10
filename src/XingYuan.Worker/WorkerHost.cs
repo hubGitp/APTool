@@ -9,6 +9,7 @@ using XingYuan.Core.Replay;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
 using XingYuan.Worker.Modules;
+using XingYuan.Worker.Localization;
 using XingYuan.Worker.Selftest;
 
 namespace XingYuan.Worker;
@@ -50,6 +51,8 @@ internal sealed class WorkerHost
     private readonly DiagnosticsCollector _collector;
     private readonly InterruptionGate _gate;
     private readonly ObserveHost _observe;
+    /// <summary>定位器宿主：没标定/没底图时 Available=false，位置能力整体关闭（fail-closed）。</summary>
+    private readonly LocatorHost _locator;
 
     public WorkerHost(
         AgentLog log, string dataDirectory, HeldKeyStore? heldKeys = null, bool includeSelfTest = true,
@@ -79,9 +82,9 @@ internal sealed class WorkerHost
         _gate = new InterruptionGate(log);
 
         // 观察会话：锚点缺失 / 为空时不启动，采集与任务一字不变（识别是增量能力，不是依赖）。
-        _observe = new ObserveHost(
-            log, _switcher, _gate, _state, _collector,
-            ObserveHost.LoadObserver(log, Path.Combine(AppContext.BaseDirectory, "anchors.json")));
+        var observer = ObserveHost.LoadObserver(log, Path.Combine(AppContext.BaseDirectory, "anchors.json"));
+        _locator = LocatorHost.Create(log, AppContext.BaseDirectory, observer?.Anchors);
+        _observe = new ObserveHost(log, _switcher, _gate, _state, _collector, observer, _locator);
         // 换源前统一先停观察线程：CaptureController、回放换帧源、关机三条路径共享同一条时序。
         _switcher.BeforeSwap = _observe.Stop;
 
@@ -99,7 +102,15 @@ internal sealed class WorkerHost
             log, _switcher, _capture, _runner, _catalog, _store, _rawStore, _input, _state, _pause, _ownership,
             // 闸门只在“有人能开它”时才接进去：观察会话不可用时（锚点缺失/为空）没人会调 Open，
             // 接进来就等于把每次失焦变成「等满上限再失败」。退回 1-2 之前的行为（守门拒发直接失败）。
-            _observe.Available ? _gate : null, () => _observe.Latest);
+            _observe.Available ? _gate : null, () => _observe.Latest,
+            // 真 provider：够新（300ms）且够可靠（置信度 ≥0.6 且非 unknown）才给坐标，
+            // 其余一律 Unknown —— 与 1-8 之前 TaskContext 的行为逐字一致（不静默返回 0）。
+            () =>
+            {
+                if (_pause.IsPaused || _gate.IsClosed) return PositionSnapshot.Unknown;
+                _locator.TryPosition(out var snapshot, Clock.NowTicks());
+                return snapshot;
+            });
         _longCommands = new LongCommandDispatcher(log, _recording, _replay, _diagnostics);
 
         RegisterTaskModules(includeSelfTest);
@@ -124,6 +135,9 @@ internal sealed class WorkerHost
         // 2-6 采集/挖矿/砍树、2-7 战斗模板同样常驻：参数缺失时它们自己报 target-missing / state-unconfigured，
         // 不会静默落回别的任务，也不需要真机模板才能注册。
         _catalog.Add(new GatherModule());
+        // 1-7 传送全流程：唯一一条不可逆任务，参数/锚点/模板/包缺失时自己报具名原因，
+        // 不靠真机数据才能注册（注册失败的模块会让 catalog 静默少一项）。
+        _catalog.Add(new TeleportModule());
         _catalog.Add(new CombatModule());
         if (!includeSelfTest)
         {
@@ -405,6 +419,7 @@ internal sealed class WorkerHost
         _recording.StopForShutdown();
         _capture.StopForShutdown();
         _observe.Dispose(); // 关机才真正结束观察线程（换源只解除武装，不重建线程）
+        _locator.Dispose(); // 定位器跟着观察会话收摊，快照一并作废
         _switcher.Current.Dispose();
         _input.ReleaseAllInputs();
         _rawStore.Dispose();

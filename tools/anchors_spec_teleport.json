@@ -1,0 +1,9 @@
+[
+  { "scene": "Map", "source": "synthetic-v1", "scene_threshold": 0.6 },
+  { "scene": "Map", "name": "map.title", "rect": [36, 14, 80, 52], "synthetic": "map.title" },
+  { "scene": "Map", "name": "map.commission", "rect": [36, 14, 80, 52], "synthetic": "map.commission" },
+  { "scene": "Map", "name": "map.body", "rect": [200, 140, 1520, 800], "synthetic": "map.body" },
+  { "scene": "Map", "name": "tp.confirm_panel", "rect": [660, 560, 600, 340], "synthetic": "tp.confirm_panel", "threshold": 0.82 },
+  { "scene": "Map", "name": "tp.confirm_button", "rect": [1010, 820, 200, 64], "synthetic": "tp.confirm_button", "click": [1110, 852], "threshold": 0.82 },
+  { "scene": "Map", "name": "tp.cancel_button", "rect": [710, 820, 200, 64], "synthetic": "tp.cancel_button", "click": [810, 852], "threshold": 0.82 }
+]

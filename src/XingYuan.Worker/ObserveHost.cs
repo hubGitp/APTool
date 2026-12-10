@@ -6,6 +6,7 @@ using XingYuan.Core.Logging;
 using XingYuan.Core.Replay;
 using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
+using XingYuan.Worker.Localization;
 
 namespace XingYuan.Worker;
 
@@ -27,6 +28,7 @@ internal sealed class ObserveHost : IDisposable
     private readonly InterruptDetector _detector;
     private readonly DiagnosticsCollector? _collector;
     private readonly SceneObserver? _observer;
+    private readonly LocatorHost? _locator;
 
     private readonly object _gateLock = new();
     private readonly ManualResetEventSlim _idle = new(true);
@@ -44,13 +46,15 @@ internal sealed class ObserveHost : IDisposable
         InterruptionGate gate,
         WorkerState state,
         DiagnosticsCollector? collector,
-        SceneObserver? observer)
+        SceneObserver? observer,
+        LocatorHost? locator = null)
     {
         _log = log;
         _switcher = switcher;
         _detector = new InterruptDetector(gate, state);
         _collector = collector;
         _observer = observer;
+        _locator = locator;
 
         if (observer is null)
         {
@@ -121,6 +125,13 @@ internal sealed class ObserveHost : IDisposable
         if (!_idle.Wait(TimeSpan.FromMilliseconds(500)))
         {
             _log.Warn("观察线程 500ms 内没退出当前这一拍（它只做一次 Poll，通常意味着正在跑识别）");
+        }
+        lock (_gateLock)
+        {
+            if (_armed) return;
+            _observer?.Reset();
+            _scene = new SceneObservation(SceneId.Unknown, 0, null, 0, false, 0);
+            _locator?.Reset();
         }
     }
 
@@ -211,15 +222,23 @@ internal sealed class ObserveHost : IDisposable
 
         // 暂停只该停“识别”（采集本来就停了，没有新帧可看），中断判定照跑：
         // 闸门可能是暂停前就关上的，恢复要等采集重新出帧，判定不能停。
-        Observe(source);
-
         if (_detector.Evaluate(source))
         {
             // 中断前的“我在哪一屏”已经不可信：清掉迟滞状态，重新认。
             _observer?.Reset();
+            _locator?.Reset();
             _scene = new SceneObservation(SceneId.Unknown, 0, null, 0, false, 0);
             _lastLoggedScene = string.Empty;
         }
+
+        if (_detector.IsBlocked)
+        {
+            _locator?.Reset();
+            return;
+        }
+
+        Observe(source);
+        _locator?.Submit(source, _scene);
     }
 
     private void Observe(IFrameSource source)
@@ -228,8 +247,6 @@ internal sealed class ObserveHost : IDisposable
         if (source is ReplayFrameSource) return;
 
         var observation = _observer.Poll(source);
-        if (observation.Scene == _scene.Scene && observation.Stable == _scene.Stable) return;
-
         _scene = observation;
         var name = observation.Scene.ToString();
         // 只在“稳定切换”时记一条：迟滞期内的来回抖动不该刷台账。
@@ -250,6 +267,7 @@ internal sealed class ObserveHost : IDisposable
             0));
     }
 
+
     /// <summary>QueryState 与诊断包 state.json 的场景 / 中断字段（WorkerHost 只负责并进结果）。</summary>
     public JsonObject Describe()
     {
@@ -267,6 +285,14 @@ internal sealed class ObserveHost : IDisposable
         foreach (var pair in _detector.DescribeFields())
         {
             json[pair.Key] = pair.Value?.DeepClone();
+        }
+
+        if (_locator is not null)
+        {
+            foreach (var pair in _locator.Describe())
+            {
+                json[pair.Key] = pair.Value?.DeepClone();
+            }
         }
 
         return json;

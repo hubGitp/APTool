@@ -251,15 +251,7 @@ public sealed class RouteExecutor
             return true;
         }
 
-        // 网格里没有可行路径：允许用重规划额度再试，额度用完就明确报 no-path。
-        if (_replans < _options.MaxReplans)
-        {
-            _replans++;
-            _path = [position, target.Planar];
-            _reason = "no-path-replan";
-            return true;
-        }
-
+        _path = [];
         failure = "no-path";
         return false;
     }

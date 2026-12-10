@@ -8,9 +8,7 @@ namespace XingYuan.App;
 /// </summary>
 internal sealed class AppState
 {
-    public bool Connected { get; set; }
 
-    public bool Connecting { get; set; }
 
     /// <summary>服务状态的中文说法（未连接 / 已连接 / 运行中 / 已暂停 / 失联…）。</summary>
     public string WorkerState { get; set; } = "未连接";

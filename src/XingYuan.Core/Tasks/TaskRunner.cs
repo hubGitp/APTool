@@ -17,6 +17,9 @@ public readonly record struct PositionSnapshot(
     double Confidence,
     long TimestampTicks)
 {
+    public string? MapId { get; init; }
+    public bool FacingAvailable { get; init; }
+
     public static readonly PositionSnapshot Unknown = new(0, 0, 0, "unknown", 0, 0);
 
     public bool IsFresh(long nowTicks, double maxAgeMs = 300)
@@ -28,7 +31,7 @@ public readonly record struct PositionSnapshot(
 /// <summary>
 /// 任务上下文：一次运行里所有能力都从这里拿，禁止任务自己去 new 采集/输入。
 /// </summary>
-public sealed class TaskContext
+public sealed partial class TaskContext
 {
     public TaskContext(
         string runId,
@@ -149,8 +152,40 @@ public sealed class TaskContext
         using var frame = TryFrame();
         if (frame is null || InputLease is null) return false;
 
-        var screen = Coordinates.FrameToScreen(frame.Lease.Meta.ClientRect, px, py);
-        InputLease.Click((int)Math.Round(screen.X), (int)Math.Round(screen.Y), button);
+        return ClickOnFrame(frame.Lease.Meta, px, py, button);
+    }
+
+    /// <summary>
+    /// 在帧内像素坐标上从 A 拖到 B（地图平移/拖拽）。两个端点都先过 <see cref="Coordinates.FrameToScreen(FrameMeta, double, double)"/>，
+    /// 中间每一步由 <see cref="InputLease.Drag"/> 守门并保证抬键。取消时抛 <see cref="OperationCanceledException"/>，鼠标键已抬起。
+    /// </summary>
+    public bool DragFramePixel(
+        double x1, double y1, double x2, double y2,
+        int steps = 8, int stepDelayMs = 16, CancellationToken ct = default)
+    {
+        using var frame = TryFrame();
+        if (frame is null || InputLease is null) return false;
+
+        return DragOnFrame(frame.Lease.Meta, x1, y1, x2, y2, steps, stepDelayMs, ct);
+    }
+
+    /// <summary>在帧内像素坐标上滚轮（地图缩放）；先移到目标点再滚，滚完不动鼠标。</summary>
+    public bool ScrollFramePixel(double px, double py, int clicks)
+    {
+        using var frame = TryFrame();
+        if (frame is null || InputLease is null) return false;
+
+        var screen = Coordinates.FrameToScreen(frame.Lease.Meta, px, py);
+        InputLease.Backend.MouseMove((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
+        InputLease.Scroll(clicks);
+        return true;
+    }
+
+    /// <summary>按键（虚拟键码）。任务代码里不许出现魔数，一律走 <see cref="Keys"/>。</summary>
+    public bool KeyPress(int virtualKey, int holdMs = 30)
+    {
+        if (InputLease is null) return false;
+        InputLease.KeyPress(virtualKey, holdMs);
         return true;
     }
 
@@ -411,7 +446,7 @@ public sealed class TaskRunner
                         // - 环境类（失焦 / 几何变化 / 窗口消失）→ 关闸、等回来、恢复后重试同一个动作，
                         //   这次重试不消耗动作的重试次数：环境问题不该算在动作头上；
                         // - parallel-input 是并行围栏，属程序 bug，保持原来的“直接失败”。
-                        if (ctx.Interruption is { } blockedGate && InterruptionWait.IsRecoverable(ex.Reason))
+                        if (!options.HasIrreversibleSteps && ctx.Interruption is { } blockedGate && InterruptionWait.IsRecoverable(ex.Reason))
                         {
                             sameReasonCycles = ex.Reason == lastBlockReason ? sameReasonCycles + 1 : 1;
                             lastBlockReason = ex.Reason;

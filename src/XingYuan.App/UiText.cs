@@ -79,6 +79,7 @@ internal static class UiText
         "capture.smoke" => "采集自检",
         "pickup.rows" => "自动拾取",
         "dialog.skip" => "剧情跳过",
+        "teleport.go" => "传送到点",
         "capture.longrun" => "长跑取样",
         "replay" => "回放",
         "demo.actions" => "自测动作",
@@ -106,7 +107,9 @@ internal static class UiText
     public static string FailReason(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-        var text = raw.Trim();
+        // 台账里的原因会带一层 "<taskId>: " 前缀（如 teleport.job: map-not-open）。先剥掉再匹配，
+        // 否则每条前缀都落在前缀之外，界面上就只能显示英文原文。
+        var text = StripTaskPrefix(raw.Trim());
 
         if (Starts(text, "templates-missing") || Starts(text, "templates-unreadable") || Starts(text, "templates-invalid"))
             return "缺少或读不到交互模板，需要先补真机模板";
@@ -132,10 +135,42 @@ internal static class UiText
         if (Starts(text, "choice-invalid")) return "选项参数不合法";
         if (Starts(text, "task-build-failed")) return "任务建图失败";
         if (Starts(text, "selftest-fail")) return "自测失败点（仅自测任务会出现）";
+        // 1-7 传送全流程（teleport.go）：每一条都要能对上“用户下一步该做什么”，不显示内部代号。
+        if (Starts(text, "teleport-anchors-missing")) return "缺少传送锚点，需要补真机锚点";
+        if (Starts(text, "teleport-templates-missing") || Starts(text, "teleport-templates-unreadable")
+            || Starts(text, "teleport-templates-invalid")) return "缺少或读不到传送模板";
+        if (Starts(text, "map-package-missing")) return "找不到地图数据，请先导入地图包";
+        if (Starts(text, "map-package-drift")) return "地图包与源数据不是同一版，请重新导入";
+        if (Starts(text, "map-not-open")) return "游戏地图没打开";
+        if (Starts(text, "map-view-unexpected")) return "当前画面不是地图";
+        if (Starts(text, "node-not-found")) return "这张图上找不到该传送点";
+        if (Starts(text, "node-ambiguous")) return "这个名称对应多个传送点，请改用传送点 id";
+        if (Starts(text, "node-invalid")) return "传送点参数不合法";
+        if (Starts(text, "target-not-in-view")) return "地图里没看到这个传送点，请先拖到它附近";
+        if (Starts(text, "confirm-panel-missing")) return "没找到传送确认面板";
+        if (Starts(text, "confirm-no-effect")) return "点了确认但画面没变，传送没生效";
+        if (Starts(text, "arrival-mismatch")) return "到达位置与目标差得太多";
+        if (Starts(text, "arrival-unverified")) return "已返回世界，落点未经核验";
+        if (Starts(text, "arrival-unconfirmed")) return "到了但没能确认坐标";
+        if (Starts(text, "scan-grid-invalid") || Starts(text, "scan-timeout")) return "扫描地图超时或网格不合法";
         if (Starts(text, "interrupted")) return "游戏窗口被中断（最小化或失焦）";
 
         return text;
     }
 
     private static bool Starts(string text, string prefix) => text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>剥掉台账原因的 <c>&lt;taskId&gt;: </c> 前缀（形如 <c>teleport.job: map-not-open</c>）。</summary>
+    private static string StripTaskPrefix(string text)
+    {
+        var sep = text.IndexOf(": ", StringComparison.Ordinal);
+        if (sep <= 0) return text;
+        // 左侧必须长得像任务 id（字母数字与 . _ -）；否则 "capture failed: xxx" 这类整句会被误切。
+        for (var i = 0; i < sep; i++)
+        {
+            if (!char.IsLetterOrDigit(text[i]) && text[i] != '.' && text[i] != '_' && text[i] != '-') return text;
+        }
+
+        return text[(sep + 2)..];
+    }
 }

@@ -18,6 +18,23 @@
              Condition="Exists('..\..\data\scenes\interact.json')"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <!-- 传送全流程的地图包随 Worker 发布（文档 §5.4：mapRoot 默认 AppContext.BaseDirectory/data/map）。
+         manifest.json 里记着每个产物文件的 sha256，Worker 启动后按它做 map-package-drift 校验，
+         所以产物与 manifest 必须成对进包，不能只带其中一个。 -->
+    <Content Include="..\..\data\map\*.json" Link="data\map\%(Filename)%(Extension)"
+             Condition="Exists('..\..\data\map')"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\data\scenes\locator-calibration.json" Link="locator-calibration.json"
+             Condition="Exists('..\..\data\scenes\locator-calibration.json')"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\data\map\match\**\*" Link="data\map\match\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 传送模板（tp.* 白名单 + guard.* 黑名单）与 interact.json 同一套格式，缺了就报 teleport-templates-missing。 -->
+    <Content Include="..\..\data\scenes\teleport.json" Link="teleport.json"
+             Condition="Exists('..\..\data\scenes\teleport.json')"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
