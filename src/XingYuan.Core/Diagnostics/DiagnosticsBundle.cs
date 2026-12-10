@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
 using XingYuan.Core.Logging;
+using XingYuan.Core.Storage;
 
 namespace XingYuan.Core.Diagnostics;
 
@@ -35,6 +36,12 @@ public sealed record DiagnosticsRequest
 
     /// <summary>带几段录制的 meta.json（不含帧像素）。</summary>
     public int RecordingMetaLimit { get; init; } = 3;
+
+    /// <summary>
+    /// 1-10：从运行态库读出来的事件时间线（最旧 → 最新）。为空表示这次没读到，
+    /// 包里只留内存步骤环那份 <c>metrics/steps.csv</c>，manifest 标 <c>eventSource=none</c>。
+    /// </summary>
+    public IReadOnlyList<JsonlRunStore.RunEvent> Events { get; init; } = Array.Empty<JsonlRunStore.RunEvent>();
 
     /// <summary>诊断目录保留最近多少个包。</summary>
     public int KeepBundles { get; init; } = 20;
@@ -72,6 +79,15 @@ public static class DiagnosticsBundle
             ["noteTruncated"] = request.Note.Length > 200,
             ["frameSamples"] = frames.Count,
             ["stepSamples"] = steps.Count,
+            // 1-10：运行态存储自述（state.json 里也有全量，这里只放一眼能看的那三项）。
+            ["storage"] = new JsonObject
+            {
+                ["kind"] = request.State["runStore"]?.ToString(),
+                ["location"] = request.State["runStorePath"]?.ToString(),
+                ["fallback"] = request.State["storageFallback"]?.ToString(),
+            },
+            ["eventSamples"] = request.Events.Count,
+            ["eventSource"] = request.Events.Count > 0 ? "store" : "none",
             ["includesFrameImage"] = false,
             ["privacy"] = "包内含窗口标题、当日日志尾部与一张画面缩略图；外发前请自行确认",
         };
@@ -124,6 +140,22 @@ public static class DiagnosticsBundle
                 }
 
                 WriteText(archive, names, "metrics/steps.csv", stepsCsv.ToString());
+
+                // 1-10：库里的运行事件时间线（跨重启也在）。内存步骤环重启即空，
+                // 而「刚才为什么会点错」经常要回到重启前那一轮，两份是互补关系，不互相替代。
+                var eventsCsv = new StringBuilder();
+                eventsCsv.AppendLine("at,runId,kind,stepId,status,detail");
+                foreach (var e in request.Events)
+                {
+                    eventsCsv.Append(e.At.ToString("O", CultureInfo.InvariantCulture)).Append(',')
+                        .Append(Csv(e.RunId)).Append(',')
+                        .Append(Csv(e.Kind)).Append(',')
+                        .Append(Csv(e.StepId)).Append(',')
+                        .Append(e.Status).Append(',')
+                        .Append(Csv(e.Detail ?? string.Empty)).AppendLine();
+                }
+
+                WriteText(archive, names, "metrics/events.csv", eventsCsv.ToString());
 
                 // 内存环里的最近日志：进程刚重启也能看到"重启前那几行"，这是磁盘日志给不了的。
                 var recent = new StringBuilder();

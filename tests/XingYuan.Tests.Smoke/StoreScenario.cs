@@ -7,11 +7,11 @@ using XingYuan.Core.Tasks;
 // 新 run 还会不会继续写 JSONL。三条都只看外部可见的东西（状态快照 + 磁盘 + 续跑结论）。
 internal static class StoreScenario
 {
-    // WorkerHost 的 dataDirectory 是 %LOCALAPPDATA%\XingYuan\worker，库与旧台账就在它下面。
-    private static string DataDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan", "worker");
+    // 数据目录跟着 Worker 的 --data 走（默认 %LOCALAPPDATA%\XingYuan\worker）：门禁改跑临时目录后，
+    // 这里看的也就是临时库，不会去碰用户的 runs.db。
+    private static string DataDir => TestPaths.DataDir;
 
-    private static string DbPath => Path.Combine(DataDir, "runs.db");
+    private static string DbPath => TestPaths.DbPath;
 
     internal static async Task RunAsync(ScenarioIo io)
     {

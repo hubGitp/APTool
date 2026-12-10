@@ -2,6 +2,7 @@ using System.Text;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
+using XingYuan.Core.Hosting;
 using XingYuan.Core.Logging;
 using XingYuan.Worker;
 using XingYuan.Worker.Native;
@@ -26,15 +27,19 @@ const int ExitOk = 0, ExitAlreadyRunning = 2, ExitBadStartup = 3, ExitPipeFailed
 // 1ms 定时器精度：不设的话 Sleep(33-耗时) 实际会睡到 ~31ms，30fps 目标只能跑到 21fps。
 Win32.timeBeginPeriod(1);
 
-var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan");
-var dataDirectory = Path.Combine(appData, "worker");
+var appData = DataDirectory.ProductRoot;
+// 1-10：--data <dir> 整体覆盖数据目录（日志 / held-keys.json / runs.db / runs/ 都由它派生），
+// 默认仍是 %LOCALAPPDATA%\XingYuan\worker。集成场景与探针靠它跑临时目录，不再写正式库。
+var dataArg = ArgValue("--data");
+var dataDirectory = DataDirectory.Resolve(dataArg);
 Directory.CreateDirectory(dataDirectory);
 
 var log = new AgentLog(Path.Combine(dataDirectory, "logs"), "worker");
-log.Info($"worker starting pid={Environment.ProcessId} data={dataDirectory}");
+log.Info($"worker starting pid={Environment.ProcessId} data={dataDirectory} override={(dataArg is null ? "no" : "yes")}");
 
 // 单实例：双开会让两个 Worker 抢同一个管道和同一套 SendInput，F10 也会互相顶掉。
-using var singleInstance = new Mutex(true, $@"Local\XingYuan.Worker.{Environment.UserName}", out var isFirst);
+// 但 Mutex 名必须跟着数据目录走，否则 --data 起的测试实例会被正式实例挡住（退出码 2）。
+using var singleInstance = new Mutex(true, DataDirectory.MutexName(dataDirectory, Environment.UserName), out var isFirst);
 if (!isFirst)
 {
     log.Warn("已有 Worker 实例在运行，本进程退出");

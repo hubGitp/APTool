@@ -225,6 +225,45 @@ public sealed partial class SqliteRunStore : IRunLedgerStore
             }
         }
     }
+    /// <summary>
+    /// 最近 <paramref name="limit"/> 条事件（最旧 → 最新），给诊断时间线用。
+    /// 必须带 LIMIT：<c>events</c> 还没有裁剪策略，它的体量只随挂机时长涨。
+    /// 读不出来返回空表并留痕，绝不抛——这条路径挂在「导出诊断包」上。
+    /// </summary>
+    public IReadOnlyList<JsonlRunStore.RunEvent> ReadRecentEvents(int limit)
+    {
+        if (limit <= 0) return Array.Empty<JsonlRunStore.RunEvent>();
+        lock (_gate)
+        {
+            try
+            {
+                var rows = new List<JsonlRunStore.RunEvent>(limit);
+                using var cmd = Command(_db, null,
+                    "SELECT run_id,kind,step_id,status,detail,at FROM events ORDER BY id DESC LIMIT $n",
+                    ("$n", limit));
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        rows.Add(new JsonlRunStore.RunEvent(
+                            reader.GetString(1), reader.GetString(2), reader.GetString(0),
+                            (TaskRunStatus)reader.GetInt64(3), Nullable(reader, 4))
+                        {
+                            At = TimeOrMin(reader.GetString(5)),
+                        });
+                    }
+                }
+
+                rows.Reverse(); // SQL 按 id 倒序取，回给调用方要按时间正序
+                return rows;
+            }
+            catch (SqliteException ex)
+            {
+                NoteReadFailure("timeline-unreadable", ex);
+                return Array.Empty<JsonlRunStore.RunEvent>();
+            }
+        }
+    }
 
     /// <summary>
     /// 「继续上次」的真实查询。QueryState 每秒问一次，这里只允许「走索引取几行就停」：

@@ -93,7 +93,8 @@ internal sealed class WorkerHost
             () => _recording.RecordingDirectory,
             _shutdown.Token);
         _diagnostics = new DiagnosticsController(
-            log, _switcher, _collector, _input, heldKeys, _state, dataDirectory, StateJson, () => _recording.IsRecording);
+            log, _switcher, _collector, _input, heldKeys, _state, dataDirectory, _rawStore, StateJson,
+            () => _recording.IsRecording);
         _tasks = new TaskLauncher(
             log, _switcher, _capture, _runner, _catalog, _store, _rawStore, _input, _state, _pause, _ownership,
             // 闸门只在“有人能开它”时才接进去：观察会话不可用时（锚点缺失/为空）没人会调 Open，

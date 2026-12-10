@@ -13,13 +13,13 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 439 项 Core 断言 + 20 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
+| 冒烟测试 | 465 项 Core 断言 + 20 个集成场景（config-pause / pause-task / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 439 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 465 项 Core 断言
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
@@ -32,6 +32,15 @@ src\XingYuan.Worker\bin\Release\net10.0-windows10.0.19041.0\XingYuan.Worker.exe 
 ```
 
 管道名默认带 16 字节随机令牌（`%LocalAppData%\XingYuan\pipe.token`），目的是让同机其它进程猜不到名字——`NamedPipeServerStream` 默认安全描述符允许本机任意用户连接，令牌是最低成本的第一道防线。
+
+`--data <目录>` 把整个数据目录换个位置（日志 / `held-keys.json` / `runs.db` / `runs/` 全在它下面），默认仍是 `%LOCALAPPDATA%\XingYuan\worker`。集成场景与探针读的也是这个目录，所以跑门禁一律配一对：
+
+```powershell
+src\XingYuan.Worker\bin\Release\net10.0-windows10.0.19041.0\XingYuan.Worker.exe --data C:\tmp\xy-data --pipe XingYuan.Worker.test
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe XingYuan.Worker.test --data=C:\tmp\xy-data --scenario=store.sqlite
+```
+
+单实例 Mutex 跟着数据目录走（自定义目录追加路径指纹），所以测试 Worker 不会顶掉你正在用的那个（退出码 2）。
 
 Worker 退出码：`0` 正常 / `2` 已有实例 / `3` 启动参数异常 / `4` 管道绑定失败 / `5` 运行时致命异常。
 
@@ -80,7 +89,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   439 项 Core 断言 + 20 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   465 项 Core 断言 + 20 个 IPC 集成场景
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
 python tools/dump_gray.py data/scenes/raw D:\Download\_gray
@@ -115,6 +124,8 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 19. **剧情跳过只点「模板过阈值」的控件，选项按行号选、不猜语义**：`Dialog` 场景的 4 类控件（`page.body` / `ctl.close` / `ctl.skip` / `ctl.auto` / `option.row`）分数低于阈值一律不点——锚点阈值默认 0.82，场景阈值 0.66；`synthetic-v1` 占位模板在真机上必然掉到阈值以下，所以首版在真机的正确表现就是「一次都不点」并按 `no-controls` 正常收工（fail-closed）。选项没有 OCR，只能按位置：默认第 1 行，`choice=nth:N` 取第 N 个**存在**的行，行不存在退回第 1 行并留 `option-fallback` 痕迹；选项页必须先连续 2 帧 `page.body` 采样哈希一致才点（打字机逐字出现时哈希会抖动）。同一页在同一次中断代次内只点一次，同页最多补点 2 次、间隔 3000ms，全局冷却 ≥400ms；换页或开闸代次 +1 才恢复。优先级 `ctl.close` > 选项 > `ctl.skip` > `ctl.auto`。三种收工都是正常：`no-controls` / `budget` / `timeout`，不许报成失败。`pageHash` 只是去重键、不是进度依据（32×18 采样会撞哈希，撞了只会少点一次）。
 
 20. **库损坏必须降级并留痕，不许静默重置**：开库先 `PRAGMA quick_check`（无条件全扫，不看上次是否正常退出），不通过（或原生库缺失）时禁止删除/重建——把 `runs.db` 连同 `-wal`/`-shm` 改名成 `runs.db.corrupt-<yyyyMMddHHmmss>`（原生库缺失不改名，库本身没坏）、WARN 留痕、`state.storageFallback` 写明原因，并自动回退 JSONL 继续干活。旧 `runs/*.jsonl` 一律只读不删；首次开空库时按每秒预算分批导入并记 `meta.jsonl_import_cursor`（整目录导完才写 `meta.jsonl_imported_at`），重复启动不重复导入。
+
+21. **降级信号必须被消费，数据目录只有一个入口**：`state.storageFallback` 非空时 App 必须在总览页显示常驻黄条（含 `runStorePath`），诊断包 manifest 也要带 `storage` 段——只写进状态快照不算留痕，用户看不见等于没留。诊断时间线优先查库（`events` 表，**查询一律带 `LIMIT`**），读不到才退回内存步骤环并 WARN。Worker 的数据目录由 `--data <目录>` 单一入口决定，单实例 Mutex 跟着数据目录走（否则测试实例与正式实例互踢）；集成场景与探针一律跑临时目录，不写用户正式库。
 
 ## 许可
 

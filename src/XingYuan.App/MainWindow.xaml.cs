@@ -785,6 +785,10 @@ public partial class MainWindow : Window
                 {
                     ApplyResumeState(resumable, message.Data);
                 }
+
+                // 1-10：运行态存储自述（runStore / runStorePath / storageFallback）→ 降级黄条。
+                // 只认字段在不在：老版本 Worker 不回这三个键时什么都不改，别把黄条闪成「正常」。
+                ApplyStorageState(message.Data);
                 break;
 
             case Kinds.Event:

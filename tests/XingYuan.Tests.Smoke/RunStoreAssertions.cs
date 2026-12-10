@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Storage;
+using XingYuan.Core.Hosting;
 using XingYuan.Core.Tasks;
 
 /// <summary>
@@ -67,9 +68,7 @@ internal static class RunStoreAssertions
     /// </summary>
     public static int BenchImport(string dataDir)
     {
-        var prod = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan");
-        if (Path.GetFullPath(dataDir).StartsWith(Path.GetFullPath(prod), StringComparison.OrdinalIgnoreCase))
+        if (DataDirectory.IsUnderProductRoot(dataDir))
         {
             Console.Error.WriteLine($"拒绝：--bench-import 指向正式数据目录（{dataDir}）。请先复制到临时目录再跑。");
             return 2;

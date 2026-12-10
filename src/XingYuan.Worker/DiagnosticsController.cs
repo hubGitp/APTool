@@ -5,6 +5,7 @@ using XingYuan.Core.Frames;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
+using XingYuan.Core.Storage;
 using XingYuan.Worker.Native;
 
 namespace XingYuan.Worker;
@@ -17,6 +18,9 @@ namespace XingYuan.Worker;
 /// </summary>
 internal sealed class DiagnosticsController
 {
+    /// <summary>诊断时间线一次最多带多少条事件：够看「刚才那几分钟」，又不至于把包撑大。</summary>
+    private const int TimelineLimit = 200;
+
     private readonly AgentLog _log;
     private readonly CaptureSwitcher _switcher;
     private readonly DiagnosticsCollector _diagnostics;
@@ -25,6 +29,7 @@ internal sealed class DiagnosticsController
     private readonly WorkerState _state;
     private readonly string _dataDirectory;
     private readonly Func<JsonObject> _stateJson;
+    private readonly IRunLedgerStore _store;
     private readonly Func<bool> _isRecording;
 
     public DiagnosticsController(
@@ -35,6 +40,7 @@ internal sealed class DiagnosticsController
         HeldKeyStore? heldKeys,
         WorkerState state,
         string dataDirectory,
+        IRunLedgerStore store,
         Func<JsonObject> stateJson,
         Func<bool> isRecording)
     {
@@ -45,6 +51,7 @@ internal sealed class DiagnosticsController
         _heldKeys = heldKeys;
         _state = state;
         _dataDirectory = dataDirectory;
+        _store = store;
         _stateJson = stateJson;
         _isRecording = isRecording;
     }
@@ -247,12 +254,18 @@ internal sealed class DiagnosticsController
 
         try
         {
+            // 同一份快照既进 state.json 也回给调用方：两次 _stateJson() 会得到两份不同时刻的事实。
+            var snapshot = _stateJson();
+            // 1-10：时间线优先查库（events 表跨重启也在，内存环重启即空）。读不到就退回内存步骤环。
+            var events = _store.ReadRecentEvents(TimelineLimit);
+            if (events.Count == 0) _log.Warn("diagnostics: 时间线读库为空，退回内存步骤环（metrics/steps.csv）");
             var result = DiagnosticsBundle.Create(new DiagnosticsRequest
             {
                 OutputDirectory = diagnosticsDirectory,
                 WorkerVersion = "0.0.1-phase0",
                 Collector = _diagnostics,
-                State = _stateJson(),
+                Events = events,
+                State = snapshot,
                 Log = _log,
                 RecordingsDirectory = Path.Combine(_dataDirectory, "recordings"),
                 Note = note,
@@ -271,6 +284,10 @@ internal sealed class DiagnosticsController
                 ["frames"] = _diagnostics.Frames.Count,
                 ["steps"] = _diagnostics.Steps.Count,
                 ["includesFrame"] = image is not null,
+                ["events"] = events.Count,
+                // 1-10：把运行态存储自述一并回给 App——库损坏回退 JSONL 时，导出的包和界面读的是同一份事实。
+                ["runStore"] = snapshot["runStore"]?.ToString(),
+                ["storageFallback"] = snapshot["storageFallback"]?.ToString(),
             });
         }
         catch (Exception ex)

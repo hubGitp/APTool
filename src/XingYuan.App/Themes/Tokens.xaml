@@ -103,6 +103,9 @@
     <SolidColorBrush x:Key="AccentTintBrush" Color="#1AB4833E" />
     <SolidColorBrush x:Key="OkTintBrush" Color="#1A5C9A75" />
     <SolidColorBrush x:Key="WaitTintBrush" Color="#1ABE7F33" />
+    <!-- 1-10：运行态降级黄条的边框与底纹（正文/图标复用 WaitBrush、WaitTintBrush，不新增第三种琥珀） -->
+    <SolidColorBrush x:Key="WarnBorderBrush" Color="#59BE7F33" />
+    <SolidColorBrush x:Key="WarnSurfaceBrush" Color="#1FBE7F33" />
     <SolidColorBrush x:Key="Accent2TintBrush" Color="#1A4688AC" />
     <SolidColorBrush x:Key="SkyTintBrush" Color="#2679C4DB" />
     <SolidColorBrush x:Key="ErrTintBrush" Color="#14B24C4C" />

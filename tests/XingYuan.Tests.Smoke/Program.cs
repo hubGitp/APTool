@@ -19,6 +19,9 @@ Console.OutputEncoding = Encoding.UTF8;
 // 客户端不设的话 125% 缩放下“窗口客户区 1280x720”会变成 1600x900，尺寸断言全错。
 TestWindow.EnableDpiAwareness();
 
+// 1-10：--data <dir> 让集成场景与探针跟到 Worker 的临时数据目录；不传就还是正式目录（老命令不变）。
+TestPaths.UseDataArgument(args);
+
 // 集成模式：--pipe <name> 连真实 Worker，发指令、收心跳，用来验证 IPC 闭环（不需要游戏在跑）。
 var pipeArgIndex = Array.FindIndex(args, a => a == "--pipe");
 if (pipeArgIndex >= 0 && pipeArgIndex + 1 < args.Length)
@@ -916,6 +919,10 @@ Console.WriteLine("21) 静止画面确认心跳（M2 收口）");
 FrameConfirmAssertions.Run(Check);
 Console.WriteLine("22) 运行台账双实现 JSONL / SQLite（1-9）");
 RunStoreAssertions.Run(Check);
+Console.WriteLine("23) 数据目录隔离（1-10 --data）");
+DataIsolationAssertions.Run(Check);
+Console.WriteLine("24) 诊断时间线改查库（1-10）");
+TimelineAssertions.Run(Check);
 
 
 Console.WriteLine();

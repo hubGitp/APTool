@@ -59,6 +59,13 @@ public interface IRunLedgerStore : IRunStore, IDisposable
     /// </summary>
     IReadOnlyList<RunSummary> RecentRuns(int max = 5);
 
+    /// <summary>
+    /// 最近 <paramref name="limit"/> 条运行事件（最旧 → 最新），给诊断时间线用。
+    /// 这条路径挂在「导出诊断包」上：读不出来一律返回空表 + 留痕，绝不抛；
+    /// 调用方拿不到就退回内存步骤环（<c>DiagnosticsCollector</c>），包照样能导出来。
+    /// </summary>
+    IReadOnlyList<JsonlRunStore.RunEvent> ReadRecentEvents(int limit);
+
     /// <summary>启动回放：把磁盘上已有的事实装回内存摘要。</summary>
     RebuildReport RebuildFromDisk(int maxFiles = 50);
 }
@@ -227,6 +234,39 @@ public sealed class JsonlRunStore : IRunLedgerStore
         }
     }
 
+    /// <summary>诊断时间线最多读几个台账文件：条数由 <c>limit</c> 兜住，这里只防「1558 份全扫」。</summary>
+    private const int MaxTimelineFiles = 8;
+
+    /// <summary>
+    /// 最近 <paramref name="limit"/> 条事件（最旧 → 最新），给诊断时间线用。
+    /// 只看最近几个台账文件：把 1558 份历史全扫一遍会让一次「导出诊断包」变成几秒的卡顿，
+    /// 而时间线要回答的只是「刚才那一段发生了什么」。
+    /// </summary>
+    public IReadOnlyList<RunEvent> ReadRecentEvents(int limit)
+    {
+        if (limit <= 0) return Array.Empty<RunEvent>();
+
+        var tail = new List<RunEvent>();
+        try
+        {
+            var files = new DirectoryInfo(_directory).GetFiles("*.jsonl")
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .Take(MaxTimelineFiles);
+            foreach (var file in files)
+            {
+                if (!JsonlLedgerReader.TryReadEvents(file.FullName, out var events, out _, out _)) continue;
+                tail.InsertRange(0, events); // 文件由新到旧遍历，插到前面保持整体正序
+                if (tail.Count >= limit) break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 台账目录读不动不是致命错误：诊断包少了时间线而已，别把导出整条打挂。
+            return Array.Empty<RunEvent>();
+        }
+
+        return tail.Count <= limit ? tail : tail.GetRange(tail.Count - limit, limit);
+    }
     public int ActiveStrictRuns
     {
         get

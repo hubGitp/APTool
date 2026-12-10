@@ -290,6 +290,8 @@
                     <Grid x:Name="OverviewPanel">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <!-- 1-10：降级黄条单独占一行，正常时 Height=Auto 且 Collapsed，不占位 -->
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
@@ -457,8 +459,30 @@
                             </Path>
                         </Grid>
 
+                        <!-- ===== 运行态降级黄条（1-10）：库损坏回退 JSONL 时才出现，正常时整块 Collapsed ===== -->
+                        <Border x:Name="StorageBanner" Grid.Row="1" Margin="0,12,0,0" Visibility="Collapsed"
+                                CornerRadius="12" Background="{StaticResource WaitTintBrush}"
+                                BorderBrush="{StaticResource WarnBorderBrush}" BorderThickness="1" Padding="12,9">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="26" Height="26" CornerRadius="8" Background="{StaticResource WarnSurfaceBrush}">
+                                    <Path Data="{StaticResource IconWarning}" Fill="{StaticResource WaitBrush}" Width="12" Height="12"
+                                          Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="运行态库不可用，已临时改用 JSONL" FontSize="11.5" FontWeight="SemiBold"
+                                               Foreground="{StaticResource WaitBrush}" />
+                                    <TextBlock x:Name="StorageBannerText" FontSize="9.5" Foreground="{StaticResource DimBrush}"
+                                               Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
                         <!-- ===== 指标卡 ===== -->
-                        <Grid Grid.Row="1" Margin="0,12,0,0">
+                        <Grid Grid.Row="2" Margin="0,12,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
@@ -577,7 +601,7 @@
                         </Grid>
 
                         <!-- ===== 日志 ===== -->
-                        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="0" Margin="0,12,0,0">
+                        <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="0" Margin="0,12,0,0">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />

@@ -10,13 +10,12 @@ using XingYuan.Core.Tasks;
 // 断言一律吃 RunLedger 记录，不再解析 JSON 行文本。
 internal static class RunLedgerProbe
 {
-    // WorkerHost 的 dataDirectory 是 %LOCALAPPDATA%\XingYuan\worker，库与旧台账都在它下面。
-    internal static string DataDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan", "worker");
+    // 数据目录跟场景共享：Worker 用 --data 起在哪（默认 %LOCALAPPDATA%\XingYuan\worker），探针就读哪。
+    internal static string DataDir => TestPaths.DataDir;
 
-    internal static string RunsDir => Path.Combine(DataDir, "runs");
+    internal static string RunsDir => TestPaths.RunsDir;
 
-    internal static string DbPath => Path.Combine(DataDir, "runs.db");
+    internal static string DbPath => TestPaths.DbPath;
 
     /// <summary>上一次 <see cref="TryLoad"/> 实际读的是哪条通道：sqlite / jsonl / none。</summary>
     internal static string LastSource { get; private set; } = "none";
