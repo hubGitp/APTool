@@ -59,6 +59,11 @@ internal static class MapConvert
         var meta = ReadObject(Path.Combine(source, MetaFile), MetaFile);
         var categories = ReadCategories(Path.Combine(source, CategoriesFile));
         var ids = SelectIds(meta, request.Only);
+        // 站点快照只用来补点位高度（wy）：不传就全部落成「高度未知」，其余行为一律不变。
+        var sites = request.SiteSnapshot is { Length: > 0 } snapshotPath
+            ? MapSiteSnapshot.Load(Path.GetFullPath(snapshotPath))
+            : MapSiteSnapshot.Empty;
+
 
         var outputRoot = Path.GetFullPath(request.OutputRoot);
         var rawRoot = Path.Combine(outputRoot, RawDirName);
@@ -70,7 +75,7 @@ internal static class MapConvert
         var maps = new List<MapConvertMap>(ids.Count);
         foreach (var id in ids)
         {
-            maps.Add(ConvertOne(request, source, outputRoot, rawRoot, displayRoot, meta, categories, icons, id));
+            maps.Add(ConvertOne(request, source, outputRoot, rawRoot, displayRoot, meta, categories, sites, icons, id));
         }
 
         // 图标：外部图标的文件名就是点位里的 icon 名，按名字搬进导入根，界面才能画出真图标。
@@ -101,7 +106,7 @@ internal static class MapConvert
     private static MapConvertMap ConvertOne(
         MapConvertRequest request,
         string source, string outputRoot, string rawRoot, string displayRoot,
-        JsonObject meta, IReadOnlyList<MapDisplayCategory> categories, ISet<string> icons, string id)
+        JsonObject meta, IReadOnlyList<MapDisplayCategory> categories, MapSiteSnapshot sites, ISet<string> icons, string id)
     {
         if (meta[id] is not JsonObject entry)
         {
@@ -136,8 +141,24 @@ internal static class MapConvert
 
         var points = new JsonArray();
         var teleports = new JsonArray();
-        foreach (var marker in markers)
+        var heights = new double?[markers.Count];
+        var heightPoints = 0;
+        var heightSkipped = 0;
+        for (var i = 0; i < markers.Count; i++)
         {
+            var marker = markers[i];
+            // 高度只能靠站点快照按 sid 关联：命中且坐标对得上才采纳，否则留空（界面显示「高度未知」）。
+            switch (sites.Match(marker.Sid, marker.WorldX, marker.WorldZ, out var height))
+            {
+                case SiteMatch.Height:
+                    heights[i] = MapPackage.Round(height!.Value);
+                    heightPoints++;
+                    break;
+                case SiteMatch.Coordinate:
+                    heightSkipped++;
+                    break;
+            }
+
             var kind = KindOf(marker.Category);
             var point = new JsonObject
             {
@@ -147,6 +168,7 @@ internal static class MapConvert
                 ["z"] = marker.WorldZ,
             };
             if (marker.Name.Length > 0) point["label"] = marker.Name;
+            if (heights[i] is { } pointY) point["y"] = pointY;
             points.Add(point);
 
             // 2) 只有星脉传送点（分类 1 → waypoint）进传送表：其余分类不是可传送锚点。
@@ -159,6 +181,7 @@ internal static class MapConvert
                 ["z"] = marker.WorldZ,
             };
             if (marker.Name.Length > 0) teleport["name"] = marker.Name;
+            if (heights[i] is { } teleportY) teleport["y"] = teleportY;
             teleports.Add(teleport);
         }
 
@@ -170,12 +193,13 @@ internal static class MapConvert
 
         // 3) 展示层（底图像素）：x/y 用原数据的 x/y，wx/wz 照抄，两张表靠点位 id 对齐。
         var displayMarkers = new List<MapDisplayMarker>(markers.Count);
-        foreach (var marker in markers)
+        for (var i = 0; i < markers.Count; i++)
         {
+            var marker = markers[i];
             displayMarkers.Add(new MapDisplayMarker(
                 marker.Id, marker.Category, marker.Sub, marker.Name,
                 marker.X, marker.Y, marker.WorldX, marker.WorldZ,
-                marker.Icon, marker.Note, marker.Sid));
+                marker.Icon, marker.Note, marker.Sid, heights[i]));
         }
 
         var display = new MapDisplayLayer(id, name, size, tiles, categories, displayMarkers);
@@ -217,7 +241,7 @@ internal static class MapConvert
 
         return new MapConvertMap(
             id, name, markers.Count, points.Count, teleports.Count, categories.Count,
-            tileFiles, tileBytes, matchFile, displayPath, displayBytes.Length);
+            tileFiles, tileBytes, matchFile, displayPath, displayBytes.Length, heightPoints, heightSkipped);
     }
 
     /// <summary>meta 里的瓦片规格（tileSize/levels/grid 取原值），但 root 换成本仓库导入根的相对路径。</summary>
@@ -333,7 +357,7 @@ internal static class MapConvert
                 RequiredNumber(marker, "wz", id, pointId),
                 OptionalText(marker, "icon"),
                 OptionalText(marker, "d"),
-                OptionalText(marker, "sid")));
+        SidText(marker)));
         }
 
         if (markers.Count == 0)
@@ -435,6 +459,20 @@ internal static class MapConvert
         return string.Empty;
     }
 
+    /// <summary>sid 与 id 同源，可能是字符串也可能是数字：两种都收，否则高度会静默丢掉。</summary>
+    private static string? SidText(JsonObject marker)
+    {
+        if (marker["sid"] is not JsonValue value)
+        {
+            return null;
+        }
+
+        if (value.TryGetValue<string>(out var text)) return string.IsNullOrWhiteSpace(text) ? null : text;
+        if (value.TryGetValue<int>(out var number)) return number.ToString(CultureInfo.InvariantCulture);
+        if (value.TryGetValue<double>(out var real)) return ((long)real).ToString(CultureInfo.InvariantCulture);
+        return null;
+    }
+
     private static double RequiredNumber(JsonObject obj, string key, string origin, string pointId)
     {
         if (obj[key] is JsonValue value && value.TryGetValue<double>(out var number) && double.IsFinite(number))
@@ -469,10 +507,11 @@ internal sealed record MapConvertRequest(
     string SourceRoot,
     string OutputRoot,
     IReadOnlyList<string> Only,
-    bool CopyTiles)
+    bool CopyTiles,
+    string? SiteSnapshot = null)
 {
-    public static MapConvertRequest Create(string source, string output, string? only, bool copyTiles) =>
-        new(source, output, MapConvert.ParseOnly(only), copyTiles);
+    public static MapConvertRequest Create(string source, string output, string? only, bool copyTiles, string? siteSnapshot = null) =>
+        new(source, output, MapConvert.ParseOnly(only), copyTiles, siteSnapshot);
 }
 
 /// <summary>单张图的转换结果。</summary>
@@ -487,11 +526,21 @@ internal sealed record MapConvertMap(
     long TileBytes,
     string? MatchFile,
     string DisplayPath,
-    int DisplayBytes)
+    int DisplayBytes,
+    int HeightPoints,
+    int HeightSkipped)
 {
-    public string Summary => string.Create(CultureInfo.InvariantCulture,
-        $"转换 {MapId} {Name}：点位 {Points} / 传送 {Teleports} / 展示点 {Markers} / 分类 {Categories} / " +
-        $"瓦片 {TileFiles} 张（{TileBytes / 1048576.0:0.0} MB）/ 底图 {MatchFile ?? "未拷"}");
+    public string Summary
+    {
+        get
+        {
+            var skipped = HeightSkipped > 0 ? $"（坐标对不上跳过 {HeightSkipped}）" : string.Empty;
+            return string.Create(CultureInfo.InvariantCulture,
+                $"转换 {MapId} {Name}：点位 {Points} / 传送 {Teleports} / 展示点 {Markers} / 分类 {Categories} / " +
+                $"带高度 {HeightPoints}{skipped} / " +
+                $"瓦片 {TileFiles} 张（{TileBytes / 1048576.0:0.0} MB）/ 底图 {MatchFile ?? "未拷"}");
+        }
+    }
 }
 
 /// <summary>整批转换结果：每张图的转换摘要 + 既有导入器的产物摘要。</summary>
@@ -509,4 +558,22 @@ internal sealed record MapConvertResult(
         ? string.Create(CultureInfo.InvariantCulture, $"图标 {IconFiles} 张（{IconDir}）")
         : string.Create(CultureInfo.InvariantCulture,
             $"图标 {IconFiles} 张（{IconDir}），缺 {MissingIcons.Count} 张：{string.Join(",", MissingIcons.ToArray())}");
+
+    /// <summary>整批的带高度点数（门禁核对用：真数据应为 6825 / 8423）。</summary>
+    public int HeightPoints => Maps.Sum(map => map.HeightPoints);
+
+    /// <summary>整批因为 sid 坐标对不上而放弃高度的点数。</summary>
+    public int HeightSkipped => Maps.Sum(map => map.HeightSkipped);
+
+    /// <summary>整批点位数（不含传送表）。</summary>
+    public int PointCount => Maps.Sum(map => map.Points);
+
+    public string HeightSummary
+    {
+        get
+        {
+            var skipped = HeightSkipped > 0 ? $"（坐标对不上跳过 {HeightSkipped}）" : string.Empty;
+            return string.Create(CultureInfo.InvariantCulture, $"带高度 {HeightPoints}/{PointCount}{skipped}");
+        }
+    }
 }

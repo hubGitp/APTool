@@ -34,7 +34,9 @@
                        Text="会模拟鼠标点击，开始前请把游戏切到前台，随时可以停止。" />
 
             <!-- 筛选标签：只切换列表，不改变右栏选中的任务 -->
-            <WrapPanel x:Name="FilterPanel" Grid.Row="2" Margin="0,0,0,10" />
+            <Border Grid.Row="2" Style="{StaticResource SegmentHost}" Margin="0,0,0,10">
+                <WrapPanel x:Name="FilterPanel" />
+            </Border>
 
             <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
@@ -67,7 +69,7 @@
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         <Button x:Name="PauseButton" Grid.Column="1" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
                                 Content="暂停" Click="OnPauseClicked" Visibility="Collapsed" />
-                        <Button x:Name="RunButton" Grid.Column="2" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
+                        <Button x:Name="RunButton" Grid.Column="2" Style="{StaticResource PrimaryButtonCompact}" Margin="8,0,0,0"
                                 Content="开始执行" Click="OnRunClicked" />
                     </Grid>
 
@@ -84,7 +86,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Style="{StaticResource SectionTitle}" Text="设置" VerticalAlignment="Center" />
-                        <Button x:Name="RestoreButton" Grid.Column="1" Style="{StaticResource GhostButton}"
+                        <Button x:Name="RestoreButton" Grid.Column="1" Style="{StaticResource LinkButton}"
                                 Content="恢复默认" Click="OnRestoreClicked" />
                     </Grid>
 

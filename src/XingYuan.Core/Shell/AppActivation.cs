@@ -16,6 +16,7 @@ public sealed class AppActivation : IDisposable
 
     private readonly EventWaitHandle _handle;
     private bool _disposed;
+    private volatile bool _stopped;
 
     private AppActivation(EventWaitHandle handle) => _handle = handle;
 
@@ -90,7 +91,8 @@ public sealed class AppActivation : IDisposable
     /// <summary>等一次唤回信号；超时返回 false（自动重置，下次还得重新来一遍）。</summary>
     public bool TryWait(TimeSpan timeout)
     {
-        if (_disposed) return false;
+        // 已经明确停止的通道不再交付信号：Stop() 敲的那一下只是叫醒等待者，不是一次真唤回。
+        if (_disposed || _stopped) return false;
         try
         {
             return _handle.WaitOne(timeout);
@@ -101,19 +103,37 @@ public sealed class AppActivation : IDisposable
         }
     }
 
-    /// <summary>阻塞等唤回，供后台线程轮转；被释放时返回 false 以便线程退出。</summary>
-    public bool WaitForSignal(int timeoutMilliseconds)
+    /// <summary>
+    /// 等一次唤回信号：超时返回 <see cref="ActivationWait.Timeout"/>，调用方接着等；
+    /// 已经明确停止（或事件已释放）返回 <see cref="ActivationWait.Stopped"/>。
+    /// 两者必须分得开——以前超时也返回 false，首次空闲超过一次等待就把监听线程收掉了，
+    /// 之后双击图标再也没反应。
+    /// </summary>
+    public ActivationWait Wait(int timeoutMilliseconds)
     {
-        if (_disposed) return false;
+        if (_stopped) return ActivationWait.Stopped;
         try
         {
-            return _handle.WaitOne(timeoutMilliseconds);
+            return _handle.WaitOne(timeoutMilliseconds) ? ActivationWait.Signaled : ActivationWait.Timeout;
         }
         catch (ObjectDisposedException)
         {
-            return false;
+            return ActivationWait.Stopped;
         }
     }
+
+    /// <summary>
+    /// 明确停止：先置停止标记、再敲一下事件，等在里面的线程立刻醒来并看到
+    /// <see cref="ActivationWait.Stopped"/>，不必等下一次超时。
+    /// </summary>
+    public void Stop()
+    {
+        _stopped = true;
+        Signal();
+    }
+
+    /// <summary>是否已经明确停止。</summary>
+    public bool IsStopped => _stopped;
 
     /// <inheritdoc />
     public void Dispose()
@@ -122,4 +142,17 @@ public sealed class AppActivation : IDisposable
         _disposed = true;
         _handle.Dispose();
     }
+}
+
+/// <summary>一次唤回等待的结果：超时与“已经停止”必须分得开。</summary>
+public enum ActivationWait
+{
+    /// <summary>收到了唤回信号。</summary>
+    Signaled,
+
+    /// <summary>这次没人敲，调用方继续等。</summary>
+    Timeout,
+
+    /// <summary>调用方已要求停止，监听线程该退出了。</summary>
+    Stopped,
 }

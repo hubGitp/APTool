@@ -191,6 +191,27 @@ internal sealed partial class TaskLauncher
             return WireMessage.Reply(command.RequestId, false, $"config-invalid:{configError}");
         }
 
+        // 续跑前置校验前移到建采集之前（P1-01）：链式续跑不支持、台账读不出来这两类拒绝，
+        // 不该先把已经空闲的帧源换掉。建图那一半留给下面的 probe——回放模块要读本次帧源。
+        var resumeFrom = command.Data?["resumeFrom"]?.ToString();
+        RunLedger? resumeLedger = null;
+        if (!string.IsNullOrWhiteSpace(resumeFrom))
+        {
+            if (steps.Count > 1)
+            {
+                // 链断在第 N 段从那段续：本期不做（段内续跑就够了），明确拒绝而不是悄悄从头跑。
+                _state.Set(WorkerState.Idle);
+                return WireMessage.Reply(command.RequestId, false, "resume-unavailable:chain");
+            }
+
+            if (!LaunchStep.TryLoadResumeLedger(_rawStore, resumeFrom, out resumeLedger, out var ledgerError))
+            {
+                _state.Set(WorkerState.Idle);
+                _log.Warn($"start rejected: {ledgerError}");
+                return WireMessage.Reply(command.RequestId, false, ledgerError!);
+            }
+        }
+
         if (!_capture.StartCapture(handle, options, out var startReason))
         {
             _state.Set(WorkerState.Idle);
@@ -203,29 +224,25 @@ internal sealed partial class TaskLauncher
 
         // 每段一个 runId：见 NewContext 的注释（ctx 被闭包，不能跨段复用）。
         var runIds = steps.Select(s => NextRunId(s.TaskId)).ToArray();
-        var resumeFrom = command.Data?["resumeFrom"]?.ToString();
 
         // 第一段先试建一次图：Build 是模块代码，抛异常时如果状态已经是 running，
         // 下面的 Task.Run 还没起来，没有任何 finally 会把状态复位——之后 StartTask 会永久 busy。
+        // 建图确实要读本次帧源（ReplayModule），所以只能排在 StartCapture 之后；
+        // 但失败时这份刚建起来的采集必须回收，否则「拒绝一次启动」还留着一份没人用的采集（P1-01）。
         var probeCtx = NewContext(runIds[0], null);
         if (!LaunchStep.TryBuild(_catalog, _log, steps[0], probeCtx, out var probeGraph, out var buildError))
         {
+            ReclaimCapture();
             _state.Set(WorkerState.Idle);
             return WireMessage.Reply(command.RequestId, false, buildError!);
         }
 
         ResumePlan? resume = null;
-        if (!string.IsNullOrWhiteSpace(resumeFrom))
+        if (resumeLedger is not null)
         {
-            if (steps.Count > 1)
+            if (!LaunchStep.TryPlanResume(probeGraph, resumeLedger, out resume, out var resumeError))
             {
-                // 链断在第 N 段从那段续：本期不做（段内续跑就够了），明确拒绝而不是悄悄从头跑。
-                _state.Set(WorkerState.Idle);
-                return WireMessage.Reply(command.RequestId, false, "resume-unavailable:chain");
-            }
-
-            if (!LaunchStep.TryPlanResume(_rawStore, probeGraph, resumeFrom, out resume, out var resumeError))
-            {
+                ReclaimCapture();
                 _state.Set(WorkerState.Idle);
                 _log.Warn($"start rejected: {resumeError}");
                 return WireMessage.Reply(command.RequestId, false, resumeError!);
@@ -326,6 +343,18 @@ internal sealed partial class TaskLauncher
         };
         if (resume is not null) reply["resumedFrom"] = resume.ResumeFromRunId;
         return WireMessage.Reply(command.RequestId, true, null, reply);
+    }
+
+    /// <summary>
+    /// 启动后半段（建图 / 续跑计划）被拒时回收本次刚建起来的采集：
+    /// <see cref="CaptureController.Teardown"/> 会换成空实现，查询与界面照常能跑，
+    /// 但不会再留一份没人用的帧源挂着（P1-01）。
+    /// </summary>
+    private void ReclaimCapture()
+    {
+        _capture.Teardown();
+        _lastLoggedRect = default;
+        _log.Warn("start rejected: capture reclaimed");
     }
 
     private TaskContext NewContext(string runId, ResumePlan? plan) => new(

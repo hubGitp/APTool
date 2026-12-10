@@ -1,18 +1,26 @@
 namespace XingYuan.Core.Maps;
 
 /// <summary>
-/// 地图产物根目录的解析规则：<c>data/map/import</c> 带清单时优先读它，否则用随包目录 <c>data/map</c>。
-/// App 的界面与诊断包都走这一处，免得两处各写一遍、改了一处就悄悄分叉。
+/// 地图产物根目录的解析规则：App 界面、徽标解法、传送与诊断包都走这一处，免得几处各写一遍、改了一处就悄悄分叉。
+/// <list type="number">
+/// <item>正式包只有一份地图：<c>&lt;baseDirectory&gt;/worker/data/map</c>（Worker 先发布，App 不再各带一份）；</item>
+/// <item>开发态用程序目录下的 <c>data/map</c>；</item>
+/// <item>选中的根目录里若有带清单的 <c>import/</c>，优先读它（那是 <c>--map-convert</c> 的真实产物）。</item>
+/// </list>
 /// </summary>
 public static class MapRoots
 {
-    /// <summary>随包产物目录：<c>&lt;baseDirectory&gt;/data/map</c>。</summary>
+    /// <summary>随包产物目录：<c>&lt;baseDirectory&gt;/data/map</c>（开发态，App 与 Worker 输出目录各有这一份）。</summary>
     public static string Default(string baseDirectory) => Path.Combine(baseDirectory, "data", "map");
 
-    /// <summary>优先 import：那里有 <c>manifest.json</c> 就用它，否则用默认目录。</summary>
+    /// <summary>正式包的共用地图目录：<c>&lt;baseDirectory&gt;/worker/data/map</c>，只在发布布局里存在。</summary>
+    public static string Worker(string baseDirectory) => Path.Combine(baseDirectory, "worker", "data", "map");
+
+    /// <summary>本次真正在读的地图产物目录；界面、传送与诊断包必须用同一个结果。</summary>
     public static string Resolve(string baseDirectory)
     {
-        var root = Default(baseDirectory);
+        var shared = Worker(baseDirectory);
+        var root = Directory.Exists(shared) ? shared : Default(baseDirectory);
         var imported = Path.Combine(root, "import");
         return File.Exists(Path.Combine(imported, MapImporter.ManifestFileName)) ? imported : root;
     }

@@ -713,6 +713,17 @@ Console.WriteLine("15) 诊断包与遥测");
     Check(XingYuan.Core.Maps.MapRoots.Resolve(rootsBase) == Path.Combine(defaultRoot, "import"),
         "import 里有清单时优先读 import");
 
+    // 正式包只有 worker/data/map 这一份：App 根目录下没有 data/map 时也必须解析到它
+    var publishBase = Path.Combine(logDir, "publish");
+    var publishMap = Path.Combine(publishBase, "worker", "data", "map");
+    Directory.CreateDirectory(Path.Combine(publishMap, "import"));
+    File.WriteAllText(Path.Combine(publishMap, "import", XingYuan.Core.Maps.MapImporter.ManifestFileName), "{}");
+    Check(XingYuan.Core.Maps.MapRoots.Resolve(publishBase) == Path.Combine(publishMap, "import"),
+        "发布布局解析到 worker/data/map（仍优先 import 清单）");
+    File.Delete(Path.Combine(publishMap, "import", XingYuan.Core.Maps.MapImporter.ManifestFileName));
+    Check(XingYuan.Core.Maps.MapRoots.Resolve(publishBase) == publishMap,
+        "发布布局没有 import 清单时用 worker/data/map");
+
     try { Directory.Delete(logDir, recursive: true); } catch { /* 清理失败无所谓 */ }
 }
 
@@ -1022,6 +1033,12 @@ Console.WriteLine("39) 徽标解法（C4）");
 MapSolveAssertions.Run(Check);
 Console.WriteLine("40) 分发与桌面体验（C5）");
 UpdateAssertions.Run(Check);
+Console.WriteLine("41) 竖向分层（E 批）");
+MapVerticalAssertions.Run(Check);
+Console.WriteLine("42) 发行输入清单与发布布局地图");
+MapReleaseAssertions.Run(Check);
+Console.WriteLine("43) 独立更新器（P1-08）");
+UpdateRunnerAssertions.Run(Check);
 
 
 Console.WriteLine();

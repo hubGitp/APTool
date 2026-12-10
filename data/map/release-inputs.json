@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "maps": [
+    { "map": "100", "points": 4699, "heights": 3928 },
+    { "map": "101", "points": 3613, "heights": 2792 },
+    { "map": "200", "points": 109, "heights": 105 },
+    { "map": "701", "points": 2, "heights": 0, "allowZeroHeights": true }
+  ]
+}

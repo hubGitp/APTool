@@ -99,6 +99,10 @@
         <GradientStop Color="#4F8BFF" Offset="0" />
         <GradientStop Color="#2A5FE6" Offset="1" />
     </LinearGradientBrush>
+    <!-- 主操作/开关/段片：设计图实测为平涂星蓝 #407DFF（纵向采样稳定，无渐变） -->
+    <SolidColorBrush x:Key="AccentFlatBrush" Color="#407DFF" />
+    <!-- 主按钮边缘：设计图边缘是极淡白晕（实测 (242,246,255)），不是深色描边 -->
+    <SolidColorBrush x:Key="AccentRimBrush" Color="#66FFFFFF" />
     <SolidColorBrush x:Key="AccentBorderBrush" Color="#662A5FE6" />
     <!-- Hero 大标题：深蓝渐变（用在亮底上） -->
     <LinearGradientBrush x:Key="HeroTitleDeepGradient" StartPoint="0,0" EndPoint="0,1">
@@ -148,10 +152,10 @@
         <GradientStop Color="#2E0B1B3A" Offset="1" />
     </LinearGradientBrush>
 
-    <!-- 导航选中底：星蓝横向淡染 -->
+    <!-- 导航选中底：设计图实测实心星蓝横向渐变 #3D7BFF → #6D9FFF（白字） -->
     <LinearGradientBrush x:Key="NavSelectedBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#1F3D7BFF" Offset="0" />
-        <GradientStop Color="#007FB4FF" Offset="1" />
+        <GradientStop Color="#FF3D7BFF" Offset="0" />
+        <GradientStop Color="#FF6D9FFF" Offset="1" />
     </LinearGradientBrush>
 
     <!-- 极淡斜纹：Hero 右侧底纹 -->

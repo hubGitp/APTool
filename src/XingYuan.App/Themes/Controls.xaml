@@ -18,7 +18,7 @@
         <Setter Property="Background" Value="{StaticResource GlassBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="999" />
+        <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="9,4" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
@@ -45,7 +45,7 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="Padding" Value="22,0" />
-        <Setter Property="Height" Value="42" />
+        <Setter Property="Height" Value="35" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -53,10 +53,38 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Border x:Name="Bg" CornerRadius="21" Background="{StaticResource GoldButtonGradient}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" />
-                        <!-- 上沿高光：模拟游戏按钮的"金属包边" -->
-                        <Border CornerRadius="20" Margin="1,1,1,0" Background="{StaticResource WhiteOverlayBrush}" Opacity="0.22" />
-                        <Border x:Name="Sheen" CornerRadius="21" Background="{StaticResource WhiteOverlayBrush}" Opacity="0" />
+                        <Border x:Name="Bg" CornerRadius="17.5" Background="{StaticResource AccentFlatBrush}" BorderBrush="{StaticResource AccentRimBrush}" BorderThickness="1" />
+                        <Border x:Name="Sheen" CornerRadius="17.5" Background="{StaticResource WhiteOverlayBrush}" Opacity="0" />
+                        <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Sheen" Property="Opacity" Value="0.18" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bg" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 紧凑主按钮：设计图设置页/任务页主操作实测 26.5–28，取 28 高、r=14（=h/2） -->
+    <Style x:Key="PrimaryButtonCompact" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="Bg" CornerRadius="14" Background="{StaticResource AccentFlatBrush}" BorderBrush="{StaticResource AccentRimBrush}" BorderThickness="1" />
+                        <Border x:Name="Sheen" CornerRadius="14" Background="{StaticResource WhiteOverlayBrush}" Opacity="0" />
                         <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -81,7 +109,7 @@
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="Padding" Value="16,0" />
-        <Setter Property="Height" Value="36" />
+        <Setter Property="Height" Value="28" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -89,8 +117,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Border x:Name="Bg" CornerRadius="18" Background="{StaticResource GlassBrush}" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" />
-                        <Border x:Name="Hover" CornerRadius="18" Background="{StaticResource SlateOverlayBrush}" Opacity="0" />
+                        <Border x:Name="Bg" CornerRadius="14" Background="{StaticResource GlassBrush}" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" />
+                        <Border x:Name="Hover" CornerRadius="14" Background="{StaticResource SlateOverlayBrush}" Opacity="0" />
                         <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -232,34 +260,7 @@
         </Setter>
     </Style>
 
-    <!-- 日志跟随开关：小胶囊，开=麦金实心点 -->
-    <Style x:Key="FollowToggle" TargetType="ToggleButton">
-        <Setter Property="Width" Value="36" />
-        <Setter Property="Height" Value="18" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
-                    <Grid>
-                        <Border x:Name="Track" CornerRadius="9" Background="{StaticResource LineBrush}" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" />
-                        <Ellipse x:Name="Knob" Width="12" Height="12" HorizontalAlignment="Left" Margin="3,0,0,0" Fill="{StaticResource FaintBrush}" />
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentTintBrush}" />
-                            <Setter TargetName="Knob" Property="Fill" Value="{StaticResource AccentBrush}" />
-                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
-                            <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0" />
-                        </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource HoverFillBrush}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
+    <!-- 日志跟随开关：已并入 Pages.xaml 的 SwitchStyle（设计图只有一种开关：40×22、白滑块） -->
 
     <!-- ================= 侧栏导航 ================= -->
     <Style x:Key="NavItemStyle" TargetType="ListBoxItem">
@@ -301,12 +302,12 @@
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bg" Property="Background" Value="{StaticResource NavSelectedBrush}" />
-                            <Setter TargetName="Bar" Property="Opacity" Value="1" />
-                            <Setter TargetName="Icon" Property="Fill" Value="{StaticResource AccentBrush}" />
-                            <Setter TargetName="Mark" Property="Opacity" Value="1" />
-                            <Setter TargetName="Sub" Property="Foreground" Value="{StaticResource AccentBrush}" />
-                            <Setter TargetName="Sub" Property="Opacity" Value="1" />
-                            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                            <Setter TargetName="Bar" Property="Opacity" Value="0" />
+                            <Setter TargetName="Icon" Property="Fill" Value="{StaticResource OnAccentBrush}" />
+                            <Setter TargetName="Mark" Property="Opacity" Value="0" />
+                            <Setter TargetName="Sub" Property="Foreground" Value="{StaticResource OnAccentBrush}" />
+                            <Setter TargetName="Sub" Property="Opacity" Value="0.82" />
+                            <Setter Property="Foreground" Value="{StaticResource OnAccentBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -471,16 +472,16 @@
 
     <!-- 小图标按钮：日志工具条、卡片角上的小动作 -->
     <Style x:Key="IconButton" TargetType="Button">
-        <Setter Property="Width" Value="30" />
-        <Setter Property="Height" Value="30" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Border x:Name="Bg" CornerRadius="9" Background="{StaticResource GlassBrush}" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" />
-                        <Border x:Name="Hover" CornerRadius="9" Background="{StaticResource SlateOverlayBrush}" Opacity="0" />
+                        <Border x:Name="Bg" CornerRadius="9.5" Background="{StaticResource GlassBrush}" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" />
+                        <Border x:Name="Hover" CornerRadius="9.5" Background="{StaticResource SlateOverlayBrush}" Opacity="0" />
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -503,8 +504,8 @@
 
     <!-- 圆形执行按钮：任务卡右侧那颗星蓝圆钮（沿用主按钮的渐变与按压反馈） -->
     <Style x:Key="RoundRunButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
-        <Setter Property="Width" Value="38" />
-        <Setter Property="Height" Value="38" />
+        <Setter Property="Width" Value="30" />
+        <Setter Property="Height" Value="30" />
         <Setter Property="Padding" Value="0" />
     </Style>
 
@@ -552,6 +553,37 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Chrome" Property="Background" Value="{StaticResource AccentTintBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 无框文字按钮：设计图「恢复默认」「收起导航」只有图标+文字，没有描边与底色 -->
+    <Style x:Key="LinkButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="Bg" CornerRadius="8" Background="{StaticResource TransparentNavBrush}" />
+                        <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{StaticResource NavHoverBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

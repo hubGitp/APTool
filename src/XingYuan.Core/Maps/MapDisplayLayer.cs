@@ -32,7 +32,8 @@ public sealed record MapDisplayMarker(
     double WorldZ,
     string? Icon = null,
     string? Note = null,
-    string? Sid = null)
+    string? Sid = null,
+    double? Wy = null)
 {
     /// <summary>名称或 id 是否命中关键词（空关键词一律命中）。</summary>
     public bool Matches(string? query) =>
@@ -124,6 +125,11 @@ public sealed record MapDisplayLayer(
             if (!string.IsNullOrEmpty(marker.Sid))
             {
                 node["sid"] = marker.Sid;
+            }
+
+            if (marker.Wy is { } wy)
+            {
+                node["wy"] = MapPackage.Round(wy);
             }
 
             markers.Add(node);
@@ -248,7 +254,8 @@ public sealed record MapDisplayLayer(
                 marker["wz"] is null ? 0 : ReadDouble(marker, "wz", origin),
                 ReadOptionalString(marker, "icon"),
                 ReadOptionalString(marker, "note"),
-                ReadOptionalString(marker, "sid")));
+                ReadOptionalString(marker, "sid"),
+                ReadOptionalDouble(marker, "wy")));
         }
 
         return new MapDisplayLayer(mapId, name, size, tiles is { IsValid: true } ? tiles : null, categories, markers);
@@ -262,6 +269,9 @@ public sealed record MapDisplayLayer(
 
     private static string? ReadOptionalString(JsonObject obj, string key) =>
         obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? ReadOptionalDouble(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
 
     private static int ReadInt(JsonObject obj, string key, string origin)
     {

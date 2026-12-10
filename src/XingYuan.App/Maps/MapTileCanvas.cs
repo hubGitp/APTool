@@ -50,6 +50,8 @@ public sealed class MapTileCanvas : FrameworkElement
     private Point _dragFrom;
     private MapView _dragView;
     private bool _fitted;
+    /// <summary>叠置点位 id（同一处还叠着上下层）：这些点位右上角点一枚小三角。</summary>
+    private HashSet<string> _stacked = new(StringComparer.Ordinal);
 
     /// <summary>追踪圈呼吸一次的时间（毫秒）。</summary>
     private const int PulsePeriodMilliseconds = 1600;
@@ -123,6 +125,18 @@ public sealed class MapTileCanvas : FrameworkElement
             _selectedId = null;
         }
 
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// 设置叠置点位集合：传 null 或空集合表示这张图没有同址多层（画布上就不出小三角）。
+    /// 只进来一批 id，不关心哪一层在上下 —— 画布不替玩家判断自己在哪层。
+    /// </summary>
+    public void SetStacks(ISet<string>? stacked)
+    {
+        _stacked = stacked is null || stacked.Count == 0
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : new HashSet<string>(stacked, StringComparer.Ordinal);
         InvalidateVisual();
     }
 
@@ -269,6 +283,37 @@ public sealed class MapTileCanvas : FrameworkElement
             geometry.Freeze();
             var brush = Coat(CategoryBrushKeys[Math.Abs(category) % CategoryBrushKeys.Length], Brushes.SteelBlue);
             dc.DrawGeometry(brush, null, geometry);
+        }
+
+        // 叠置点位（同址还有上下层）在右上角点一枚小三角：只说「这一处不止一层」，图标模式下也照画，免得被图标盖掉。
+        if (_stacked.Count > 0)
+        {
+            var marks = new StreamGeometry { FillRule = FillRule.Nonzero };
+            var anyMark = false;
+            using (var ctx = marks.Open())
+            {
+                foreach (var marker in _visible)
+                {
+                    if (!_stacked.Contains(marker.Id)) continue;
+                    if (!MapCanvasMath.OnScreen(marker.X, marker.Y, _view, width, height, dot + 2)) continue;
+
+                    var point = MapCanvasMath.PixelToScreen(marker.X, marker.Y, _view, width, height);
+                    var reach = (iconsDrawn is not null && iconsDrawn.Contains(marker.Id) ? IconRadius : dot) + 1.5;
+                    var arm = Math.Max(dot * 0.8, 2.4);
+                    var cx = point.X + reach;
+                    var cy = point.Y - reach;
+                    ctx.BeginFigure(new Point(cx, cy - arm * 1.2), true, true);
+                    ctx.LineTo(new Point(cx - arm, cy + arm * 0.7), true, false);
+                    ctx.LineTo(new Point(cx + arm, cy + arm * 0.7), true, false);
+                    anyMark = true;
+                }
+            }
+
+            if (anyMark)
+            {
+                marks.Freeze();
+                dc.DrawGeometry(Coat("AccentBrush", Brushes.Orange), null, marks);
+            }
         }
 
         var selected = _visible.FirstOrDefault(m => string.Equals(m.Id, _selectedId, StringComparison.Ordinal));

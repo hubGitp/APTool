@@ -66,6 +66,15 @@ internal static class MapAssertions
         File.WriteAllBytes(fileA, bytesA);
         check(MapImporter.Verify(outA).Count == 0, "还原字节后自检重新通过");
 
+        // 清单必须写清来源：发布脚本原来单独查这一条，规则收进 Core 后也得继续管用
+        var manifestPath = Path.Combine(outA, MapImporter.ManifestFileName);
+        var manifestText = File.ReadAllText(manifestPath);
+        File.WriteAllText(manifestPath,
+            manifestText.Replace("\"sources\"", "\"sources-gone\"", StringComparison.Ordinal), new UTF8Encoding(false));
+        var noSources = MapImporter.Verify(outA);
+        File.WriteAllText(manifestPath, manifestText, new UTF8Encoding(false));
+        check(noSources.Any(i => i.Code == "manifest-sources-missing"), "清单缺来源声明 → manifest-sources-missing");
+
         // 3. 目的地坐标：修正优先于源数据。删一个点、挪一个点、加一个点。
         var correction = new MapCorrection("test-map",
             Remove: ["p-chest"],

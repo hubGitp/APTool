@@ -1,10 +1,9 @@
 using System.Text.Json.Nodes;
-using System.Threading.Channels;
 using XingYuan.Core.Capture;
+using XingYuan.Core.Tasks;
 using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Localization;
 using XingYuan.Core.Logging;
-using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
 
 namespace XingYuan.Worker.Localization;
@@ -18,11 +17,15 @@ internal sealed class LocatorHost : IDisposable
     private readonly MinimapLocator? _locator;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _stop = new();
-    private readonly Channel<Work> _queue = Channel.CreateBounded<Work>(new BoundedChannelOptions(1)
-    {
-        SingleReader = true,
-        FullMode = BoundedChannelFullMode.DropOldest,
-    });
+    private readonly SemaphoreSlim _signal = new(0, 1);
+
+    /// <summary>
+    /// 单槽交接：只留最新一帧。不用 Channel 的 DropOldest——它的丢弃没有回调，
+    /// 谁哪天往里塞了带租约的东西就会静默漏租约；这里槽里只有一个 Work（源+序号+代次），
+    /// 被覆盖的那一帧直接消失，没有资源要释放（P2-02）。
+    /// </summary>
+    private Work? _pending;
+
     private readonly Task? _worker;
     private PositionSnapshot _latest = PositionSnapshot.Unknown;
     private IFrameSource? _source;
@@ -30,6 +33,9 @@ internal sealed class LocatorHost : IDisposable
     private int _sequence;
     private string _lastReason;
     private long _frames;
+    private int _lastSubmitted = -1;
+    private int _failedSequence = -1;
+    private int _failedGeneration = -1;
 
     private readonly record struct Work(IFrameSource Source, int Sequence, int Generation);
 
@@ -60,24 +66,47 @@ internal sealed class LocatorHost : IDisposable
                 _latest = PositionSnapshot.Unknown;
                 _generation++;
                 _source = source;
+                _failedSequence = -1;
+                _failedGeneration = -1;
             }
 
-            _queue.Writer.TryWrite(new Work(source, scene.Sequence, _generation));
+            // 同一帧不重复排队：观察线程因为别的原因再看一眼同一帧时，不该再算一遍（P2-03）。
+            if (scene.Sequence == _lastSubmitted) return;
+            _lastSubmitted = scene.Sequence;
+
+            _pending = new Work(source, scene.Sequence, _generation);
+            if (_signal.CurrentCount == 0) _signal.Release();
         }
     }
 
     private async Task ConsumeAsync()
     {
         var generation = -1;
-        await foreach (var work in _queue.Reader.ReadAllAsync())
+        while (!_stop.IsCancellationRequested)
         {
-            if (_stop.IsCancellationRequested) break;
+            Work work;
             try
             {
+                await _signal.WaitAsync(_stop.Token).ConfigureAwait(false);
                 lock (_gate)
                 {
+                    if (_pending is not { } pending) continue;
+                    work = pending;
+                    _pending = null;
+
                     if (work.Generation != _generation) continue;
+
+                    // 同一帧已经算失败过就不再算一遍：定位一次几十毫秒，重复失败只白烧 CPU（P2-03）。
+                    if (work.Sequence == _failedSequence && work.Generation == _failedGeneration) continue;
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+
+            try
+            {
 
                 if (generation != work.Generation)
                 {
@@ -97,6 +126,17 @@ internal sealed class LocatorHost : IDisposable
                         _sequence = lease.Meta.Sequence;
                         _latest = result.Ok ? result.Position : PositionSnapshot.Unknown;
                         _lastReason = LocatorReasons.Base(result.Reason);
+                        if (result.Ok)
+                        {
+                            _failedSequence = -1;
+                            _failedGeneration = -1;
+                        }
+                        else
+                        {
+                            // 记下这一帧算过且失败：同一帧再提交时不重算（P2-03）。
+                            _failedSequence = work.Sequence;
+                            _failedGeneration = work.Generation;
+                        }
                     }
                 }
             }
@@ -149,6 +189,9 @@ internal sealed class LocatorHost : IDisposable
             _generation++;
             _latest = PositionSnapshot.Unknown;
             _lastReason = LocatorReasons.NotInScene;
+            _lastSubmitted = -1;
+            _failedSequence = -1;
+            _failedGeneration = -1;
         }
     }
 
@@ -185,10 +228,10 @@ internal sealed class LocatorHost : IDisposable
     public void Dispose()
     {
         Reset();
-        _queue.Writer.TryComplete();
-        _stop.Cancel();
+        _stop.Cancel();   // 单槽交接靠取消唤醒消费线程，没有队列要收尾
         _worker?.GetAwaiter().GetResult();
         _stop.Dispose();
+        _signal.Dispose();
     }
 
     /// <summary>

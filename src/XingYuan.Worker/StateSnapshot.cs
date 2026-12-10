@@ -35,6 +35,9 @@ internal static class StateSnapshot
         json["runningTask"] = tasks.CurrentTask;
         json["lastStatus"] = tasks.LastOutcome?.Status.ToString();
         json["lastReason"] = tasks.LastOutcome?.Reason;
+        // 本次运行的唯一标识（P1-02）：App 按 runId 认「这条回包/这条结论是不是我发起的」，
+        // 不再拿 taskId 猜——否则快照里留着的上一次成功会被当成新一次的成功。
+        json["lastRunId"] = tasks.LastOutcome?.RunId;
         json["inputBackend"] = input.Backend.Name;
 
         // 场景与中断字段（1-2）。DeepClone 不能省：JsonNode 只能有一个父节点，
@@ -56,6 +59,9 @@ internal static class StateSnapshot
 
         json["resumeFrom"] = tasks.ResumeFrom;
         json["resumableRuns"] = DescribeResumable(rawStore, tasks);
+        // 最近几条运行（含不支持续跑的）：发起方按 runId 找自己那次，
+        // 任务被别的运行顶掉之后仍能拿到终态与原因（P1-02）。
+        json["recentRuns"] = DescribeRecent(rawStore);
 
         // 1-9：存储自述进快照。降级（库损坏 / 原生库缺失 → 回退 JSONL）必须能被外部看见，
         // 否则“怎么突然少了几天台账”只能靠翻日志猜。
@@ -93,6 +99,30 @@ internal static class StateSnapshot
                 ["status"] = summary.Run.Status.ToString(),
                 ["error"] = summary.Run.Error,
                 ["doneSteps"] = summary.DoneSteps,
+                ["endedAt"] = summary.Run.EndedAt?.ToString("O"),
+                ["hasEnd"] = summary.HasEnd,
+            });
+        }
+
+        return runs;
+    }
+
+    /// <summary>
+    /// 最近几条运行，不带续跑过滤（P1-02）。发起方（例如地图页传送）按 runId 找自己那次，
+    /// 即使随后又开了别的任务，也还能读到终态与原因；任务刚结束还没落盘时由
+    /// <c>lastRunId</c> + <c>lastStatus</c> 兜住。
+    /// </summary>
+    private static JsonArray DescribeRecent(IRunLedgerStore rawStore)
+    {
+        var runs = new JsonArray();
+        foreach (var summary in rawStore.RecentRuns(5))
+        {
+            runs.Add(new JsonObject
+            {
+                ["runId"] = summary.Run.RunId,
+                ["taskId"] = summary.Run.TaskId,
+                ["status"] = summary.Run.Status.ToString(),
+                ["error"] = summary.Run.Error,
                 ["endedAt"] = summary.Run.EndedAt?.ToString("O"),
                 ["hasEnd"] = summary.HasEnd,
             });

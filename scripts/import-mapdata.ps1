@@ -12,6 +12,7 @@
 param(
     [string]$Source = 'D:\星原地图助手\maps',
     [string]$Out = 'data\map\import',
+    [string]$Site = 'D:\星原地图助手\sync\mapdata.json',
     [string]$Only = '',
     [switch]$NoTiles,
     [switch]$NoBuild
@@ -40,6 +41,17 @@ if ($NoBuild) { $common = @('run', '-c', 'Release', '--project', $project, '--no
 $convert = $common + @('--map-convert', '--src', $sourceFull, '--out', $outFull)
 if ($Only) { $convert += @('--only', $Only) }
 if ($NoTiles) { $convert += @('--no-tiles') }
+
+# Heights (wy) only exist in the site snapshot; without it every point stays
+# 'height unknown'. A missing snapshot is a skip, not a failure.
+if ($Site -and (Test-Path -LiteralPath $Site)) {
+    $siteFull = (Resolve-Path -LiteralPath $Site).Path
+    $convert += @('--site', $siteFull)
+    Write-Output ("heights: " + $siteFull)
+}
+else {
+    Write-Output ("site snapshot missing, heights stay empty: " + $Site)
+}
 
 & dotnet @convert
 if ($LASTEXITCODE -ne 0) {

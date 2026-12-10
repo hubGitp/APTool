@@ -19,17 +19,25 @@ try {
 
     # Worker 单独发布到 worker\ 子目录：自包含，App 崩溃/被杀也能独立存活一小会儿（由 Job Object 收尾）。
     # 不能和 App 同目录，否则两份 runtime（coreclr/hostfxr）会互相覆盖。
-    Write-Host "[1/3] publish Worker (self-contained, R2R)"
+    Write-Host "[1/4] publish Worker (self-contained, R2R)"
     dotnet publish "src\XingYuan.Worker\XingYuan.Worker.csproj" -c $Configuration -r $Runtime `
         --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -o "$Out\worker" | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Worker publish failed" }
 
-    Write-Host "[2/3] publish App (self-contained, R2R)"
+    Write-Host "[2/4] publish App (self-contained, R2R)"
     dotnet publish "src\XingYuan.App\XingYuan.App.csproj" -c $Configuration -r $Runtime `
         --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -o $Out | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
-    Write-Host "[3/3] 校验产物"
+    # 独立更新器：App 不能覆盖自己的文件，退出后也没法继续干活，覆盖交给它。
+    # 单文件自包含（不打散成一目录）：App 会把它整包复制到临时目录再运行，文件越少越不容易漏。
+    Write-Host "[3/4] publish Updater (self-contained, single file)"
+    dotnet publish "src\XingYuan.Updater\XingYuan.Updater.csproj" -c $Configuration -r $Runtime `
+        --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$Out\updater" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Updater publish failed" }
+
+    Write-Host "[4/4] 校验产物"
     $checks = @(
         "$Out\XingYuan.App.exe",
         "$Out\worker\XingYuan.Worker.exe",
@@ -52,26 +60,22 @@ try {
         # 传送全流程（1-7）的两份输入：模板白名单 + 地图包。缺模板 → teleport-templates-missing，
         # 缺包 → map-package-missing，都是 fail-closed，所以发布就得拦住，不能等到真机上看任务失败。
         "$Out\\worker\\teleport.json",
-        "$Out\\worker\\data\\map\\manifest.json"
+        "$Out\\worker\\data\\map\\manifest.json",
+        # 独立更新器：设置页的「下载并覆盖」靠它，缺了就只能拒绝更新（不再退回 App 自己覆盖自己）。
+        "$Out\\updater\\XingYuan.Updater.exe"
     )
     foreach ($path in $checks) {
         if (-not (Test-Path $path)) { throw "产物缺失：$path" }
     }
-    # 地图包正向校验（文档 §5.3 第 7 条 / §9）：包里不能只有 manifest，产物也必须在，且
-    # 逐个文件重算 sha256 —— manifest 是 Worker 做 map-package-drift 的判据，它要是骗人，
-    # 传送任务就会在“数据没变”的假前提下拿错坐标。两处都不许静默通过。
-    $mapRoot = Join-Path $Out "worker\data\map"
-    $mapManifest = Get-Content (Join-Path $mapRoot "manifest.json") -Raw | ConvertFrom-Json
-    $mapCount = 0
-    foreach ($map in $mapManifest.maps) {
-        $file = Join-Path $mapRoot $map.file
-        if (-not (Test-Path $file)) { throw "地图产物缺失：$file" }
-        $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actual -ne $map.sha256) { throw "地图产物哈希与 manifest 不符：$file（manifest=$($map.sha256)，实际=$actual）" }
-        if (-not $map.sources) { throw "manifest 缺少来源声明（sources）：$file" }
-        $mapCount++
-    }
-    if ($mapCount -eq 0) { throw "manifest.json 里一个地图都没有：地图包是空的" }
+    # 地图包正向校验（文档 §5.3 第 7 条 / §9）：包里不能只有 manifest，产物也必须在，哈希、地图标识、
+    # 点位与有限高度都得对得上发行输入清单。路径规则不在这里抄一份：--map-base 指发布根，目录由 Core 的
+    # MapRoots 解析（界面、传送与诊断同一套），问题清单也由 Core 生成。
+    $mapRoot = Resolve-Path $Out
+    $releaseInputs = "data\map\release-inputs.json"
+    if (-not (Test-Path $releaseInputs)) { throw "缺发行输入清单：$releaseInputs" }
+    dotnet run --project "tests\XingYuan.Tests.Smoke\XingYuan.Tests.Smoke.csproj" -c $Configuration -v quiet -- `
+        --map-verify --map-base "$mapRoot" --release-inputs $releaseInputs | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "地图包校验未通过：清单哈希或发行输入不一致（见上面的问题清单）" }
     $workerRoot = Join-Path (Resolve-Path $Out) "worker"
     $locatorConfig = Join-Path $workerRoot "locator-calibration.json"
     if (Test-Path -LiteralPath $locatorConfig) {
@@ -94,7 +98,7 @@ try {
     } else {
         Write-Host "定位未启用：当前没有可发布的真机标定与底图"
     }
-    Write-Host "地图包校验通过：$mapCount 个地图，产物 sha256 与 manifest 一致"
+    Write-Host "地图包校验通过：发行输入清单里的每张图哈希、标识、点位与高度都一致"
 
 
     # 反向门禁：只有 Worker 碰库（WAL 单写者）。App 通过 Core 的传递引用会把整个存储栈打进来，

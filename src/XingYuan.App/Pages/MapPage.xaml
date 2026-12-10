@@ -99,6 +99,9 @@
                                         Content="" Click="OnTrackRouteClicked" />
                                 <Button x:Name="TrackCancelButton" Style="{StaticResource GhostButton}"
                                         Margin="8,0,0,0" Content="" Click="OnTrackCancelClicked" />
+                                <Button x:Name="TrackConfirmButton" Style="{StaticResource PrimaryButton}"
+                                        Margin="8,0,0,0" Visibility="Collapsed" Content=""
+                                        Click="OnTrackConfirmClicked" />
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -189,6 +192,11 @@
                             <TextBlock x:Name="CoordText" Style="{StaticResource Readout}" Text="" />
                             <TextBlock x:Name="AnchorText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
                                        TextWrapping="Wrap" Text="" />
+
+                            <TextBlock Style="{StaticResource GroupLabel}" Margin="0,10,0,2" Text="高度" />
+                            <TextBlock x:Name="HeightText" Style="{StaticResource Readout}" Text="" />
+                            <TextBlock x:Name="StackText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
+                                       TextWrapping="Wrap" Visibility="Collapsed" Text="" />
 
                             <TextBlock Style="{StaticResource GroupLabel}" Margin="0,10,0,2" Text="说明" />
                             <TextBlock x:Name="DescText" Style="{StaticResource PageLead}" Text="" />

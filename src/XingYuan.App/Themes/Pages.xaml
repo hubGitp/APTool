@@ -143,7 +143,7 @@
         </Setter>
     </Style>
 
-    <!-- 开关：关 = 灰轨，开 = 星蓝轨；状态永远配文字，不靠颜色单独表意 -->
+    <!-- 开关：关 = 淡底白滑块，开 = 星蓝平涂轨 + 白滑块；状态永远配文字，不靠颜色单独表意 -->
     <Style x:Key="SwitchStyle" TargetType="ToggleButton">
         <Setter Property="Width" Value="40" />
         <Setter Property="Height" Value="22" />
@@ -155,11 +155,11 @@
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid>
                         <Border x:Name="Track" CornerRadius="11" Background="{StaticResource RecessBrush}" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" />
-                        <Border x:Name="Knob" Width="16" Height="16" CornerRadius="8" Margin="3,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{StaticResource FaintBrush}" />
+                        <Border x:Name="Knob" Width="16" Height="16" CornerRadius="8" Margin="3,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{StaticResource WhiteOverlayBrush}" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentGradient}" />
+                            <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentFlatBrush}" />
                             <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource AccentBorderBrush}" />
                             <Setter TargetName="Knob" Property="Background" Value="{StaticResource WhiteOverlayBrush}" />
                             <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
@@ -175,31 +175,34 @@
         </Setter>
     </Style>
 
-    <!-- 胶囊页签（采集方式等"几选一"）：选中 = 星蓝底白字 -->
+    <!-- 分段段片（采集方式等"几选一"）：选中 = 星蓝白字；外层须用 SegmentHost 容器包住 -->
     <Style x:Key="SegmentButton" TargetType="ToggleButton">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
         <Setter Property="Padding" Value="14,0" />
-        <Setter Property="Height" Value="30" />
+        <Setter Property="Height" Value="28" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Bg" CornerRadius="15" Background="{StaticResource CardAltBrush}" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1">
+                    <Border x:Name="Bg" CornerRadius="7.5" Background="Transparent" BorderThickness="0">
                         <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bg" Property="Background" Value="{StaticResource AccentGradient}" />
-                            <Setter TargetName="Bg" Property="BorderBrush" Value="{StaticResource AccentBorderBrush}" />
+                            <Setter TargetName="Bg" Property="Background" Value="{StaticResource AccentFlatBrush}" />
                             <Setter Property="Foreground" Value="{StaticResource OnAccentBrush}" />
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bg" Property="BorderBrush" Value="{StaticResource CardHoverBorderBrush}" />
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsChecked" Value="False" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Bg" Property="Background" Value="{StaticResource NavHoverBrush}" />
+                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.5" />
                             <Setter Property="Cursor" Value="Arrow" />
@@ -208,6 +211,17 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- 分段容器（采集方式等"几选一"）：白底 + 1px 淡蓝边 + r8，选中段片嵌在容器内 -->
+    <Style x:Key="SegmentHost" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource GlassBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineStrongBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="1" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
     <!-- 小徽章：粉金点缀只用在这种"少量提亮"的地方 -->

@@ -246,6 +246,86 @@ internal static class MapConvertAssertions
         }
 
         check(missingCode == "source-missing", $"源目录不存在当场报错（{missingCode}）");
+
+        // 12) 站点快照补高度：sid 关联 + 坐标容差，缺 wy 的类不伪造高度
+        var snapshot = Path.Combine(source, "site", "snapshot.json");
+        var sites = MapSiteSnapshot.Load(snapshot);
+        check(sites.Count == 3 && sites.HeightCount == 2,
+            $"快照按列还原行数（{sites.Count} 条，其中 {sites.HeightCount} 条带 wy）");
+        check(sites.Match("s9", 0, 0, out var noSpot) == SiteMatch.None && noSpot is null,
+            "sid 不在快照里 → 高度未知");
+        check(sites.Match(null, 0, 0, out _) == SiteMatch.None, "没有 sid 的点位查不到高度");
+        check(sites.Match("s7", 9.5, 10.5, out _) == SiteMatch.Coordinate,
+            $"sid 命中但坐标差超过 {MapSiteSnapshot.CoordinateTolerance} 米时不采纳");
+
+        var outY = Path.Combine(root, "out-y");
+        var withHeights = MapConvert.Run(MapConvertRequest.Create(source, outY, "100", copyTiles: false, snapshot));
+        var yPoints = JsonNode.Parse(File.ReadAllText(Path.Combine(outY, "raw", "100", "points.json")))!["points"]!.AsArray();
+        var yById = yPoints.ToDictionary(
+            p => p!["id"]!.GetValue<string>(),
+            p => p!["y"] is { } node ? node.GetValue<double>() : (double?)null);
+        check(yById["290077"] is { } hitY && Math.Abs(hitY - 33.25) < 1e-9,
+            $"sid 命中就把站点高度补进点位（290077 → y={yById["290077"]}）");
+        check(yById["290079"] is null, "快照里那一类没有 wy 列时不写 y（高度未知，不是 0）");
+        check(yById["290083"] is null, "坐标对不上的点位放弃高度，不写错的 y");
+        check(yById["290078"] is null && yById["290084"] is null, "没有 sid 的点位一律高度未知");
+        check(withHeights.Maps[0].HeightPoints == 1 && withHeights.Maps[0].HeightSkipped == 1,
+            $"带高度点数 {withHeights.Maps[0].HeightPoints} / 坐标不一致 {withHeights.Maps[0].HeightSkipped}");
+        check(withHeights.HeightSummary.StartsWith("带高度 1/8", StringComparison.Ordinal),
+            $"汇总给出带高度与总数（{withHeights.HeightSummary}）");
+        check(rawPoints.All(p => p!["y"] is null), "不传快照时点位里没有 y，行为与之前完全一致");
+
+        var yTeleports = JsonNode.Parse(File.ReadAllText(Path.Combine(outY, "raw", "100", "teleports.json")))!["teleports"]!.AsArray();
+        check(yTeleports.Any(t => t!["id"]!.GetValue<string>() == "tp-290077"
+                                  && Math.Abs(t["y"]!.GetValue<double>() - 33.25) < 1e-9),
+            "传送锚点带上同一个高度");
+
+        var yLayer = MapDisplayLayer.Parse(File.ReadAllText(Path.Combine(outY, "display", "100.json")), "100.json");
+        check(yLayer.FindMarker("290077") is { Wy: { } displayY } && Math.Abs(displayY - 33.25) < 1e-9
+              && yLayer.FindMarker("290078")!.Wy is null,
+            "展示层记着点位高度，未知的保持空");
+
+        var packagePoints = JsonNode.Parse(File.ReadAllText(Path.Combine(outY, "100.json")))!["points"]!.AsArray();
+        var packageY = packagePoints
+            .Where(p => p!["id"]!.GetValue<string>() == "290077")
+            .Select(p => p!["y"]!.GetValue<double>())
+            .ToArray();
+        check(packageY.Length == 1 && Math.Abs(packageY[0] - 33.25) < 1e-9,
+            "地图包里保留高度（导入器没把 y 吃掉）");
+
+        var outY2 = Path.Combine(root, "out-y2");
+        var withHeightsAgain = MapConvert.Run(MapConvertRequest.Create(source, outY2, "100", copyTiles: false, snapshot));
+        var yFiles = RelativeFiles(outY);
+        check(withHeightsAgain.Maps.Count == 1
+              && yFiles.SequenceEqual(RelativeFiles(outY2))
+              && yFiles.All(rel => File.ReadAllBytes(Path.Combine(outY, rel))
+                  .SequenceEqual(File.ReadAllBytes(Path.Combine(outY2, rel)))),
+            $"带快照的转换同样逐字节可重现（{yFiles.Length} 个文件）");
+
+        var siteMissingCode = string.Empty;
+        try
+        {
+            MapConvert.Run(MapConvertRequest.Create(source, Path.Combine(root, "out-site-missing"), null,
+                copyTiles: false, Path.Combine(root, "site", "nope.json")));
+        }
+        catch (MapSourceException ex)
+        {
+            siteMissingCode = ex.Code;
+        }
+
+        check(siteMissingCode == "source-missing", $"快照文件不存在当场报错（{siteMissingCode}）");
+
+        var siteBadCode = string.Empty;
+        try
+        {
+            MapSiteSnapshot.Parse(JsonNode.Parse("""{"spots":{"mark":{"c":[]}}}"""), "bad.json");
+        }
+        catch (MapSourceException ex)
+        {
+            siteBadCode = ex.Code;
+        }
+
+        check(siteBadCode == "bad-json", $"快照缺 $col 时拒绝解析（{siteBadCode}）");
     }
 
     private static string[] RelativeFiles(string root) =>
@@ -288,11 +368,11 @@ internal static class MapConvertAssertions
             [
               { "id": 290077, "t": 1, "sub": 11, "n": "星脉一号", "x": 1024.5, "y": 2048.25, "wx": 12.5, "wz": -8.25, "icon": "i1", "d": "备注一", "sid": "s1" },
               { "id": 290078, "t": 3, "n": "首领二号", "x": 3000, "y": 100, "wx": 100.5, "wz": 200.75, "icon": "i2" },
-              { "id": 290079, "t": 4, "n": "宝箱三号", "x": 10, "y": 20, "wx": 1.5, "wz": 2.5 },
+              { "id": 290079, "t": 4, "n": "宝箱三号", "x": 10, "y": 20, "wx": 1.5, "wz": 2.5, "sid": "s3" },
               { "id": 290080, "t": 16, "n": "宝箱四号", "x": 30, "y": 40, "wx": 3.5, "wz": 4.5 },
               { "id": 290081, "t": 7, "n": "采集五号", "x": 50, "y": 60, "wx": 5.5, "wz": 6.5 },
               { "id": 290082, "t": 10, "n": "采集六号", "x": 70, "y": 80, "wx": 7.5, "wz": 8.5 },
-              { "id": 290083, "t": 1, "sub": 11, "n": "星脉七号", "x": 90, "y": 100, "wx": 9.5, "wz": 10.5 },
+              { "id": 290083, "t": 1, "sub": 11, "n": "星脉七号", "x": 90, "y": 100, "wx": 9.5, "wz": 10.5, "sid": "s7" },
               { "id": 290084, "t": 2, "n": "", "x": 110, "y": 120, "wx": 11.5, "wz": 12.5 }
             ]
             """);
@@ -318,6 +398,23 @@ internal static class MapConvertAssertions
         }
 
         WriteBytes(Path.Combine(source, "match", "100.abc123.jpg"), jpeg);
+
+        // 站点快照（apmap/3 列式）：s1 能对上 290077、s7 坐标故意错位、chest 那一类没有 wy 列。
+        Write(Path.Combine(source, "site", "snapshot.json"), """
+            {
+              "format": "apmap/3",
+              "spots": {
+                "transfer": {
+                  "$col": ["sid", "wx", "wy", "wz"],
+                  "c": [["s1", "s7"], [12.5, 999], [33.25, 77.5], [-8.25, 10.5]]
+                },
+                "chest": {
+                  "$col": ["sid", "wx", "wz"],
+                  "c": [["s3"], [1.5], [2.5]]
+                }
+              }
+            }
+            """);
 
         // 图标：文件名就是点位里的 icon 名；i1 有图、i2 故意不给，用来验「缺图不中断」。
         WriteBytes(Path.Combine(source, "icons", "i1.png"),

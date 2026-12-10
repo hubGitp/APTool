@@ -80,7 +80,9 @@ internal sealed partial class TeleportModule : ITaskModule
         {
             package = args.MapPath is { } path
                 ? MapPackage.Parse(File.ReadAllText(path), path)
-                : MapImporter.LoadPublished(Path.Combine(AppContext.BaseDirectory, "data", "map"), args.Options.MapId);
+                // 按 mapId 从同一份已发布清单里选图并校验产物：正式包只有 worker/data/map 这一份，
+                // 开发态落到 data/map/import，界面与诊断包读的也是同一个目录。
+                : MapImporter.LoadPublished(MapRoots.Resolve(AppContext.BaseDirectory), args.Options.MapId);
             if (args.MapPath is { } explicitPath && Drift(package, explicitPath) is { } drift)
                 return Task.FromResult(ActionResult.Fail(TeleportReasons.PackageDriftOf(drift)));
         }

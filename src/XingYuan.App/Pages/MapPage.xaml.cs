@@ -79,7 +79,9 @@ public partial class MapPage : UserControl
     private string _mapId = string.Empty;
     private string? _selectedPointId;
     private string _loadNote = string.Empty;
-    private long _teleportRequestId;
+    /// <summary>这次传送的 runId（P1-02）：只认这条运行的终态，不按任务名猜。</summary>
+    private string? _teleportRunId;
+
     private bool _awaitingTeleport;
     private bool _loaded;
 
@@ -120,6 +122,7 @@ public partial class MapPage : UserControl
         TrackButton.Content = UiText.MapTrackFollow;
         TrackCancelButton.Content = UiText.MapTrackCancel;
         TrackRouteButton.Content = UiText.MapTrackRouteStart;
+        TrackConfirmButton.Content = UiText.MapTrackConfirmAction;
         RouteEditor.TrackRequested += OnRouteTrackRequested;
 
         // 画布只回报三件事：点了哪个点位、视野变了、瓦片缺了。
@@ -173,8 +176,6 @@ public partial class MapPage : UserControl
             // 先减后加：Loaded 可能在同一窗口里触发多次，重复订阅会让阶段表被刷新两遍。
             _host.AppStateChanged -= OnAppStateChanged;
             _host.AppStateChanged += OnAppStateChanged;
-            _host.LogAppended -= OnLogLine;
-            _host.LogAppended += OnLogLine;
         }
 
         if (_loaded)
@@ -191,7 +192,6 @@ public partial class MapPage : UserControl
     {
         if (_host is null) return;
         _host.AppStateChanged -= OnAppStateChanged;
-        _host.LogAppended -= OnLogLine;
     }
 
     // ===== 读地图包 =====
@@ -337,6 +337,7 @@ public partial class MapPage : UserControl
         _categoryFilter = null;
         _rows.Clear();
         _selectedPointId = null;
+        BuildVerticalIndex();
         _loadNote = reason;
         UpdatePackageState();
         BuildCategoryPanel();
@@ -378,6 +379,7 @@ public partial class MapPage : UserControl
             }
         }
 
+        BuildVerticalIndex();
         UpdatePackageState();
         BuildCategoryPanel();
         RefreshCanvas();
@@ -631,7 +633,9 @@ public partial class MapPage : UserControl
     {
         var coords = $"{row.Point.X:0.##} , {row.Point.Z:0.##}";
         var category = row.Shown is null ? string.Empty : _display?.CategoryPath(row.Shown) ?? string.Empty;
-        return category.Length == 0 ? coords : $"{category} · {coords}";
+        var head = category.Length == 0 ? coords : $"{category} · {coords}";
+        var tail = HeightTail(row.Point.Id, row.Point.Y);
+        return tail.Length == 0 ? head : $"{head} · {tail}";
     }
 
     /// <summary>选一个点位：列表高亮、详情铺开、画布加圈（<paramref name="centerOn"/> 为真时把画布挪过去）。</summary>
@@ -693,6 +697,7 @@ public partial class MapPage : UserControl
             var note = row.Shown?.Note ?? string.Empty;
             NoteLineText.Text = note;
             NoteLineText.Visibility = note.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            UpdateVerticalDetail();
         }
         RouteEditor.SetCandidate(
             row is null ? null : row.Point.Id,
@@ -756,7 +761,13 @@ public partial class MapPage : UserControl
         }
 
         var fileName = id + ".json";
-        var roots = new[] { Path.Combine(MapRoot, "solves"), Path.Combine(AppContext.BaseDirectory, "data", "map", "solves") };
+        // 与地图包同一处：正式包只读 worker/data/map 那一份，再兜一层随包默认目录（两者相同只读一次）。
+        var roots = new[]
+            {
+                Path.Combine(MapRoot, "solves"),
+                Path.Combine(MapRoots.Default(AppContext.BaseDirectory), "solves"),
+            }
+            .Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
         {
             var path = Path.Combine(root, fileName);
@@ -836,17 +847,37 @@ public partial class MapPage : UserControl
             _host.Append("地图包旁没有源文件，改由服务读随包地图（同一份产物）");
         }
 
+        // P1-02：这次运行的唯一标识来自回包里的 runId。终态按 runId 认领，
+        // 快照里留着的上一次传送成功（lastTask / lastStatus）不会被当成这一回的结论。
         _awaitingTeleport = true;
+        _teleportRunId = null;
         RenderPhases(PhaseState.Running);
         ShowReason(string.Empty);
 
-        _teleportRequestId = await _host.SendCommandAsync(Methods.StartTask, data);
-        if (_teleportRequestId == 0)
+        var reply = await _host.RequestAsync(Methods.StartTask, data, TimeSpan.FromSeconds(8));
+        if (reply is null)
         {
-            // 管道没连上：SendCommandAsync 自己已经写过一行日志，这里只把界面复位。
+            // 回包超时或断连：不知道这次跑没跑起来。既不猜成功也不猜失败，
+            // 重新点一次「到这里」就是重新查询的入口（P1-02）。
             _awaitingTeleport = false;
             RenderPhases();
-            ShowReason("先启动服务");
+            ShowReason(UiText.MapResultUnknown);
+            RefreshGoState();
+            return;
+        }
+
+        _teleportRunId = reply.Data?["runId"] is JsonValue value && value.TryGetValue<string>(out var runId)
+            ? runId
+            : null;
+
+        if (reply.Error is not null)
+        {
+            _awaitingTeleport = false;
+            RenderPhases();
+            var rejected = MappedReason(reply.Error);
+            ShowReason(rejected.Length > 0 ? rejected : UiText.MapStartRejected);
+            RefreshGoState();
+            return;
         }
 
         RefreshGoState();
@@ -883,7 +914,7 @@ public partial class MapPage : UserControl
         }
 
         _routeDone = false;
-        _route = new MapRouteTracker(stops);
+        _route = new MapRouteTracker(stops, MapTrack.DefaultArriveRadiusMeters, _confirmStops);
         _trackId = stops[0].MarkerId;
         MapCanvas.SetTrack(_trackId);
         RouteEditor.ShowStatus(UiText.RouteTracking(RouteEditor.RouteName));
@@ -897,6 +928,7 @@ public partial class MapPage : UserControl
 
         _routeDone = false;
         _trackId = string.Equals(_trackId, id, StringComparison.Ordinal) ? null : id;
+        if (_trackId is null) ForgetLayerHints();
         _route = null;
         MapCanvas.SetTrack(_trackId);
         RefreshTrackBar();
@@ -909,7 +941,18 @@ public partial class MapPage : UserControl
         _route = null;
         _routeDone = false;
         MapCanvas.SetTrack(null);
+        ForgetLayerHints();
         RefreshTrackBar();
+    }
+
+    /// <summary>
+    /// 叠层站点的确认（P1-05）：只推进当前这一站，推完立刻按新位置重算，
+    /// 下一站若也是叠层站会再问一次。
+    /// </summary>
+    private void OnTrackConfirmClicked(object sender, RoutedEventArgs e)
+    {
+        if (_route?.Confirm() != true) return;
+        PushPlayer();
     }
 
     /// <summary>按当前筛选后的列表顺序走一遍：进 6 米自动推进，走完给「全程走完」。</summary>
@@ -920,6 +963,7 @@ public partial class MapPage : UserControl
             _route = null;
             _trackId = null;
             MapCanvas.SetTrack(null);
+            ForgetLayerHints();
             RefreshTrackBar();
             return;
         }
@@ -942,8 +986,9 @@ public partial class MapPage : UserControl
         }
 
         _routeDone = false;
-        _route = new MapRouteTracker(stops);
+        _route = new MapRouteTracker(stops, MapTrack.DefaultArriveRadiusMeters, _confirmStops);
         _trackId = stops[0].MarkerId;
+        ForgetLayerHints();
         MapCanvas.SetTrack(_trackId);
         RefreshTrackBar();
         PushPlayer();
@@ -1002,6 +1047,11 @@ public partial class MapPage : UserControl
         SyncFastPoll();
         TrackRouteButton.Content = _route is null ? UiText.MapTrackRouteStart : UiText.MapTrackRouteStop;
 
+        // 确认按钮只在真等着确认时出现：读屏与视线都不会被一个常驻的灰按钮误导（P1-05）。
+        TrackConfirmButton.Visibility = _route is { AwaitingConfirm: true }
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
         if (_routeDone)
         {
             TrackTargetText.Text = UiText.MapTrackTitle;
@@ -1035,7 +1085,18 @@ public partial class MapPage : UserControl
             : UiText.MapTrackRouteLine(
                 _route.Index + 1, _route.Total, (int)Math.Ceiling(_route.RemainingMeters(px, pz)));
         TrackDistanceText.Visibility = Visibility.Visible;
-        TrackWhyText.Visibility = Visibility.Collapsed;
+
+        if (_route is { AwaitingConfirm: true })
+        {
+            // 叠层站点：平面到了，但没法判断是否在同一层，停在这里等一次明确确认（P1-05）。
+            TrackWhyText.Text = UiText.MapTrackConfirmLayer;
+            TrackWhyText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var layerHint = LayerHint(marker.Id, meters);
+        TrackWhyText.Text = layerHint;
+        TrackWhyText.Visibility = layerHint.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private MapDisplayMarker? TrackedMarker() =>
@@ -1082,19 +1143,19 @@ public partial class MapPage : UserControl
             return;
         }
 
-        if (!_awaitingTeleport || !string.Equals(state.LastTask, TeleportTaskId, StringComparison.Ordinal)
-            || string.IsNullOrEmpty(state.LastStatus))
-        {
-            return;
-        }
+        if (!_awaitingTeleport) return;
 
-        var baseReason = BaseReason(state.LastReason);
-        switch (state.LastStatus)
+        // P1-02：终态只按 runId 认领。来源两处——服务最近结果（lastRunId / lastStatus，
+        // 覆盖刚结束、台账还没落盘的错误）与运行台账最近几条（覆盖被后续任务顶掉的情况）。
+        if (!TryOwnOutcome(state, out var status, out var reasonText)) return;
+
+        var baseReason = BaseReason(reasonText);
+        switch (status)
         {
             case "Succeeded" when baseReason == TeleportReasons.ArrivalUnverified:
                 // 已回到世界但落点没核验：前两段算过，到达确认不算过。
                 RenderPhases(PhaseState.Done, PhaseState.Done);
-                ShowReason(MappedReason(state.LastReason));
+                ShowReason(MappedReason(reasonText));
                 break;
             case "Succeeded":
                 RenderPhases(PhaseState.Done, PhaseState.Done, PhaseState.Done);
@@ -1117,7 +1178,7 @@ public partial class MapPage : UserControl
                     RenderPhases(states);
                 }
 
-                var reason = MappedReason(state.LastReason);
+                var reason = MappedReason(reasonText);
                 ShowReason(reason.Length > 0 ? reason : UiText.MapFailUnreadable);
                 break;
             case "Canceled":
@@ -1221,20 +1282,55 @@ public partial class MapPage : UserControl
         _ => -1,
     };
 
-    // ===== 日志行：起任务被拒时的原因 =====
-
-    /// <summary>只认自己这条 StartTask 的失败回包（形如「指令失败 #12：busy: running」）。</summary>
-    private void OnLogLine(string line)
+    /// <summary>
+    /// 取这次传送自己的终态（P1-02）。有 runId 就只认 runId；没有（老服务不回 runId）
+    /// 才退回按任务名认领。返回 false 表示「还没有我这次的结论」——保持等待开始，
+    /// 绝不拿快照里别人的、或者上一次的结论顶上。
+    /// </summary>
+    private bool TryOwnOutcome(AppState state, out string status, out string? reason)
     {
-        if (_teleportRequestId <= 0) return;
-        var prefix = $"指令失败 #{_teleportRequestId}：";
-        if (!line.StartsWith(prefix, StringComparison.Ordinal)) return;
+        status = string.Empty;
+        reason = null;
 
-        _teleportRequestId = 0;
-        _awaitingTeleport = false;
-        RenderPhases();
-        var reason = MappedReason(line[prefix.Length..]);
-        ShowReason(reason.Length > 0 ? reason : UiText.MapStartRejected);
+        if (string.IsNullOrEmpty(_teleportRunId))
+        {
+            if (!string.Equals(state.LastTask, TeleportTaskId, StringComparison.Ordinal)
+                || string.IsNullOrEmpty(state.LastStatus))
+            {
+                return false;
+            }
+
+            status = state.LastStatus;
+            reason = state.LastReason;
+            return true;
+        }
+
+        if (string.Equals(state.LastRunId, _teleportRunId, StringComparison.Ordinal)
+            && !string.IsNullOrEmpty(state.LastStatus))
+        {
+            status = state.LastStatus;
+            reason = state.LastReason;
+            return true;
+        }
+
+        var mine = state.Recent.FirstOrDefault(r => string.Equals(r.RunId, _teleportRunId, StringComparison.Ordinal));
+        if (mine is not null && mine.HasEnd && !string.IsNullOrEmpty(mine.Status))
+        {
+            status = mine.Status;
+            reason = mine.Error;
+            return true;
+        }
+
+        // 服务已经有别人的结论、台账最近几条里也找不到我这条：这条结论不会再有，
+        // 照实说结果未知，而不是一直挂着「等待开始」（P1-02）。
+        if (!string.IsNullOrEmpty(state.LastRunId) || state.Recent.Count > 0)
+        {
+            _awaitingTeleport = false;
+            RenderPhases();
+            ShowReason(UiText.MapResultLost);
+        }
+
+        return false;
     }
 
     // ===== 原因说法 =====

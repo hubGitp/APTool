@@ -234,8 +234,17 @@ internal static class UpdateAssertions
             check(AppActivation.TrySignalExisting(user), "分 第二个实例能敲到已开着的通道");
             check(channel!.TryWait(TimeSpan.FromSeconds(5)), "分 第一个实例收得到唤回信号");
             check(!channel.TryWait(TimeSpan.FromMilliseconds(50)), "分 唤回信号只算一次，不会一直亮着");
+
+            // P2-05：普通超时只是这一轮没人敲，不能当成“该收线了”——以前超时与停止分不开，
+            // 首次空闲超过 500 毫秒监听线程就自己退了，之后双击图标再也不唤回。
+            check(channel!.Wait(50) == XingYuan.Core.Shell.ActivationWait.Timeout, "分 空闲超时不算停止，监听线程继续等");
+            check(AppActivation.TrySignalExisting(user), "分 超时过后再敲仍然敲得到");
+            check(channel.Wait(5000) == XingYuan.Core.Shell.ActivationWait.Signaled, "分 连续唤回：超时之后仍收得到信号");
             channel.Signal();
             check(channel.TryWait(TimeSpan.FromSeconds(5)), "分 自己也可以直接通知自己");
+            channel.Stop();
+            check(channel.Wait(50) == XingYuan.Core.Shell.ActivationWait.Stopped, "分 明确停止后立刻醒来，不等下一次超时");
+            check(channel.IsStopped && !channel.TryWait(TimeSpan.FromMilliseconds(50)), "分 停止后不再收信号");
         }
         finally
         {

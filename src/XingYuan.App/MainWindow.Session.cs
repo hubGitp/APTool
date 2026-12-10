@@ -48,6 +48,20 @@ public partial class MainWindow
     /// <summary>服务是否已连接（页面据此禁用执行按钮）。</summary>
     public bool IsStarted => _started;
 
+    /// <summary>
+    /// 更新时要等它们退出的进程：本体自己 + 正在跑的服务。
+    /// 更新器拿这个列表等窗口落地，否则覆盖 exe 会撞「文件正在使用」。
+    /// </summary>
+    public IReadOnlyList<int> WorkerProcessIds
+    {
+        get
+        {
+            var ids = new List<int> { Environment.ProcessId };
+            if (_worker is { HasExited: false } worker) ids.Add(worker.Id);
+            return ids;
+        }
+    }
+
     /// <summary>正在连接中（按钮显示"连接中…"并禁点）。</summary>
     public bool IsConnecting => _connecting;
 

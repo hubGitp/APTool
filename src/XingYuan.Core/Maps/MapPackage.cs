@@ -29,14 +29,15 @@ public enum MapRegionTag
 
 /// <summary>
 /// 一个地图点位。<see cref="X"/>/<see cref="Z"/> 是世界平面坐标（米），与 <see cref="Vec2.X"/>/<see cref="Vec2.Y"/> 对齐。
+/// <see cref="Y"/> 是高度（米，游戏里叫 wy）；拿不到高度时为 null，界面必须显示「高度未知」而不是 0。
 /// </summary>
-public sealed record MapPoint(string Id, MapPointKind Kind, double X, double Z, string? Label = null)
+public sealed record MapPoint(string Id, MapPointKind Kind, double X, double Z, string? Label = null, double? Y = null)
 {
     public Vec2 Planar => new(X, Z);
 }
 
 /// <summary>传送锚点：既记坐标，也记它对应哪个点位（<see cref="PointId"/> 必须存在，校验里硬性要求）。</summary>
-public sealed record MapTeleport(string Id, string PointId, double X, double Z, string? Name = null)
+public sealed record MapTeleport(string Id, string PointId, double X, double Z, string? Name = null, double? Y = null)
 {
     public Vec2 Planar => new(X, Z);
 }
@@ -132,11 +133,11 @@ public sealed record MapPackage(
     public MapPackage Normalize() => this with
     {
         Points = Points
-            .Select(p => p with { X = Round(p.X), Z = Round(p.Z) })
+            .Select(p => p with { X = Round(p.X), Z = Round(p.Z), Y = RoundHeight(p.Y) })
             .OrderBy(p => p.Id, StringComparer.Ordinal)
             .ToArray(),
         Teleports = Teleports
-            .Select(t => t with { X = Round(t.X), Z = Round(t.Z) })
+            .Select(t => t with { X = Round(t.X), Z = Round(t.Z), Y = RoundHeight(t.Y) })
             .OrderBy(t => t.Id, StringComparer.Ordinal)
             .ToArray(),
         Regions = Regions
@@ -153,6 +154,9 @@ public sealed record MapPackage(
     public static double Round(double value) => Math.Round(value, CoordinateDigits, MidpointRounding.AwayFromZero);
 
     public static Vec2 RoundVec(Vec2 v) => new(Round(v.X), Round(v.Y));
+
+    /// <summary>高度也按同一精度取整；没有高度就保持 null（不写进文件）。</summary>
+    public static double? RoundHeight(double? value) => value is { } v ? Round(v) : null;
 
     /// <summary>所有几何的外接框；空数据返回 <see cref="RectI.Empty"/> 之外的全零框。</summary>
     public Bounds Bounds()
@@ -196,6 +200,7 @@ public sealed record MapPackage(
                 ["z"] = p.Z,
             };
             if (!string.IsNullOrEmpty(p.Label)) node["label"] = p.Label;
+            if (p.Y is { } py) node["y"] = py;
             points.Add(node);
         }
 
@@ -210,6 +215,7 @@ public sealed record MapPackage(
                 ["z"] = t.Z,
             };
             if (!string.IsNullOrEmpty(t.Name)) node["name"] = t.Name;
+            if (t.Y is { } ty) node["y"] = ty;
             teleports.Add(node);
         }
 
@@ -309,7 +315,8 @@ public sealed record MapPackage(
                 kind,
                 ReadDouble(node, "x", origin),
                 ReadDouble(node, "z", origin),
-                ReadOptionalString(node, "label")));
+                ReadOptionalString(node, "label"),
+                ReadOptionalNumber(node, "y")));
         }
 
         var teleports = new List<MapTeleport>();
@@ -321,7 +328,8 @@ public sealed record MapPackage(
                 ReadString(node, "pointId", origin),
                 ReadDouble(node, "x", origin),
                 ReadDouble(node, "z", origin),
-                ReadOptionalString(node, "name")));
+                ReadOptionalString(node, "name"),
+                ReadOptionalNumber(node, "y")));
         }
 
         var regions = ReadPolygons(obj, "regions", origin)
@@ -382,6 +390,9 @@ public sealed record MapPackage(
 
     private static string? ReadOptionalString(JsonObject obj, string property) =>
         obj[property] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? ReadOptionalNumber(JsonObject obj, string property) =>
+        obj[property] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
 
     private static double ReadDouble(JsonObject obj, string property, string origin) =>
         obj[property] is JsonValue value && value.TryGetValue<double>(out var number)

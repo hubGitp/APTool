@@ -304,7 +304,7 @@
                                        Text="共 0 行" />
                             <TextBlock Style="{StaticResource FieldLabel}" Text="· 自动跟随" Margin="6,0,0,0"
                                        VerticalAlignment="Center" />
-                            <ToggleButton x:Name="FollowToggle" Style="{StaticResource FollowToggle}" Margin="6,0,0,0"
+                            <ToggleButton x:Name="FollowToggle" Style="{StaticResource SwitchStyle}" Margin="6,0,0,0"
                                           VerticalAlignment="Center" IsChecked="True" Click="OnFollowToggleClicked" />
                         </StackPanel>
                         <Button x:Name="CopyLogButton" Grid.Column="3" Style="{StaticResource GhostButton}" Margin="8,0,0,0"

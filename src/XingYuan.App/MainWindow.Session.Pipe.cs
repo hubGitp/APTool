@@ -192,9 +192,14 @@ public partial class MainWindow
 
         try
         {
-            if (_worker is { HasExited: false })
+            if (_worker is { HasExited: false } worker)
             {
-                if (!_worker.WaitForExit(500)) _worker.Kill();
+                // 更新器在外面等这个进程真正落地才动文件；只发 Kill 不等退出等于没交差。
+                if (!worker.WaitForExit(500))
+                {
+                    worker.Kill();
+                    if (!worker.WaitForExit(5000)) Append("服务进程 5 秒内没有退出，更新可能被文件占用挡住");
+                }
             }
         }
         catch

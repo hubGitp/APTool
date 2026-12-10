@@ -248,6 +248,16 @@ internal static class UiText
     public const string MapRunCanceled = "这次传送已被取消";
     public const string MapFailUnreadable = "这次传送失败了，服务没有给出可读原因";
 
+    // ===== P1-02：结果未知也照实说 =====
+
+    /// <summary>回包没回来（超时 / 断连）：不知道这次跑没跑，绝不猜成功也绝不猜失败。</summary>
+    public const string MapResultUnknown =
+        "结果未知：服务没有回话（超时或连接中断），不确定这次传送有没有跑起来；可重新点「到这里」再查一次";
+
+    /// <summary>回包拿到了 runId，但这条运行的结论既不在最近结果、也不在台账里。</summary>
+    public const string MapResultLost =
+        "结果未知：这次运行的结论已经不在服务的最近结果里（可能被后续任务顶掉或台账还没落盘）；可重新点「到这里」再查一次";
+
     // ===== 批次 C1：地图浏览与瓦片底图 =====
     public const string MapCanvasTitle = "底图";
     public const string MapFit = "回到全图";
@@ -289,6 +299,39 @@ internal static class UiText
         "map-unknown" => "定位未就绪：认不出是哪张图",
         _ => "定位未就绪：稍等或重开地图",
     };
+
+    // ===== 批次 E：竖向分层 =====
+
+    public const string MapHeightUnknown = "高度未知（这个点位没有高度数据）";
+    public const string MapStackBadgeUp = "↑";
+    public const string MapStackBadgeDown = "↓";
+
+    public static string MapHeightValue(double meters) => $"高度 {meters:0.#} 米";
+
+    /// <summary>详情里的同址提示：几个点位、离最近那一层差多少。</summary>
+    public static string MapStackOther(int count, string relation) => $"附近有 {count} 个叠层点位，{relation}";
+
+    public static string MapStackAbove(double meters) => $"在其上方 {meters:0.#} 米";
+
+    public static string MapStackBelow(double meters) => $"在其下方 {meters:0.#} 米";
+
+    public static string MapRowHeight(double meters) => $"高 {meters:0.#} 米";
+
+    /// <summary>
+    /// 追踪挨得很近却看不见目标时的提示。只能说「目标这一处还叠着一层、在它上方多少米」，
+    /// 甲阶段拿不到玩家高度，所以不许说「在你头上 / 在你脚下」这类绝对说法，
+    /// 也不指挥玩家往哪走（P1-03：方向是玩家自己按现场判断的）。
+    /// </summary>
+    public static string MapTrackLayerAbove(double meters) =>
+        $"目标这一处还叠着一层，另一点位在它上方 {meters:0.#} 米";
+
+    public static string MapTrackLayerBelow(double meters) =>
+        $"目标这一处还叠着一层，另一点位在它下方 {meters:0.#} 米";
+
+    /// <summary>叠层站点的待确认提示（P1-05）：已到平面附近，但楼层没法自动判断。</summary>
+    public const string MapTrackConfirmLayer = "已到平面附近，楼层待确认";
+
+    public const string MapTrackConfirmAction = "确认这一站";
 
     // ===== C3 自定义路线 =====
 

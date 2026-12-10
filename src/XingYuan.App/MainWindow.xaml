@@ -167,7 +167,7 @@
                                 </StackPanel>
                             </Grid>
                         </Border>
-                        <Button x:Name="NavToggleButton" Style="{StaticResource GhostButton}"
+                        <Button x:Name="NavToggleButton" Style="{StaticResource LinkButton}"
                                 HorizontalAlignment="Stretch" Click="OnNavToggleClicked">
                             <TextBlock x:Name="NavToggleText" Text="收起导航" HorizontalAlignment="Center" />
                         </Button>

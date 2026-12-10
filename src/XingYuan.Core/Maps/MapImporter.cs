@@ -152,6 +152,12 @@ public static class MapImporter
                 continue;
             }
 
+            // 来源声明：说不清“这份产物从哪来”的清单不能当发布依据（发布脚本原来单独查这一条，现收到这里）。
+            if (map["sources"] is not JsonArray { Count: > 0 })
+            {
+                issues.Add(new MapIssue("manifest-sources-missing", file, "清单缺少来源声明（sources）"));
+            }
+
             var actual = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
             if (!string.Equals(actual, expected, StringComparison.Ordinal))
             {

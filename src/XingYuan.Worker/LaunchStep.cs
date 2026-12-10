@@ -60,22 +60,37 @@ internal static class LaunchStep
         return true;
     }
 
-    /// <summary>校验一次续跑：台账在磁盘上、任务名对得上、图里没有判断/并行节点，才给计划。</summary>
-    public static bool TryPlanResume(
+    /// <summary>
+    /// 续跑校验里不依赖建图的那一半：台账在磁盘上、读得出来。放在建采集之前跑，
+    /// 这样「续的台账根本不存在」不会先换掉已经空闲的帧源（P1-01）。
+    /// </summary>
+    public static bool TryLoadResumeLedger(
         IRunLedgerStore rawStore,
-        TaskGraph graph,
         string resumeFrom,
-        out ResumePlan? plan,
+        out RunLedger? ledger,
         out string? error)
     {
-        plan = null;
+        ledger = null;
         error = null;
-        if (!rawStore.TryLoadLedger(resumeFrom, out var ledger, out var why))
+        if (!rawStore.TryLoadLedger(resumeFrom, out var loaded, out var why))
         {
             error = $"resume-unavailable:{why}";
             return false;
         }
 
+        ledger = loaded;
+        return true;
+    }
+
+    /// <summary>校验一次续跑的后半段：图里没有判断/并行节点，才算得出可续计划。</summary>
+    public static bool TryPlanResume(
+        TaskGraph graph,
+        RunLedger ledger,
+        out ResumePlan? plan,
+        out string? error)
+    {
+        plan = null;
+        error = null;
         return ResumePlan.TryCreate(graph, ledger, out plan, out error);
     }
 }

@@ -127,17 +127,24 @@ public partial class SettingsPage
                 return;
             }
 
-            UpdateResult.Text = "正在覆盖（每个文件都会先备份，出问题整批回滚）…";
-            var backupRoot = Path.Combine(AppContext.BaseDirectory, BackupFolderName);
-            var ok = UpdateApplier.TryApply(manifest, AppContext.BaseDirectory, staging, backupRoot,
-                out var result, out var reason);
-            UpdateResult.Text = ok ? result?.Message ?? "已更新" : reason;
-            _host?.Append(ok ? $"更新完成：{result?.Message}" : $"更新失败：{reason}");
-            if (ok)
+            // App 不能覆盖自己正在用的文件，退出后也没法继续干活，所以覆盖交给独立更新器进程。
+            if (!UpdateLauncher.IsAvailable)
             {
-                _manifest = null;
-                ApplyUpdateButton.IsEnabled = false;
+                UpdateResult.Text = $"包里没有 {UpdateLauncher.FolderName}\\{UpdateLauncher.ExeName}，无法覆盖。" +
+                    "请用 scripts\\publish-selfcontained.ps1 重新打包后再更新。";
+                return;
             }
+
+            var backupRoot = Path.Combine(AppContext.BaseDirectory, BackupFolderName);
+            if (!UpdateLauncher.TryStart(staging, _manifestPath, backupRoot, _host?.WorkerProcessIds ?? [], out var startProblem))
+            {
+                UpdateResult.Text = startProblem;
+                return;
+            }
+
+            UpdateResult.Text = "已交给独立更新器：本窗口即将退出，等本体与服务都结束后再覆盖，下次启动会报告结果。";
+            _host?.Append("更新交给独立更新器，正在退出以便覆盖文件");
+            Application.Current.Shutdown();
         }
         finally
         {

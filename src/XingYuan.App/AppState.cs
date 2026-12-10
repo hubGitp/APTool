@@ -37,6 +37,9 @@ internal sealed class AppState
 
     public string? LastReason { get; set; }
 
+    /// <summary>最近一次运行的 runId（P1-02）：发起方按它认「这条结论是不是我这次」。</summary>
+    public string? LastRunId { get; set; }
+
     public int ChainIndex { get; set; }
 
     public int ChainLength { get; set; }
@@ -49,6 +52,9 @@ internal sealed class AppState
 
     /// <summary>真正支持从中间续跑的运行（实时任务与组合运行不在其中）。</summary>
     public List<ResumableRun> Resumable { get; } = new();
+
+    /// <summary>最近几条运行（含不支持续跑的），发起方按 runId 认领自己那次的终态（P1-02）。</summary>
+    public List<RecentRun> Recent { get; } = new();
 
     public string? RunStore { get; set; }
 
@@ -141,6 +147,7 @@ internal sealed class AppState
         LastTask = Text(data, "lastTask");
         LastStatus = Text(data, "lastStatus");
         LastReason = Text(data, "lastReason");
+        LastRunId = Text(data, "lastRunId");
         ChainIndex = (int)Num(data, "chainIndex");
         ChainLength = (int)Num(data, "chainLength");
         ChainStatus = Text(data, "chainStatus");
@@ -173,6 +180,21 @@ internal sealed class AppState
             PositionFresh = Bool(pos, "positionFresh");
             PositionAgeMs = (int)Num(pos, "positionAgeMs");
             PositionReason = Text(pos, "positionReason");
+        }
+
+        Recent.Clear();
+        if (data["recentRuns"] is JsonArray recent)
+        {
+            foreach (var run in recent.OfType<JsonObject>())
+            {
+                Recent.Add(new RecentRun(
+                    Text(run, "runId") ?? string.Empty,
+                    Text(run, "taskId") ?? string.Empty,
+                    Text(run, "status") ?? string.Empty,
+                    Text(run, "error"),
+                    Text(run, "endedAt"),
+                    Bool(run, "hasEnd")));
+            }
         }
 
         Resumable.Clear();
@@ -214,5 +236,14 @@ internal sealed record ResumableRun(
     string Status,
     string? Error,
     int DoneSteps,
+    string? EndedAt,
+    bool HasEnd);
+
+/// <summary>一条最近运行（不筛续跑资格），用于按 runId 认领终态（P1-02）。</summary>
+internal sealed record RecentRun(
+    string RunId,
+    string TaskId,
+    string Status,
+    string? Error,
     string? EndedAt,
     bool HasEnd);

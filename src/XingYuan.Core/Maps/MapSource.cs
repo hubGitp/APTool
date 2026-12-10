@@ -81,7 +81,8 @@ public static class MapSource
             }
 
             result.Add(new MapPoint(id, kind, RequiredNumber(point, "x", origin), RequiredNumber(point, "z", origin),
-                OptionalString(point, "label")));
+                OptionalString(point, "label"),
+                OptionalNumber(point, "y")));
         }
 
         return result;
@@ -101,7 +102,8 @@ public static class MapSource
                 RequiredString(teleport, "pointId", origin),
                 RequiredNumber(teleport, "x", origin),
                 RequiredNumber(teleport, "z", origin),
-                OptionalString(teleport, "name")));
+                OptionalString(teleport, "name"),
+                OptionalNumber(teleport, "y")));
         }
 
         return result;
@@ -184,6 +186,9 @@ public static class MapSource
 
     private static string? OptionalString(JsonObject obj, string property) =>
         obj[property] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? OptionalNumber(JsonObject obj, string property) =>
+        obj[property] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
 
     private static double RequiredNumber(JsonObject obj, string property, string origin) =>
         AsNumber(obj[property], origin, property);
