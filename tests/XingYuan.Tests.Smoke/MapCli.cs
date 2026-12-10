@@ -88,6 +88,7 @@ internal static class MapCli
 
             Console.WriteLine($"物料根目录：{result.RawRoot}");
             Console.WriteLine($"清单已写：{result.ManifestPath}");
+            Console.WriteLine(result.IconSummary);
             var issues = MapImporter.Verify(outRoot);
             foreach (var issue in issues) Console.Error.WriteLine(issue.ToString());
             return issues.Count == 0 ? 0 : 1;

@@ -22,6 +22,7 @@ internal static class MapConvert
     public const string DisplayDirName = "display";
     public const string TilesDirName = "tiles";
     public const string MatchDirName = "match";
+    public const string IconsDirName = "icons";
 
     /// <summary>写进 <c>map.json</c> 的 source：一眼看出这批数据是转换来的，不是自测测绘的。</summary>
     public const string SourceName = "starmap-assistant";
@@ -65,22 +66,42 @@ internal static class MapConvert
         Directory.CreateDirectory(rawRoot);
         Directory.CreateDirectory(displayRoot);
 
+        var icons = new SortedSet<string>(StringComparer.Ordinal);
         var maps = new List<MapConvertMap>(ids.Count);
         foreach (var id in ids)
         {
-            maps.Add(ConvertOne(request, source, outputRoot, rawRoot, displayRoot, meta, categories, id));
+            maps.Add(ConvertOne(request, source, outputRoot, rawRoot, displayRoot, meta, categories, icons, id));
+        }
+
+        // 图标：外部图标的文件名就是点位里的 icon 名，按名字搬进导入根，界面才能画出真图标。
+        var iconDir = Path.Combine(outputRoot, IconsDirName);
+        var iconFiles = 0;
+        var missingIcons = new List<string>();
+        foreach (var name in icons)
+        {
+            var iconSource = Path.Combine(source, IconsDirName, name + ".png");
+            if (!File.Exists(iconSource))
+            {
+                missingIcons.Add(name);
+                continue;
+            }
+
+            Directory.CreateDirectory(iconDir);
+            File.Copy(iconSource, Path.Combine(iconDir, name + ".png"), overwrite: true);
+            iconFiles++;
         }
 
         // 最后统一交给既有导入器：raw 五文件 → 地图包 + 清单（含哈希）。它按目录名排序，整批一次写完。
         var imported = MapImporter.Import(new MapImportRequest(rawRoot, outputRoot));
         return new MapConvertResult(
-            maps, imported, rawRoot, displayRoot, Path.Combine(outputRoot, MapImporter.ManifestFileName));
+            maps, imported, rawRoot, displayRoot, Path.Combine(outputRoot, MapImporter.ManifestFileName),
+            iconDir, iconFiles, missingIcons);
     }
 
     private static MapConvertMap ConvertOne(
         MapConvertRequest request,
         string source, string outputRoot, string rawRoot, string displayRoot,
-        JsonObject meta, IReadOnlyList<MapDisplayCategory> categories, string id)
+        JsonObject meta, IReadOnlyList<MapDisplayCategory> categories, ISet<string> icons, string id)
     {
         if (meta[id] is not JsonObject entry)
         {
@@ -97,6 +118,11 @@ internal static class MapConvert
         var markersFile = OptionalText(entry, "markers") ?? id + ".json";
         var tiles = ReadTiles(entry, id);
         var markers = ReadMarkers(Path.Combine(source, markersFile), id);
+        // 点位自带的图标名先收全，等所有图都转完再一次性搬，避免重复拷同一张。
+        foreach (var marker in markers)
+        {
+            if (!string.IsNullOrEmpty(marker.Icon)) icons.Add(marker.Icon);
+        }
 
         // 1) raw 五文件（米制）：点位的 x/z 取原数据的 wx/wz，label 取点位名，id 用原点位 id。
         var mapDir = Path.Combine(rawRoot, id);
@@ -474,4 +500,13 @@ internal sealed record MapConvertResult(
     IReadOnlyList<MapImportResult> Imported,
     string RawRoot,
     string DisplayRoot,
-    string ManifestPath);
+    string ManifestPath,
+    string IconDir,
+    int IconFiles,
+    IReadOnlyList<string> MissingIcons)
+{
+    public string IconSummary => MissingIcons.Count == 0
+        ? string.Create(CultureInfo.InvariantCulture, $"图标 {IconFiles} 张（{IconDir}）")
+        : string.Create(CultureInfo.InvariantCulture,
+            $"图标 {IconFiles} 张（{IconDir}），缺 {MissingIcons.Count} 张：{string.Join(",", MissingIcons.ToArray())}");
+}

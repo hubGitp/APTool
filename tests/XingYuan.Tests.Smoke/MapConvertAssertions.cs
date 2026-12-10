@@ -143,6 +143,13 @@ internal static class MapConvertAssertions
         check(File.Exists(a.ManifestPath) && MapImporter.Verify(outA).Count == 0,
             "转换产物通过清单自检（哈希对得上）");
 
+        check(a.IconFiles == 1 && File.Exists(Path.Combine(a.IconDir, "i1.png"))
+              && a.MissingIcons.SequenceEqual(new[] { "i2" }),
+            $"点位图标跟着搬进导入根（{a.IconSummary}）");
+        check(a.IconSummary.Contains("缺 1 张", StringComparison.Ordinal)
+              && a.IconSummary.Contains("i2", StringComparison.Ordinal),
+            "缺图标时说清缺哪张，转换照常完成");
+
         // 8) 地图包取米制 wx/wz，展示层取像素 x/y，两张表按点位 id 对齐
         var rawPoints = JsonNode.Parse(File.ReadAllText(Path.Combine(outA, "raw", "100", "points.json")))!["points"]!.AsArray();
         var firstPoint = rawPoints[0]!.AsObject();
@@ -178,6 +185,7 @@ internal static class MapConvertAssertions
             "展示层用像素 x/y，同时保留米制 wx/wz");
         check(layer.CategoryPath(marker!) == "星脉传送点·主城",
             $"分类层级名（{layer.CategoryPath(marker!)}）");
+        check(marker!.Icon == "i1", $"展示层保留点位图标名（{marker.Icon}）");
 
         var waypoints = layer.Filter(1, null).ToArray();
         check(waypoints.Length == 2 && waypoints.All(m => m.Id is "290077" or "290083"),
@@ -279,7 +287,7 @@ internal static class MapConvertAssertions
         Write(Path.Combine(source, "100.json"), """
             [
               { "id": 290077, "t": 1, "sub": 11, "n": "星脉一号", "x": 1024.5, "y": 2048.25, "wx": 12.5, "wz": -8.25, "icon": "i1", "d": "备注一", "sid": "s1" },
-              { "id": 290078, "t": 3, "n": "首领二号", "x": 3000, "y": 100, "wx": 100.5, "wz": 200.75 },
+              { "id": 290078, "t": 3, "n": "首领二号", "x": 3000, "y": 100, "wx": 100.5, "wz": 200.75, "icon": "i2" },
               { "id": 290079, "t": 4, "n": "宝箱三号", "x": 10, "y": 20, "wx": 1.5, "wz": 2.5 },
               { "id": 290080, "t": 16, "n": "宝箱四号", "x": 30, "y": 40, "wx": 3.5, "wz": 4.5 },
               { "id": 290081, "t": 7, "n": "采集五号", "x": 50, "y": 60, "wx": 5.5, "wz": 6.5 },
@@ -310,6 +318,10 @@ internal static class MapConvertAssertions
         }
 
         WriteBytes(Path.Combine(source, "match", "100.abc123.jpg"), jpeg);
+
+        // 图标：文件名就是点位里的 icon 名；i1 有图、i2 故意不给，用来验「缺图不中断」。
+        WriteBytes(Path.Combine(source, "icons", "i1.png"),
+            new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x02 });
     }
 
     private static void Write(string path, string text)

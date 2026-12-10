@@ -24,6 +24,11 @@ public sealed class MapTileCanvas : FrameworkElement
 
     /// <summary>选中点位的外圈半径。</summary>
     private const double RingRadius = 8;
+    /// <summary>画图标时的半径：18 像素见方，和列表里的小图同尺寸。</summary>
+    private const double IconRadius = 9;
+
+    /// <summary>屏幕上点位多于这个数就退回画方块：几千张图逐个画会明显拖慢重绘。</summary>
+    private const int IconLimit = 300;
 
     private static readonly string[] CategoryBrushKeys =
     {
@@ -88,6 +93,9 @@ public sealed class MapTileCanvas : FrameworkElement
 
     /// <summary>缺了多少张瓦片（用于诊断，不直接摆到界面上）。</summary>
     public int MissingTileCount => _missingTiles.Count;
+
+    /// <summary>点位图标：icon 名 → 小图。为空表示只画分类方块（没有图标集时的退路）。</summary>
+    public Func<string, ImageSource?>? IconLookup { get; set; }
 
     /// <summary>换图：传 null 表示这张图没有展示层，画布退回「只能看点位」的空态。</summary>
     public void SetLayer(MapDisplayLayer? layer, string assetRoot)
@@ -223,9 +231,11 @@ public sealed class MapTileCanvas : FrameworkElement
         var groups = new Dictionary<int, List<MapDisplayMarker>>();
         // 全图视图下 4000 多个点位挤在几百像素里，方块得跟着缩小才不会连成一片；放大后回到常规大小。
         var dot = DotRadiusFor(_view.Zoom);
+        var onScreen = 0;
         foreach (var marker in _visible)
         {
             if (!MapCanvasMath.OnScreen(marker.X, marker.Y, _view, width, height, dot + 2)) continue;
+            onScreen++;
             if (!groups.TryGetValue(marker.Category, out var list))
             {
                 list = new List<MapDisplayMarker>();
@@ -235,6 +245,11 @@ public sealed class MapTileCanvas : FrameworkElement
             list.Add(marker);
         }
 
+        // 缩进来看时屏幕上的点位不多，就改画点位自带的图标；全图视图仍只画方块，免得几千张图拖慢重绘。
+        var iconsDrawn = onScreen > 0 && onScreen <= IconLimit
+            ? DrawIcons(dc, groups, width, height)
+            : null;
+
         foreach (var (category, markers) in groups)
         {
             var geometry = new StreamGeometry { FillRule = FillRule.Nonzero };
@@ -242,6 +257,7 @@ public sealed class MapTileCanvas : FrameworkElement
             {
                 foreach (var marker in markers)
                 {
+                    if (iconsDrawn is not null && iconsDrawn.Contains(marker.Id)) continue;
                     var point = MapCanvasMath.PixelToScreen(marker.X, marker.Y, _view, width, height);
                     ctx.BeginFigure(new Point(point.X - dot, point.Y - dot), true, true);
                     ctx.LineTo(new Point(point.X + dot, point.Y - dot), true, false);
@@ -263,6 +279,27 @@ public sealed class MapTileCanvas : FrameworkElement
         dc.DrawEllipse(null, new Pen(accent, 2), new Point(anchor.X, anchor.Y), RingRadius, RingRadius);
         DrawLabel(dc, string.IsNullOrWhiteSpace(selected.Name) ? selected.Id : selected.Name,
             new Point(anchor.X + RingRadius + 4, anchor.Y - 9), Coat("InkBrush", Brushes.Black));
+    }
+
+    /// <summary>把屏幕上的点位画成自带图标，返回画成功的点位 id（调用方据此跳过它们的方块）。</summary>
+    private HashSet<string>? DrawIcons(
+        DrawingContext dc, Dictionary<int, List<MapDisplayMarker>> groups, double width, double height)
+    {
+        if (IconLookup is null) return null;
+
+        var drawn = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var marker in groups.Values.SelectMany(list => list))
+        {
+            if (string.IsNullOrEmpty(marker.Icon)) continue;
+            if (IconLookup(marker.Icon) is not { } icon) continue;
+
+            var point = MapCanvasMath.PixelToScreen(marker.X, marker.Y, _view, width, height);
+            dc.DrawImage(icon,
+                new Rect(point.X - IconRadius, point.Y - IconRadius, IconRadius * 2, IconRadius * 2));
+            drawn.Add(marker.Id);
+        }
+
+        return drawn.Count == 0 ? null : drawn;
     }
 
     // ===== 追踪与「我在哪」 =====

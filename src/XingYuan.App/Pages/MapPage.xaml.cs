@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Maps;
@@ -29,6 +30,40 @@ public partial class MapPage : UserControl
     /// （<c>--map-convert</c> 的产物：既有地图包与 <c>raw/</c> 源文件，也有底图瓦片与 <c>display/</c>）。
     /// </summary>
     private static readonly string MapRoot = ResolveMapRoot();
+
+    /// <summary>点位图标缓存：icon 名 → 小图；没有图标集时返回 null，界面对应位置直接不摆图。</summary>
+    private readonly Dictionary<string, ImageSource?> _icons = new(StringComparer.Ordinal);
+
+    /// <summary>按 icon 名从导入根 <c>icons/</c> 读图（32 像素解码：缩放不糊，也不吃内存）。</summary>
+    private ImageSource? Icon(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        if (_icons.TryGetValue(name, out var cached)) return cached;
+
+        ImageSource? image = null;
+        var path = Path.Combine(MapRoot, "icons", name + ".png");
+        if (File.Exists(path))
+        {
+            try
+            {
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.DecodePixelWidth = 32;
+                bitmap.UriSource = new Uri(path, UriKind.Absolute);
+                bitmap.EndInit();
+                bitmap.Freeze();
+                image = bitmap;
+            }
+            catch (Exception ex) when (ex is IOException or NotSupportedException or UriFormatException)
+            {
+                image = null;
+            }
+        }
+
+        _icons[name] = image;
+        return image;
+    }
 
     /// <summary>清单文件名（<see cref="MapImporter.ManifestFileName"/>），列包时要跳过它。</summary>
     private static readonly string ManifestStem = Path.GetFileNameWithoutExtension(MapImporter.ManifestFileName);
@@ -167,6 +202,7 @@ public partial class MapPage : UserControl
 
     private void Reload()
     {
+        _icons.Clear();
         var ids = ListMapIds();
         BuildPackagePanel(ids);
         if (ids.Count == 0)
@@ -505,6 +541,7 @@ public partial class MapPage : UserControl
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         grid.Children.Add(new Rectangle
@@ -516,7 +553,24 @@ public partial class MapPage : UserControl
             Visibility = selected ? Visibility.Visible : Visibility.Hidden,
         });
 
-        var text = new StackPanel { Margin = new Thickness(9, 0, 0, 0) };
+        // 有图标就摆一张 18 像素小图：列表里一眼能认出是宝箱还是传送点。
+        var icon = Icon(row.Shown?.Icon);
+        if (icon is not null)
+        {
+            var image = new Image
+            {
+                Source = icon,
+                Width = 18,
+                Height = 18,
+                Margin = new Thickness(9, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                SnapsToDevicePixels = true,
+            };
+            Grid.SetColumn(image, 1);
+            grid.Children.Add(image);
+        }
+
+        var text = new StackPanel { Margin = new Thickness(icon is null ? 9 : 7, 0, 0, 0) };
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
         titleRow.Children.Add(new TextBlock
         {
@@ -547,7 +601,7 @@ public partial class MapPage : UserControl
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
 
-        Grid.SetColumn(text, 1);
+        Grid.SetColumn(text, 2);
         grid.Children.Add(text);
 
         var face = new Border
@@ -595,6 +649,7 @@ public partial class MapPage : UserControl
     {
         TileWarnCard.Visibility = Visibility.Collapsed;
         MapCanvas.SetLayer(_display, MapRoot);
+        MapCanvas.IconLookup = Icon;
         RefreshZoomReadout();
     }
 
