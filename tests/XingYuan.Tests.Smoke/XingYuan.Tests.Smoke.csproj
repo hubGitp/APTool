@@ -4,6 +4,15 @@
     <ProjectReference Include="..\..\src\XingYuan.Core\XingYuan.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 2-6/2-7：把两个业务任务模块的源文件编进冒烟工程，直接断言「注册表 + JSON 参数建图」这条链路。
+         Smoke 只引用 Core（net10.0），模块住在 Worker（net10.0-windows10.0.19041.0），不能引工程；
+         复制一份模块才是真风险（测的和发的不是同一份代码），所以按源码引入。
+         代价是模块文件只能用 Core 的 API——这本来就是模块的边界，越界会在这里编译失败。 -->
+    <Compile Include="..\..\src\XingYuan.Worker\Modules\GatherModule.cs" Link="Worker\GatherModule.cs" />
+    <Compile Include="..\..\src\XingYuan.Worker\Modules\CombatModule.cs" Link="Worker\CombatModule.cs" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>

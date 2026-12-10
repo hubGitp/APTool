@@ -935,6 +935,18 @@ Console.WriteLine("27) 导航网格光栅化（2-2）");
 NavRasterAssertions.Run(Check);
 Console.WriteLine("28) 路线执行器（2-3）");
 RouteAssertions.Run(Check);
+// 2-4 / 2-8：分段录制与扫图覆盖率（都是纯数据断言，不依赖游戏窗口）
+Console.WriteLine("29) 分段录制（2-4）");
+SegmentAssertions.Run(Check);
+Console.WriteLine("30) 扫图覆盖率（2-8）");
+CoverageAssertions.Run(Check);
+// 2-5 / 2-6 / 2-7：覆盖层投影、采集流程、战斗决策表（都是离线断言）
+Console.WriteLine("31) 屏幕指引覆盖层（2-5）");
+ProjectionAssertions.Run(Check);
+Console.WriteLine("32) 采集/挖矿/砍树（2-6）");
+GatherAssertions.Run(Check);
+Console.WriteLine("33) 大世界战斗模板（2-7）");
+CombatAssertions.Run(Check);
 
 
 Console.WriteLine();

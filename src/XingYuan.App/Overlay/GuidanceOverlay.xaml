@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window x:Class="XingYuan.App.Overlay.GuidanceOverlay"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:overlay="clr-namespace:XingYuan.App.Overlay"
+        Title="星原指引覆盖层"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        Focusable="False"
+        IsTabStop="False"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        WindowStartupLocation="Manual"
+        Left="0" Top="0" Width="1920" Height="1080"
+        FontFamily="{StaticResource UiFont}"
+        StateChanged="OnOverlayStateChanged">
+
+    <!--
+        2-5 屏幕指引覆盖层。规矩（见 docs/计划-P2-D-屏幕指引覆盖层.md）：
+        1. 只有指引线和目标角标，不做特效；不跑定时器，数据不变就不重绘。
+        2. 鼠标穿透 + 采集隐身都在代码里用 Win32 扩展样式加（XAML 设不了 WS_EX_TRANSPARENT）。
+        3. 颜色只用 Themes/Tokens.xaml 的键，不在这儿写裸色值，覆盖层跟主界面同一套语汇。
+    -->
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <overlay:GuidanceSurface x:Name="Surface" IsHitTestVisible="False" />
+    </Grid>
+</Window>

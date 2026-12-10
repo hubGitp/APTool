@@ -85,6 +85,12 @@ public partial class MainWindow
             _ = ExportDiagnosticsAsync();
             e.Handled = true;
         }
+        else if (e.Key == Key.G)
+        {
+            // 2-5：指引覆盖层开关（独立顶层窗口，鼠标穿透且不进截图）
+            ToggleGuidanceOverlay();
+            e.Handled = true;
+        }
     }
 
     // ===== 自定义标题栏（WindowStyle=None + WindowChrome）：可拖、可双击最大化、可缩放 =====

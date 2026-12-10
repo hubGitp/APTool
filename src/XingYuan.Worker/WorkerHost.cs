@@ -121,6 +121,10 @@ internal sealed class WorkerHost
         // 不会注册失败；只有在真要点的时候才需要 interact.json。
         _catalog.Add(new PickupModule());
         _catalog.Add(new DialogModule());
+        // 2-6 采集/挖矿/砍树、2-7 战斗模板同样常驻：参数缺失时它们自己报 target-missing / state-unconfigured，
+        // 不会静默落回别的任务，也不需要真机模板才能注册。
+        _catalog.Add(new GatherModule());
+        _catalog.Add(new CombatModule());
         if (!includeSelfTest)
         {
             _log.Info("自测任务未注册（--selftest off）");
