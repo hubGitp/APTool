@@ -473,7 +473,7 @@
                                           Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="运行态库不可用，已临时改用 JSONL" FontSize="11.5" FontWeight="SemiBold"
+                                    <TextBlock x:Name="StorageBannerTitle" Text="运行态存储已降级" FontSize="11.5" FontWeight="SemiBold"
                                                Foreground="{StaticResource WaitBrush}" />
                                     <TextBlock x:Name="StorageBannerText" FontSize="9.5" Foreground="{StaticResource DimBrush}"
                                                Margin="0,3,0,0" TextWrapping="Wrap" />

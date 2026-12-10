@@ -20,9 +20,9 @@ public partial class MainWindow
     /// </summary>
     private void ApplyStorageState(JsonNode? data)
     {
-        var kind = data?["runStore"]?.GetValue<string>();
-        var location = data?["runStorePath"]?.GetValue<string>();
-        var fallback = data?["storageFallback"]?.GetValue<string>();
+        var kind = Field(data, "runStore");
+        var location = Field(data, "runStorePath");
+        var fallback = Field(data, "storageFallback");
 
         // 老版本 Worker 不回这几个键：什么都不改，别把「不知道」渲染成「正常」。
         if (kind is null && fallback is null) return;
@@ -39,11 +39,35 @@ public partial class MainWindow
             return;
         }
 
+        // 标题必须跟着实际存储走：recent-runs-unreadable / timeline-unreadable 是「还在用 SQLite、
+        // 只是某次读写失败」，说成「已改用 JSONL」会与下面那行的「当前存储：sqlite」自相矛盾。
         var store = string.IsNullOrWhiteSpace(kind) ? "未知" : kind;
+        StorageBannerTitle.Text = string.Equals(kind, "jsonl", StringComparison.OrdinalIgnoreCase)
+            ? "运行态库不可用，已临时改用 JSONL"
+            : "运行态存储读写出错（仍在用当前存储）";
+
         StorageBannerText.Text = string.IsNullOrWhiteSpace(location)
             ? $"降级原因：{fallback}　当前存储：{store}"
             : $"降级原因：{fallback}　当前存储：{store}　位置：{location}";
         StorageBanner.ToolTip = StorageBannerText.Text;
         StorageBanner.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>
+    /// 宽容取值：字段缺失、显式 null、乃至类型变了（对象/数组/数字）都只返回 null 或字符串，绝不抛。
+    /// 这段代码跑在 Dispatcher 的消息处理里，抛一次就会让整个读循环退出——
+    /// 那不只是少一条黄条，是心跳、指令回包、日志全都收不到。
+    /// </summary>
+    private static string? Field(JsonNode? data, string key)
+    {
+        if (data is not JsonObject obj) return null;
+
+        var node = obj[key];
+        return node switch
+        {
+            null => null,
+            JsonValue value => value.TryGetValue<string>(out var text) ? text : value.ToString(),
+            _ => node.ToJsonString(),
+        };
     }
 }

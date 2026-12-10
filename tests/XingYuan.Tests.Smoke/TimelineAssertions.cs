@@ -1,4 +1,5 @@
 using XingYuan.Core.Diagnostics;
+using Microsoft.Data.Sqlite;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Storage;
 using XingYuan.Core.Tasks;
@@ -53,7 +54,7 @@ internal static class TimelineAssertions
             }
         }
 
-        // 读不动的库不许把「导出诊断包」整条打挂：喂一个损坏库，ReadRecentEvents 必须返回空表而不是抛。
+        // 1) 整库不可用（8 字节垃圾）：Open 会降级到 JSONL，探针读空目录也不能抛。
         var broken = TempDir("xy-timeline-broken");
         try
         {
@@ -63,12 +64,43 @@ internal static class TimelineAssertions
             using (opened.Store)
             {
                 check(opened.Store.ReadRecentEvents(50).Count == 0,
-                    "[fallback] 坏库读时间线不抛、返回空表（诊断包仍能导出）");
+                    "[fallback] 整库不可用（已降级 JSONL）时读时间线不抛、返回空表");
             }
         }
         finally
         {
             Cleanup(broken);
+        }
+
+        // 2) 库本身是好的、只有 events 表读不动：这条才是 SqliteRunStore 自己的 catch（timeline-unreadable）。
+        //    用 RunLedgerStores.Open 造不出来——quick_check 会先失败并整体降级成 JSONL，测到的就不是这条路。
+        var live = TempDir("xy-timeline-live");
+        try
+        {
+            var db = Path.Combine(live, "runs.db");
+            using (var store = SqliteRunStore.Open(db))
+            {
+                store.RunStarted("timeline.c", "run-c");
+                store.Step("run-c", "s0", TaskRunStatus.Succeeded);
+                check(store.ReadRecentEvents(10).Count >= 2, "[sqlite] 基线：事件表可读");
+
+                using (var side = new SqliteConnection($"Data Source={db}"))
+                {
+                    side.Open();
+                    using var cmd = side.CreateCommand();
+                    cmd.CommandText = "ALTER TABLE events RENAME TO events_gone";
+                    cmd.ExecuteNonQuery();
+                }
+
+                var after = store.ReadRecentEvents(10);
+                check(after.Count == 0, $"[sqlite] events 表读不动时返回空表而不是抛（{after.Count}）");
+                check(store.Info.Fallback == "timeline-unreadable",
+                    $"[sqlite] 时间线读失败就地标降级（storageFallback={store.Info.Fallback}）");
+            }
+        }
+        finally
+        {
+            Cleanup(live);
         }
     }
 

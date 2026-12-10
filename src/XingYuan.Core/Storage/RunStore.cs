@@ -63,6 +63,11 @@ public interface IRunLedgerStore : IRunStore, IDisposable
     /// 最近 <paramref name="limit"/> 条运行事件（最旧 → 最新），给诊断时间线用。
     /// 这条路径挂在「导出诊断包」上：读不出来一律返回空表 + 留痕，绝不抛；
     /// 调用方拿不到就退回内存步骤环（<c>DiagnosticsCollector</c>），包照样能导出来。
+    ///
+    /// 两条实现的覆盖范围**不完全一致**，这里是如实记录而不是待修的 bug：
+    /// SQLite 读全库最后 <paramref name="limit"/> 条（WAL 提交即事实）；
+    /// JSONL 只看最近 8 份台账，且只能看到已 flush 的行（32 行一批的写缓冲，
+    /// 正在写的那一段可能还没落地），单份超 8MB 的台账整份跳过。
     /// </summary>
     IReadOnlyList<JsonlRunStore.RunEvent> ReadRecentEvents(int limit);
 
@@ -254,7 +259,7 @@ public sealed class JsonlRunStore : IRunLedgerStore
                 .Take(MaxTimelineFiles);
             foreach (var file in files)
             {
-                if (!JsonlLedgerReader.TryReadEvents(file.FullName, out var events, out _, out _)) continue;
+                if (!JsonlLedgerReader.TryReadTailEvents(file.FullName, limit, out var events, out _)) continue;
                 tail.InsertRange(0, events); // 文件由新到旧遍历，插到前面保持整体正序
                 if (tail.Count >= limit) break;
             }

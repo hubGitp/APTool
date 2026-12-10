@@ -82,6 +82,61 @@ public static class JsonlLedgerReader
     }
 
     /// <summary>
+    /// 只取一个台账**尾部**的 <paramref name="maxCount"/> 条事件（保持文件里的先后顺序）。
+    /// 诊断时间线只需要「刚才那一段」，而单份台账能到 8MB / 20 万行——整份解析完再裁
+    /// 会把一次导出拖成几秒，所以这里流式读、只留一个定长队列。
+    /// <paramref name="tooLarge"/> 表示文件超上限被整份跳过（与 <see cref="TryReadEvents"/> 同口径，不截断使用）。
+    /// </summary>
+    public static bool TryReadTailEvents(
+        string path, int maxCount, out List<JsonlRunStore.RunEvent> events, out bool tooLarge)
+    {
+        events = new List<JsonlRunStore.RunEvent>();
+        tooLarge = false;
+        if (maxCount <= 0) return true;
+
+        try
+        {
+            if (new FileInfo(path).Length > MaxLedgerBytes)
+            {
+                tooLarge = true;
+                return false;
+            }
+
+            var ring = new Queue<JsonlRunStore.RunEvent>(Math.Min(maxCount, 1024));
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Length == 0) continue;
+                JsonlRunStore.RunEvent? evt;
+                try
+                {
+                    evt = JsonSerializer.Deserialize<JsonlRunStore.RunEvent>(line, JsonOptions);
+                }
+                catch (JsonException)
+                {
+                    continue; // 崩溃时的半截行：跳过，不因此丢掉整条时间线
+                }
+
+                if (evt is null) continue;
+                ring.Enqueue(evt);
+                while (ring.Count > maxCount) ring.Dequeue();
+            }
+
+            events = ring.ToList();
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 把事件折叠成台账。<paramref name="memory"/> 是本进程的写入缓冲镜像（覆盖文件里还没有的行）；
     /// 同一 stepId 以最后一条为准（重试会先写 Running 再写 Succeeded）；
     /// 没有 <c>run.end</c> 一律按“中断且可续”处理（<c>HasEnd=false</c>、<c>Reason="interrupted"</c>）。

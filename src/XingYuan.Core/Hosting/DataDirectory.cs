@@ -50,10 +50,22 @@ public static class DataDirectory
         return IsOfficial(directory) ? baseName : $"{baseName}.{Fingerprint(directory)}";
     }
 
+    /// <summary>
+    /// 管道名。NamedPipeServerStream 允许多实例同名共存，所以「只挡 Mutex」不够：
+    /// 自定义目录必须也把管道名岔开，否则测试实例会和正式实例抢同一个管道，
+    /// 客户端连到哪个由系统决定（App 的 StartTask 可能落到临时库的 Worker 上）。
+    /// </summary>
+    public static string ScopedPipeName(string baseName, string directory)
+        => IsOfficial(directory) ? baseName : $"{baseName}.{Fingerprint(directory)}";
+
     private static string Normalize(string path)
         => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private static string Fingerprint(string directory)
+    /// <summary>
+    /// 数据目录指纹。诊断包目录、管道名都用它做后缀：同一台机器上的多个 --data 实例必须彼此可分，
+    /// 否则它们会抢同一个管道名、写同一个诊断目录。
+    /// </summary>
+    public static string Fingerprint(string directory)
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(Normalize(directory).ToLowerInvariant()));
         return Convert.ToHexString(bytes, 0, 4).ToLowerInvariant();

@@ -47,7 +47,10 @@ if (!isFirst)
 }
 
 var token = PipeToken.LoadOrCreate(appData);
-var pipeName = ArgValue("--pipe") ?? Protocol.PipeName(Environment.UserName, token);
+// 管道名也必须跟着数据目录走：NamedPipeServerStream 允许多实例同名共存，只挡 Mutex 的话
+// 「--data 起的测试实例」会和正式实例抢同一个管道，客户端连到谁由系统决定——
+// 后果是 App 的 StartTask 落到临时数据目录的 Worker 上（写测试库、按脚本真发键鼠）。
+var pipeName = ArgValue("--pipe") ?? DataDirectory.ScopedPipeName(Protocol.PipeName(Environment.UserName, token), dataDirectory);
 if (string.IsNullOrWhiteSpace(pipeName))
 {
     log.Error("管道名为空，退出");
@@ -150,10 +153,21 @@ finally
 
 string? ArgValue(string name)
 {
+    // 两种写法都收：`--data <dir>`（与 Worker 其它参数一致）和 `--data=<dir>`（脚本/测试侧习惯）。
+    // 只认其中一种会让「两边写了不同写法」变成静默跑在正式库上——那是这套开关最贵的错法。
     var args = Environment.GetCommandLineArgs();
-    for (var i = 1; i < args.Length - 1; i++)
+    var inline = $"{name}=";
+    for (var i = 1; i < args.Length; i++)
     {
-        if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
+        if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+        {
+            return i + 1 < args.Length ? args[i + 1] : null;
+        }
+
+        if (args[i].StartsWith(inline, StringComparison.OrdinalIgnoreCase))
+        {
+            return args[i][inline.Length..];
+        }
     }
 
     return null;

@@ -37,6 +37,15 @@ internal static class DataIsolationAssertions
         check(DataDirectory.IsUnderProductRoot(official) && !DataDirectory.IsUnderProductRoot(temp),
             "[data] 「产品根目录下」判定只覆盖正式位置");
 
+        // 管道名：NamedPipeServerStream 允许多实例同名共存，只挡 Mutex 不够——
+        // 否则两个实例会抢同一个管道，客户端连到谁由系统决定（App 的 StartTask 可能落到临时库的实例上）。
+        var basePipe = XingYuan.Core.Ipc.Protocol.PipeName(user, "token");
+        check(DataDirectory.ScopedPipeName(basePipe, official) == basePipe,
+            "[data] 正式目录的管道名保持不变（App 照旧连得上）");
+        check(DataDirectory.ScopedPipeName(basePipe, temp) != basePipe
+              && DataDirectory.ScopedPipeName(basePipe, temp) != DataDirectory.ScopedPipeName(basePipe, temp + "x"),
+            "[data] 自定义目录的管道名彼此可分（不与正式/其它实例抢同一管道）");
+
         check(RunStoreAssertions.BenchImport(DataDirectory.ProductRoot) == 2,
             "[guard] --bench-import 指向正式数据目录一律拒绝（返回 2）");
     }

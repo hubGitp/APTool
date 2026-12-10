@@ -246,10 +246,11 @@ public sealed partial class SqliteRunStore : IRunLedgerStore
                     while (reader.Read())
                     {
                         rows.Add(new JsonlRunStore.RunEvent(
-                            reader.GetString(1), reader.GetString(2), reader.GetString(0),
-                            (TaskRunStatus)reader.GetInt64(3), Nullable(reader, 4))
+                            reader.GetString(1), Nullable(reader, 2) ?? string.Empty, reader.GetString(0),
+                            reader.IsDBNull(3) ? TaskRunStatus.Canceled : (TaskRunStatus)reader.GetInt64(3),
+                            Nullable(reader, 4))
                         {
-                            At = TimeOrMin(reader.GetString(5)),
+                            At = Nullable(reader, 5) is { } at ? TimeOrMin(at) : DateTimeOffset.MinValue,
                         });
                     }
                 }
@@ -257,7 +258,7 @@ public sealed partial class SqliteRunStore : IRunLedgerStore
                 rows.Reverse(); // SQL 按 id 倒序取，回给调用方要按时间正序
                 return rows;
             }
-            catch (SqliteException ex)
+            catch (Exception ex) when (ex is SqliteException or InvalidCastException or FormatException or OverflowException)
             {
                 NoteReadFailure("timeline-unreadable", ex);
                 return Array.Empty<JsonlRunStore.RunEvent>();

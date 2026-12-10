@@ -1783,7 +1783,11 @@ static async Task<int> RunClientAsync(string pipeName, string? scenario)
         var stepSamples = Int(diag?.Data, "steps");
 
         Check(path.Length > 0 && File.Exists(path), $"包文件存在（{Path.GetFileName(path)}）");
-        Check(bytes > 20 * 1024, $"包体合理（{bytes / 1024.0:F0}KB，{entries} 条目）");
+        // 体积下限只用来挡“空壳包”：包多大取决于 Worker 跑多久、遥测攒了多少。
+        // 1-10 起门禁改跑临时数据目录，一次干净启动只有十几 KB——20KB 的下限会把正常包误判成失败。
+        Check(bytes > 8 * 1024 && entries >= 6, $"包体合理（{bytes / 1024.0:F0}KB，{entries} 条目）");
+        // 1-10：时间线优先查库，这条断言走 IPC 真跑一遍（不是只在单测里验接口）。
+        Check(Int(diag?.Data, "events") > 0, $"时间线读到了库里的事件（{Int(diag?.Data, "events")}）");
         Check(frameSamples >= 20, $"帧样本 ≥20（{frameSamples}）");
         Check(stepSamples >= 8, $"步骤样本 ≥8（{stepSamples}）");
         Check(diag?.Data?["includesFrame"]?.GetValue<bool>() == true, "包含缩略图");

@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using XingYuan.Core;
 using XingYuan.Core.Diagnostics;
 using XingYuan.Core.Frames;
+using XingYuan.Core.Hosting;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
@@ -247,10 +248,12 @@ internal sealed class DiagnosticsController
             }
         }
 
-        // 诊断目录放在数据目录的同级：`...\XingYuan\diagnostics`，卸载时和 worker 一起清
-        var diagnosticsDirectory = Path.Combine(
-            Path.GetDirectoryName(_dataDirectory) ?? _dataDirectory,
-            "diagnostics");
+        // 正式目录放在它的同级：`...\XingYuan\diagnostics`，卸载时和 worker 一起清。
+        // 自定义 --data 目录则放它自己下面：否则两个实例共用同一个 diagnostics，
+        // 而 Prune 只留最近 20 个包——隔离实例会把对方的包删掉。
+        var diagnosticsDirectory = DataDirectory.IsOfficial(_dataDirectory)
+            ? Path.Combine(Path.GetDirectoryName(_dataDirectory) ?? _dataDirectory, "diagnostics")
+            : Path.Combine(_dataDirectory, "diagnostics");
 
         try
         {
