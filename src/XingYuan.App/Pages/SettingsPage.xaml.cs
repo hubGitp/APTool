@@ -187,15 +187,14 @@ public partial class SettingsPage : UserControl
             ? "未降级"
             : $"已降级：{UiText.FailReason(state.StorageFallback)}";
 
-        HealthFrame.Text = string.IsNullOrEmpty(state.FrameSize) ? "画面尺寸 --" : $"画面尺寸 {state.FrameSize}";
-        HealthAspect.Text = state.AspectOk ? "画面比例 标准" : "画面比例 不标准";
-        HealthFps.Text = state.Fps > 0 ? $"实际帧率 {state.Fps:F1}" : "实际帧率 --";
-        HealthDrop.Text = $"累计丢帧 {state.Dropped}";
-        HealthMode.Text = $"当前采集方式 {state.CaptureMode}";
-        HealthFallback.Text = string.IsNullOrEmpty(state.CaptureFallback)
-            ? "降级原因 无"
-            : $"降级原因 {UiText.FailReason(state.CaptureFallback)}";
-        HealthCost.Text = state.CopyMs is { } cost ? $"单帧耗时 {cost:F1} 毫秒" : "单帧耗时 --";
+        // 行式两列：标签在 XAML 里写死，这里只填数值。
+        HealthFrame.Text = string.IsNullOrEmpty(state.FrameSize) ? "--" : state.FrameSize;
+        HealthAspect.Text = state.AspectOk ? "标准" : "不标准";
+        HealthFps.Text = state.Fps > 0 ? $"{state.Fps:F1}" : "--";
+        HealthDrop.Text = state.Dropped.ToString();
+        HealthMode.Text = state.CaptureMode;
+        HealthFallback.Text = string.IsNullOrEmpty(state.CaptureFallback) ? "无" : UiText.FailReason(state.CaptureFallback);
+        HealthCost.Text = state.CopyMs is { } cost ? $"{cost:F1} 毫秒" : "--";
 
         // 比例不标准或发生降级时用黄色提示条，不伪装成正常。
         var warn = !state.AspectOk || !string.IsNullOrEmpty(state.CaptureFallback) || !string.IsNullOrEmpty(state.CaptureError);

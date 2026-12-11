@@ -10,7 +10,7 @@
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="360" />
+            <ColumnDefinition Width="414" />
         </Grid.ColumnDefinitions>
 
         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -138,20 +138,43 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- 健康摘要 -->
+        <!-- 健康摘要：行式两列（左标签、右数值），和设计图一致 -->
         <Border Grid.Column="1" Style="{StaticResource PageCard}" VerticalAlignment="Top">
             <StackPanel>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="健康摘要" />
                 <Border x:Name="HealthBanner" Style="{StaticResource BannerCard}" Margin="0,10,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="HealthBannerText" Style="{StaticResource PageLead}" Text="--" />
+                    <TextBlock x:Name="HealthBannerText" Style="{StaticResource PageLead}" Text="--" TextWrapping="Wrap" />
                 </Border>
-                <TextBlock x:Name="HealthFrame" Style="{StaticResource PageLead}" Margin="0,10,0,0" Text="画面尺寸 --" />
-                <TextBlock x:Name="HealthAspect" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="画面比例 --" />
-                <TextBlock x:Name="HealthFps" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="实际帧率 --" />
-                <TextBlock x:Name="HealthDrop" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="累计丢帧 --" />
-                <TextBlock x:Name="HealthMode" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="当前采集方式 --" />
-                <TextBlock x:Name="HealthFallback" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="降级原因 无" />
-                <TextBlock x:Name="HealthCost" Style="{StaticResource PageLead}" Margin="0,2,0,0" Text="单帧耗时 --" />
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="画面尺寸" Margin="0,0,16,6" />
+                    <TextBlock x:Name="HealthFrame" Grid.Row="0" Grid.Column="1" Style="{StaticResource PageLead}" Margin="0,0,0,6" Text="--" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="画面比例" Margin="0,0,16,6" />
+                    <TextBlock x:Name="HealthAspect" Grid.Row="1" Grid.Column="1" Style="{StaticResource PageLead}" Margin="0,0,0,6" Text="--" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="实际帧率" Margin="0,0,16,6" />
+                    <TextBlock x:Name="HealthFps" Grid.Row="2" Grid.Column="1" Style="{StaticResource PageLead}" Margin="0,0,0,6" Text="--" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="累计丢帧" Margin="0,0,16,6" />
+                    <TextBlock x:Name="HealthDrop" Grid.Row="3" Grid.Column="1" Style="{StaticResource PageLead}" Margin="0,0,0,6" Text="--" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="4" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="当前采集方式" Margin="0,0,16,6" />
+                    <TextBlock x:Name="HealthMode" Grid.Row="4" Grid.Column="1" Style="{StaticResource PageLead}" Margin="0,0,0,6" Text="--" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="5" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="降级原因" Margin="0,0,16,6" />
+                    <TextBlock x:Name="HealthFallback" Grid.Row="5" Grid.Column="1" Style="{StaticResource PageLead}" Margin="0,0,0,6" Text="--" TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="6" Grid.Column="0" Style="{StaticResource FieldLabel}" Text="单帧耗时" Margin="0,0,16,0" />
+                    <TextBlock x:Name="HealthCost" Grid.Row="6" Grid.Column="1" Style="{StaticResource PageLead}" Text="--" TextWrapping="Wrap" />
+                </Grid>
             </StackPanel>
         </Border>
     </Grid>

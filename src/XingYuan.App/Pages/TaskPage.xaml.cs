@@ -298,6 +298,7 @@ public partial class TaskPage : UserControl
         AddSwitch("日常领取", "登录、领奖、邮件与商城段，一天一块只领一次", settings.Claim, v => settings.Claim = v);
         AddSwitch("失败即停", "任一段失败就不再执行后面的段", settings.StopOnFail, v => settings.StopOnFail = v);
         AddSwitch("运行后打开总览", "执行结束后自动切到总览页", settings.OpenOverviewAfterRun, v => settings.OpenOverviewAfterRun = v);
+        AddSwitchNote(UiText.LedgerAlwaysTitle, UiText.LedgerAlwaysDesc, UiText.LedgerAlwaysValue);
     }
 
     private void AddSwitch(string title, string description, bool value, Action<bool> apply)
@@ -332,6 +333,36 @@ public partial class TaskPage : UserControl
         };
         Grid.SetColumn(toggle, 1);
         grid.Children.Add(toggle);
+        SwitchList.Children.Add(grid);
+    }
+
+    /// <summary>只读说明行：和开关同排版，但右侧是固定状态文字而不是可点的开关（台账始终记录，不提供关闭）。</summary>
+    private void AddSwitchNote(string title, string description, string value)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel();
+        text.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("SectionTitle") });
+        text.Children.Add(new TextBlock
+        {
+            Text = description,
+            Style = (Style)FindResource("FieldLabel"),
+ Margin = new Thickness(0, 2, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        Grid.SetColumn(text, 0);
+        grid.Children.Add(text);
+
+        var note = new TextBlock
+        {
+            Text = value,
+            Style = (Style)FindResource("PageLead"),
+            Foreground = (System.Windows.Media.Brush)FindResource("DimBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(note, 1);
+        grid.Children.Add(note);
         SwitchList.Children.Add(grid);
     }
 

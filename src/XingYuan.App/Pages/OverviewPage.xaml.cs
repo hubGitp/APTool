@@ -16,8 +16,6 @@ public partial class OverviewPage : UserControl
     private MainWindow? _host;
     private ScrollViewer? _logScroll;
     private bool _followLog = true;
-    private string? _resumeRunId;
-    private string? _resumeTaskId;
     private bool _exporting;
 
     // 长时间挂机时日志会一直加：只保留最近 1500 行，超出整块裁掉前 500 行。
@@ -103,8 +101,9 @@ public partial class OverviewPage : UserControl
         RefreshLastRun(state);
         RefreshResumable(state);
         RefreshStorage(state);
-        RefreshButtons(state);
         RefreshAccountsCard();
+        DiagnosticsButton.IsEnabled = _host.IsStarted && !_exporting;
+        DiagnosticsButton.Content = _exporting ? UiText.Packaging : UiText.ExportDiagnostics;
     }
 
     private void RefreshLastRun(AppState state)
@@ -141,24 +140,12 @@ public partial class OverviewPage : UserControl
         ResumableList.Children.Clear();
         ResumableEmpty.Visibility = state.Resumable.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        // 选中的那条如果已经不在列表里（跑完了/被清掉），就把"继续上次"退回未填状态。
-        if (_resumeRunId is not null && state.Resumable.All(r => r.RunId != _resumeRunId))
-        {
-            _resumeRunId = null;
-            _resumeTaskId = null;
-            ResumeButtonText.Text = UiText.ResumeLast;
-        }
-
         foreach (var run in state.Resumable.Take(5))
         {
-            var selected = run.RunId == _resumeRunId;
             var card = new Border
             {
                 Style = (Style)FindResource("ListCard"),
                 Margin = new Thickness(0, 0, 0, 6),
-                Cursor = Cursors.Hand,
-                BorderBrush = (Brush)FindResource(selected ? "AccentBorderBrush" : "LineBrush"),
-                Background = (Brush)FindResource(selected ? "AccentTintBrush" : "CardAltBrush"),
             };
 
             var grid = new Grid();
@@ -184,7 +171,7 @@ public partial class OverviewPage : UserControl
             Grid.SetColumn(panel, 0);
             grid.Children.Add(panel);
 
-            // 行右侧的「继续上次」：和"点这一行"走同一个方法，只填好按钮，不自己发指令。
+            // 行右侧的「继续上次」就是执行钮：点它才发指令，点卡片本身不执行（方案 7.2 的"不自动执行"由这里保证）。
             var captured = run;
             var resume = new Button
             {
@@ -195,25 +182,15 @@ public partial class OverviewPage : UserControl
                 FontSize = 11,
                 Margin = new Thickness(12, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
+                IsEnabled = _host?.IsStarted == true && !state.TaskRunning,
             };
-            resume.Click += (_, _) => SelectResumable(captured);
+            resume.Click += async (_, _) => await ResumeAsync(captured);
             Grid.SetColumn(resume, 1);
             grid.Children.Add(resume);
 
             card.Child = grid;
-            card.MouseLeftButtonUp += (_, _) => SelectResumable(captured);
             ResumableList.Children.Add(card);
         }
-    }
-
-    private void SelectResumable(ResumableRun run)
-    {
-        // 点一条只填好「继续上次」，不自动执行（方案 7.2）。
-        _resumeRunId = run.RunId;
-        _resumeTaskId = run.TaskId;
-        ResumeButtonText.Text = $"{UiText.ResumeLast} · {UiText.TaskName(run.TaskId)}";
-        _host?.Append($"已填好「继续上次」：{UiText.TaskName(run.TaskId)}（{run.RunId}），点按钮才会执行");
-        if (_host is not null) Refresh();
     }
 
     private void RefreshStorage(AppState state)
@@ -225,21 +202,6 @@ public partial class OverviewPage : UserControl
         StorageBannerText.Text = string.IsNullOrEmpty(state.RunStorePath)
             ? $"原因：{UiText.FailReason(state.StorageFallback)}"
             : $"原因：{UiText.FailReason(state.StorageFallback)}；当前位置：{state.RunStorePath}";
-    }
-
-    private void RefreshButtons(AppState state)
-    {
-        StartButtonText.Text = _host!.IsConnecting
-            ? "连接中…"
-            : _host.IsStarted ? UiText.RestartService : UiText.StartService;
-        StartButton.IsEnabled = !_host.IsConnecting;
-
-        // 已有任务在运行时不再起第二个；停止永远可点。
-        SmokeButton.IsEnabled = _host.IsStarted && !state.TaskRunning;
-        StopButton.IsEnabled = _host.IsStarted;
-        DiagnosticsButton.IsEnabled = _host.IsStarted && !_exporting;
-        DiagnosticsButton.Content = _exporting ? UiText.Packaging : UiText.ExportDiagnostics;
-        ResumeButton.IsEnabled = _host.IsStarted && !state.TaskRunning && _resumeRunId is not null;
     }
 
     /// <summary>
@@ -354,43 +316,10 @@ public partial class OverviewPage : UserControl
     }
 
     private void OnClearLogClicked(object sender, RoutedEventArgs e) => ClearLog();
-
-    // ===== 主操作区 =====
-
-    private async void OnStartClicked(object sender, RoutedEventArgs e)
-    {
-        if (_host is null) return;
-        if (_host.IsStarted)
-        {
-            await _host.RestartWorkerAsync();
-        }
-        else
-        {
-            await _host.StartWorkerAsync();
-        }
-    }
-
-    private async void OnSmokeClicked(object sender, RoutedEventArgs e)
-    {
-        if (_host is null) return;
-        if (!_host.IsStarted)
-        {
-            _host.Append("先启动服务");
-            return;
-        }
-
-        await _host.SendCommandAsync(Methods.StartTask, new JsonObject { ["taskId"] = "capture.smoke" });
-    }
-
-    private async void OnStopClicked(object sender, RoutedEventArgs e)
-    {
-        if (_host is null || !_host.IsStarted) return;
-        await _host.SendCommandAsync(Methods.Stop);
-    }
-
+    /// <summary>日志卡底部的「导出诊断包」（设计图保留此处入口）；导出期间按钮禁用并显示「打包中…」。</summary>
     private async void OnDiagnosticsClicked(object sender, RoutedEventArgs e)
     {
-        if (_host is null || !_host.IsStarted) return;
+        if (_host is null || !_host.IsStarted || _exporting) return;
         _exporting = true;
         Refresh();
         try
@@ -403,6 +332,7 @@ public partial class OverviewPage : UserControl
             Refresh();
         }
     }
+
 
     private void OnDiagnosticsExported(MainWindow.DiagnosticsResult result)
     {
@@ -417,20 +347,26 @@ public partial class OverviewPage : UserControl
         }
     }
 
-    private async void OnResumeClicked(object sender, RoutedEventArgs e)
+    /// <summary>从断点续跑：只有列表行内「继续上次」会走到这里；服务没启动或已有任务在跑时只提示，不发指令。</summary>
+    private async Task ResumeAsync(ResumableRun run)
     {
         if (_host is null) return;
-        if (!_host.IsStarted || _resumeRunId is null || _resumeTaskId is null)
+        if (!_host.IsStarted)
         {
-            _host.Append("没有可续的运行");
+            _host.Append(UiText.ServiceNotStarted);
+            return;
+        }
+        if (_host.State.TaskRunning)
+        {
+            _host.Append(UiText.TaskAlreadyRunning);
             return;
         }
 
-        _host.Append($"继续上次：{UiText.TaskName(_resumeTaskId)}（{_resumeRunId}）");
+        _host.Append($"继续上次：{UiText.TaskName(run.TaskId)}（{run.RunId}）");
         await _host.SendCommandAsync(Methods.StartTask, new JsonObject
         {
-            ["taskId"] = _resumeTaskId,
-            ["resumeFrom"] = _resumeRunId,
+            ["taskId"] = run.TaskId,
+            ["resumeFrom"] = run.RunId,
         });
     }
 }

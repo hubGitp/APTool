@@ -30,7 +30,7 @@
     -->
     <Grid x:Name="RootGrid" Background="{StaticResource BgGradientBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="54" />
+            <RowDefinition Height="51" />
             <RowDefinition Height="*" />
             <RowDefinition Height="30" />
         </Grid.RowDefinitions>
@@ -41,15 +41,16 @@
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- 拖动区：整条顶栏都能拖窗口，控件自己吃掉鼠标 -->
-                <Border x:Name="TitleDrag" Grid.ColumnSpan="6" Background="Transparent"
+                <Border x:Name="TitleDrag" Grid.ColumnSpan="7" Background="Transparent"
                         MouseLeftButtonDown="OnTitleDragMouseDown" />
 
                 <!-- 星形徽标 + 应用名 + 「蓝色星原：旅谣」副标题 + 金色「内部预览版」角标 -->
@@ -69,8 +70,8 @@
                     </Border>
                 </StackPanel>
 
-                <!-- 游戏窗口状态：圆点 + 文字（颜色只是辅助，文字始终可读） -->
-                <Border Grid.Column="2" Style="{StaticResource PillBorder}" VerticalAlignment="Center" Margin="0,0,10,0">
+                <!-- 游戏窗口状态：圆点 + 文字（颜色只是辅助，文字始终可读）。两枚胶囊紧跟应用名左聚，和设计图一致。 -->
+                <Border Grid.Column="1" Style="{StaticResource PillBorder}" VerticalAlignment="Center" Margin="18,0,0,0">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="GameDot" Width="7" Height="7" VerticalAlignment="Center"
                                  Fill="{StaticResource FaintBrush}" />
@@ -80,26 +81,33 @@
                 </Border>
 
                 <!-- 采集方式：任务运行中只读（方案 9） -->
-                <Border Grid.Column="3" Style="{StaticResource PillBorder}" VerticalAlignment="Center" Margin="0,0,12,0">
+                <Border Grid.Column="2" Style="{StaticResource PillBorder}" VerticalAlignment="Center" Margin="10,0,0,0">
                     <TextBlock x:Name="ModeText" Text="采集方式 --" FontSize="11.5" Foreground="{StaticResource DimBrush}" />
                 </Border>
 
-                <!-- 主按钮：右侧那块小徽章是紧急停止的快捷键提示 -->
-                <Button x:Name="ServiceButton" Grid.Column="4" Style="{StaticResource PrimaryButton}"
-                        VerticalAlignment="Center" Margin="0,0,10,0" Click="OnServiceButtonClicked">
+                <!-- 紧急停止：红色紧凑钮，任何页面都一键可及；服务未启动时禁用。F10 小徽章是快捷键提示。 -->
+                <Button x:Name="EmergencyStopButton" Grid.Column="4" Style="{StaticResource DangerButtonCompact}"
+                        VerticalAlignment="Center" Margin="0,0,8,0" Click="OnEmergencyStopClicked">
                     <StackPanel Orientation="Horizontal">
-                        <Path Data="{StaticResource IconRefresh}" Width="13" Height="13" Stretch="Uniform"
-                              Fill="{StaticResource OnAccentBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="ServiceButtonText" Text="启动服务" Margin="7,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="EmergencyStopText" Text="紧急停止" VerticalAlignment="Center" />
                         <Border Background="{StaticResource NightChipBrush}" CornerRadius="6" Padding="5,0"
-                                Margin="8,0,0,0" VerticalAlignment="Center"
-                                ToolTip="紧急停止快捷键：F10">
+                                Margin="7,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="F10" FontSize="10" Foreground="{StaticResource OnNightBrush}" />
                         </Border>
                     </StackPanel>
                 </Button>
 
-                <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
+                <!-- 主按钮：启动 / 重启服务。急停已单独成钮，这里不再夹带 F10 徽章。 -->
+                <Button x:Name="ServiceButton" Grid.Column="5" Style="{StaticResource PrimaryButton}"
+                        VerticalAlignment="Center" Margin="0,0,10,0" Click="OnServiceButtonClicked">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="{StaticResource IconRefresh}" Width="13" Height="13" Stretch="Uniform"
+                              Fill="{StaticResource OnAccentBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ServiceButtonText" Text="启动服务" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
                     <Button x:Name="MinButton" Style="{StaticResource WindowButton}" Click="OnMinButtonClicked" ToolTip="最小化">
                         <Path Data="{StaticResource IconMin}" Width="14" Height="14" Stretch="Uniform" Fill="{StaticResource DimBrush}" />
                     </Button>
@@ -181,6 +189,7 @@
                 <pages:SettingsPage x:Name="SettingsPage" Visibility="Collapsed" />
                 <pages:MapPage x:Name="MapPage" Visibility="Collapsed" />
                 <pages:PlaceholderPage x:Name="PlaceholderPage" Visibility="Collapsed" />
+                <pages:AboutPage x:Name="AboutPage" Visibility="Collapsed" />
             </Grid>
         </Grid>
 
@@ -189,7 +198,6 @@
                 BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
             <Grid Margin="14,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -208,9 +216,7 @@
                            FontSize="11.5" Foreground="{StaticResource FaintBrush}" />
                 <TextBlock x:Name="StatusDrop" Grid.Column="3" Text="丢帧 --" Margin="16,0,0,0" VerticalAlignment="Center"
                            FontSize="11.5" Foreground="{StaticResource FaintBrush}" />
-                <TextBlock x:Name="PipeText" Grid.Column="4" Text="通道 --" Margin="16,0,0,0" VerticalAlignment="Center"
-                           FontSize="11" Foreground="{StaticResource FaintBrush}" />
-                <TextBlock Grid.Column="6" VerticalAlignment="Center" FontSize="10.5"
+                <TextBlock x:Name="ShortcutText" Grid.Column="5" VerticalAlignment="Center" FontSize="10.5"
                            Foreground="{StaticResource FaintBrush}"
                            Text="快捷键：紧急停止 F10 · 清空日志 Ctrl+L · 导出诊断包 Ctrl+E · 回总览 Ctrl+G" />
             </Grid>

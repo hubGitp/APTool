@@ -14,14 +14,17 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 1315 项 Core 断言 + 23 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite / teleport.go）全过 |
+| 冒烟测试 | 1384 项 Core 断言 + 23 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite / teleport.go）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 1315 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 1384 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release -- --suite=p3-storage        # P3 单组门禁（业务库存储组件，约 8 秒）
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release -- --p3-bench=p3-storage     # P3 基准，只记录耗时与体积，不判定
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
+pwsh scripts/import-mapdata.ps1                                 # 把星原地图助手的点位与瓦片转成本机默认地图数据（发布前必跑，否则发布校验不过）
 pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
 ```
 
@@ -98,7 +101,7 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   1315 项 Core 断言 + 23 个 IPC 集成场景
+tests/XingYuan.Tests.Smoke   1384 项 Core 断言 + 23 个 IPC 集成场景
 src/XingYuan.Updater   独立更新器：等 App 与 Worker 退出、抢安装目录互斥、用 UpdateApplier 覆盖/回滚（发布到 updater\ 子目录）
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
@@ -143,9 +146,11 @@ docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与�
 
 24. **传送是不可逆动作，只允许点一次**：`TeleportJob` 起跑先 fail-closed 校验（地图包 + 源哈希是否漂移 → 锚点 → 模板 → 会话是不是真的在地图上），全部过关才动手；确认按钮点一次即落 `StepConfirm` 并声明 `HasIrreversibleSteps`，于是整条不续跑（`resume-unavailable:not-resumable`），失败只报原因、**绝不自动重试**。选中传送点靠模板 id 命名约定（`tp.<节点>`，`guard.*` 黑名单），不靠 OCR 猜名字。
 
+25. **日常领取一天一段只领一次，写前落盘**：`daily.claim` 先往 `daily-ledger.jsonl` 写一条 `intent` 并 `Flush(true)` 落盘，**确认写完才发点击**，点完再补 `done`；只有 `intent` 也算已领，所以崩溃/强杀只会少领、不会重复领。日期键按重置时刻（默认 04:00）切片，另有 20 小时护栏——跨过重置点但不足 20 小时仍判已领（`already-claimed:<段>`），免得在重置点反复空点。文件尾部被截断只修尾并 WARN（那一条按未领处理），**文件中段坏行一律 `daily-ledger-unreadable` 停手**；台账读不动或写不进时一次点击都不发。商城只看免费赠礼绝不购买，邮件只领取不删除；整条 `HasIrreversibleSteps` 且不续跑。
+
 ## 许可
 
-自有代码建议 MIT；参考过的项目均为 GPLv3 / AGPLv3 / 无许可，**只借鉴机制、实现全部重写**。游戏画面、地图与图标版权归权利人所有，第三方素材不进发布包。
+自有代码建议 MIT；参考过的项目均为 GPLv3 / AGPLv3 / 无许可，**只借鉴机制、实现全部重写**。游戏画面、地图点位与瓦片数据、图标的版权归各自权利人所有；地图点位与瓦片随包分发，仅用于本工具的功能展示，不另行授权。
 
 
 

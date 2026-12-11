@@ -188,6 +188,7 @@
     <Geometry x:Key="IconMap">M9,4 L3,6.5 V20 L9,17.5 L15,20 L21,17.5 V4 L15,6.5 Z</Geometry>
     <Geometry x:Key="IconHome">M4,11.2 L12,4 L20,11.2 V20 H14 V14 H10 V20 H4 Z</Geometry>
     <Geometry x:Key="IconSettings">F1 M3,6.4 H21 V8.2 H3 Z M3,15.8 H21 V17.6 H3 Z M6,4.2 H10.4 V10.4 H6 Z M13.6,13.6 H18 V19.8 H13.6 Z</Geometry>
+    <Geometry x:Key="IconInfo">F0 M12,2 A10,10 0 1 1 11.99,2 Z M12,3.8 A8.2,8.2 0 1 0 12.01,3.8 Z M10.9,10.2 H13.1 V18 H10.9 Z M10.9,6.3 H13.1 V8.5 H10.9 Z</Geometry>
     <Geometry x:Key="IconClose">M10.6,12 L5.3,6.7 L6.7,5.3 L12,10.6 L17.3,5.3 L18.7,6.7 L13.4,12 L18.7,17.3 L17.3,18.7 L12,13.4 L6.7,18.7 L5.3,17.3 Z</Geometry>
     <Geometry x:Key="IconMin">M5,11 H19 V13 H5 Z</Geometry>
     <Geometry x:Key="IconMax">M5,5 H19 V19 H5 Z M7,7 V17 H17 V7 Z</Geometry>

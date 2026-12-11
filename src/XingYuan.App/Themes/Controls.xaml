@@ -173,6 +173,13 @@
         </Setter>
     </Style>
 
+    <!-- 顶栏专用红色紧凑「紧急停止」：与 PrimaryButtonCompact 同高同形，一眼区分于蓝色主按钮。 -->
+    <Style x:Key="DangerButtonCompact" TargetType="Button" BasedOn="{StaticResource DangerButton}">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="FontSize" Value="12.5" />
+    </Style>
+
     <!-- 深底专用危险按钮：夜空横幅上的「停止」。亮底那套 DangerButton 在深蓝上会糊成一团，
          所以把底做成 GhostButton 白底的淡红版、字压深成红，形状与 GhostButton 完全一致。 -->
     <Style x:Key="NightDangerButton" TargetType="Button">
@@ -590,11 +597,4 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <!-- 列表行里的紧凑危险按钮（历史页「撤销批次」）：与 PrimaryButtonCompact 同高同形，颜色走 DangerButton。 -->
-    <Style x:Key="DangerButtonCompact" TargetType="Button" BasedOn="{StaticResource DangerButton}">
-        <Setter Property="Height" Value="28" />
-        <Setter Property="Padding" Value="12,0" />
-        <Setter Property="FontSize" Value="12.5" />
-    </Style>
-
 </ResourceDictionary>

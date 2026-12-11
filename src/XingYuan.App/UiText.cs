@@ -199,16 +199,17 @@ internal static class UiText
     public const string NavSubHome = "委托自动化 · 未接通";
     public const string NavSubSettings = "采集与台账";
     public const string UserName = "涂山小玉";
-    public const string StatusShortcuts = "快捷键：紧急停止 F10 · 清空日志 Ctrl+L · 导出诊断包 Ctrl+E";
+    /// <summary>状态栏快捷键串：与 MainWindow.Shell.cs 实际注册的键一一对应，改一处同步另一处。</summary>
+    public const string ShortcutEmergencyStop = "紧急停止 F10";
+    public const string ShortcutClearLog = "清空日志 Ctrl+L";
+    public const string ShortcutExportDiagnostics = "导出诊断包 Ctrl+E";
+    public const string ShortcutBackToOverview = "回总览 Ctrl+G";
+    public static string StatusShortcuts { get; } =
+        "快捷键：" + ShortcutEmergencyStop + " · " + ShortcutClearLog + " · " + ShortcutExportDiagnostics + " · " + ShortcutBackToOverview;
     public const string LabelDropFrames = "丢帧";
     public const string ServiceKeyBadge = "F10";
     public const string BackToTasks = "回到任务页";
     public const string PlaceholderPlanned = "计划中的能力";
-
-    /// <summary>状态栏里的通道说明：界面只说中文，管道标识（英文）收进悬停提示。</summary>
-    public const string ChannelReady = "通道 本地连接";
-
-    public static string ChannelHint(string pipeName) => $"界面与执行进程的本地通道：{pipeName}";
 
     /// <summary>导航底部用户卡的一行状态（"今日委托 · 空闲"）。</summary>
     public static string UserTaskLine(string state) => $"今日委托 · {state}";
@@ -222,7 +223,7 @@ internal static class UiText
     public const string MetricHintDrop = "本次启动以来";
     public const string MetricHintMode = "自动选择 · 未降级";
     public const string ResumableEmpty = "还没有可续的运行记录";
-    public const string ResumableNote = "不支持续跑的任务不会出现在这里";
+    public const string ResumableNote = "不支持续跑的任务不会出现在这里；点卡片本身不会执行任务。";
 
     // ===== 批次 B：地图与传送 =====
     public const string MapSearchHint = "搜索点位名称";
@@ -386,7 +387,25 @@ internal static class UiText
     public static string SolveKindLine(string kind, string title) => $"{kind} · {title}";
     public static string SolveSteps(int count) => count <= 0 ? "只有站位图，没有先后顺序" : $"共 {count} 步，按数字顺序走";
     public static string SolveBroken(string reason) => $"解法数据读不了：{reason}";
+
+    // ===== 设计图对齐（Q7）：顶栏急停、关于页、任务页台账说明 =====
+
+    public const string EmergencyStop = "紧急停止";
+    public const string EmergencyStopTip = "立即停下当前任务并停止采集；任何页面按 F10 也能急停（热键由采集服务注册）";
     // 3-6 能力闸门的两条标准回执：总览与任务页在「不能干活」时统一用它。
     public const string ServiceNotStarted = "先启动服务，再执行任务。";
     public const string TaskAlreadyRunning = "已有任务在运行，请先停止";
+    public const string AboutTitle = "关于星原助手";
+    public const string AboutLead = "蓝色星原：旅谣 的本机辅助工具：画面采集、任务编排、地图与路线都在本机运行。";
+    public const string AboutHotkeyTitle = "紧急停止";
+    public const string AboutHotkeyLead = "顶栏红色「紧急停止」在任何页面都能一键停下当前任务；键盘 F10 同样有效，热键由采集服务注册，服务未启动时不生效。";
+    public const string AboutShortcutsTitle = "快捷键";
+    public const string AboutLicenseTitle = "许可与素材声明";
+    public const string AboutLicenseLead = "程序代码许可见仓库 README 许可证一节；随包分发的地图点位与瓦片数据版权归各自权利人，仅用于本工具的功能展示。";
+    public const string LabelVersion = "版本";
+    public const string LabelDataFolder = "数据目录";
+    public static string OpenFolderFailed(string reason) => $"打开数据目录失败：{reason}";
+    public const string LedgerAlwaysTitle = "记录运行台账";
+    public const string LedgerAlwaysDesc = "运行记录始终写入本地台账，不提供关闭开关；台账位置见「设置与诊断」。";
+    public const string LedgerAlwaysValue = "始终记录";
 }

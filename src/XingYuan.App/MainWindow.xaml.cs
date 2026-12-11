@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using XingYuan.Core.Ipc;
 
 namespace XingYuan.App;
 
@@ -32,18 +33,20 @@ public partial class MainWindow : Window
         new("overview", "总览", "今日状态一览", "IconOverview", "run"),
         new("task", "任务", "四张任务卡", "IconChain", "run"),
         new("map", "地图与路线", "点位与传送", "IconMap", "game"),
-        new("assist", "实时辅助", "屏幕指引 · 未接通", "IconAssist", "game", true),
         new("home", "家园自动化", "委托自动化 · 未接通", "IconHome", "game", true),
+        new("assist", "实时辅助", "屏幕指引 · 未接通", "IconAssist", "game", true),
         new("settings", "设置与诊断", "采集与台账", "IconSettings", "tool"),
         new("history", "历史", "抽卡历史与统计", "IconChain", "tool"),
+        new("about", "关于", "版本与许可", "IconInfo", "tool"),
     };
 
     public MainWindow()
     {
         InitializeComponent();
         RestoreWindowBounds();
-        PipeText.Text = UiText.ChannelReady;
-        PipeText.ToolTip = UiText.ChannelHint(_pipeName);
+        ShortcutText.Text = UiText.StatusShortcuts;
+        EmergencyStopText.Text = UiText.EmergencyStop;
+        EmergencyStopButton.ToolTip = UiText.EmergencyStopTip;
         _navCompact = Settings.NavCollapsed;
         ApplyNavCompact();
         BuildNav();
@@ -53,6 +56,7 @@ public partial class MainWindow : Window
         SettingsPage.Host = this;
         MapPage.Host = this;
         PlaceholderPage.Host = this;
+        AboutPage.Host = this;
 
         AppStateChanged += UpdateChrome;
         Loaded += async (_, _) =>
@@ -146,11 +150,13 @@ public partial class MainWindow : Window
         SettingsPage.Visibility = key == "settings" ? Visibility.Visible : Visibility.Collapsed;
         MapPage.Visibility = key == "map" ? Visibility.Visible : Visibility.Collapsed;
         PlaceholderPage.Visibility = isPlaceholder ? Visibility.Visible : Visibility.Collapsed;
+        AboutPage.Visibility = key == "about" ? Visibility.Visible : Visibility.Collapsed;
         // 历史页是懒创建的（MainWindow.xaml 里没有声明它）：没进过这一页就不实例化、不去读库。
         if (key == "history" || _historyPage is not null)
         {
             HistoryPageView.Visibility = key == "history" ? Visibility.Visible : Visibility.Collapsed;
         }
+
         if (isPlaceholder) PlaceholderPage.Show(entry!.Title, entry.Sub);
     }
 
@@ -202,6 +208,13 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>顶栏红色急停：服务在跑才可点，直接发停止指令；F10 热键是同一动作的键盘入口。</summary>
+    private async void OnEmergencyStopClicked(object sender, RoutedEventArgs e)
+    {
+        if (!IsStarted) return;
+        await SendCommandAsync(Methods.Stop);
+    }
+
     /// <summary>
     /// 顶栏与状态栏：只更新文字与圆点颜色，不做动画。
     /// 状态永远有文字可读，颜色只是辅助（方案 9）。
@@ -218,6 +231,7 @@ public partial class MainWindow : Window
 
         ServiceButtonText.Text = IsConnecting ? "连接中…" : IsStarted ? UiText.RestartService : UiText.StartService;
         ServiceButton.IsEnabled = !IsConnecting;
+        EmergencyStopButton.IsEnabled = IsStarted && !IsConnecting;
 
         // 档案切换的进度/失败原因优先：它比「已连接」更能解释当前为什么不能干活。
         var status = _accountNote ?? _connectionNote ?? State.WorkerState;
