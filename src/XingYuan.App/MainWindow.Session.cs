@@ -20,7 +20,8 @@ public partial class MainWindow
     /// <summary>本地数据目录（设置、窗口状态、运行台账都在这里）。</summary>
     public static string DataFolder => AppData;
 
-    private readonly string _pipeName = Protocol.PipeName(Environment.UserName, PipeToken.LoadOrCreate(AppData));
+    // 管道名随档案变（默认档案吃产品根令牌，其余档案各一份）：切换事务里会重新赋值，所以不是 readonly。
+    private string _pipeName = Protocol.PipeName(Environment.UserName, PipeToken.LoadOrCreate(AppData));
     private readonly JobObject _job = new();
     private Process? _worker;
     private NamedPipeClientStream? _pipe;
@@ -164,6 +165,8 @@ public partial class MainWindow
     /// </summary>
     public async Task<long> SendCommandAsync(string method, JsonNode? args = null, TimeSpan? timeoutOverride = null, HashSet<long>? trackIds = null)
     {
+        // 档案切换进行中/已失败：新任务一律不接（停任务、查询照发）。
+        if (!CanAcceptNewTask(method)) return 0;
         if (_pipe is null || !_pipe.IsConnected)
         {
             Append("管道未连接");
@@ -171,6 +174,7 @@ public partial class MainWindow
         }
 
         var id = Interlocked.Increment(ref _requestId);
+        TrackReplyGeneration(id);
         // 先登记"这条回包要特别处理"再写管道：读循环是在另一条线程上收包的，
         // 写完之后再 Add 会有窗口期——回包先到就认不出来。
         trackIds?.Add(id);
@@ -178,7 +182,7 @@ public partial class MainWindow
         try
         {
             _requests.Track(id, method, Clock.NowTicks(), timeout);
-            await PipeFraming.WriteAsync(_pipe, WireMessage.Command(id, method, args));
+            await PipeFraming.WriteAsync(_pipe, WireMessage.Command(id, method, WithIdentity(method, args)));
             Append($"→ {method} #{id}");
             return id;
         }
@@ -204,6 +208,7 @@ public partial class MainWindow
         }
 
         var id = Interlocked.Increment(ref _requestId);
+        TrackReplyGeneration(id);
         var awaiter = new TaskCompletionSource<WireMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         _awaiters[id] = awaiter;
         try
@@ -259,7 +264,7 @@ public partial class MainWindow
         _requests.Track(id, Methods.QueryState, Clock.NowTicks(), TimeSpan.FromSeconds(3));
         try
         {
-            await PipeFraming.WriteAsync(pipe, WireMessage.Command(id, Methods.QueryState, null));
+            await PipeFraming.WriteAsync(pipe, WireMessage.Command(id, Methods.QueryState, WithIdentity(Methods.QueryState, null)));
         }
         catch (Exception ex)
         {

@@ -39,6 +39,7 @@ public partial class SettingsPage : UserControl
         if (_host is null) return;
         _host.AppStateChanged += Refresh;
         _host.DiagnosticsExported += OnDiagnosticsExported;
+        ConnectAccounts();
         BuildSegments();
         Refresh();
     }
@@ -48,6 +49,7 @@ public partial class SettingsPage : UserControl
         if (_host is null) return;
         _host.AppStateChanged -= Refresh;
         _host.DiagnosticsExported -= OnDiagnosticsExported;
+        DisconnectAccounts();
     }
 
     // ===== 分段控件 =====

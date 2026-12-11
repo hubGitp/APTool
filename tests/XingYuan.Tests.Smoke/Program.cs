@@ -22,6 +22,9 @@ TestWindow.EnableDpiAwareness();
 // 1-10：--data <dir> 让集成场景与探针跟到 Worker 的临时数据目录；不传就还是正式目录（老命令不变）。
 TestPaths.UseDataArgument(args);
 
+// P3 单组入口：--suite=<组> / --p3-bench=<组>。没有这两个参数时返回 null，继续走原来的全量路径。
+if (P3Suites.TryRun(args) is { } p3ExitCode) return p3ExitCode;
+
 // 集成模式：--pipe <name> 连真实 Worker，发指令、收心跳，用来验证 IPC 闭环（不需要游戏在跑）。
 var pipeArgIndex = Array.FindIndex(args, a => a == "--pipe");
 if (pipeArgIndex >= 0 && pipeArgIndex + 1 < args.Length)

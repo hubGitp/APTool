@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using XingYuan.Core.Hosting;
 
 namespace XingYuan.Core.Ipc;
 
@@ -17,26 +18,41 @@ public sealed class WireMessage
     public string? Error { get; set; }
     public JsonNode? Data { get; set; }
 
-    public static WireMessage Hello(string workerVersion, int pid, string gameProcess) => new()
+    /// <summary>
+    /// 握手。3-6 1B 起带上会话身份（<paramref name="session"/> 里的 account/region/generation）：
+    /// App 靠它确认「连上的是哪个档案的后端」。只增字段不改版本，老 App 忽略不认识的键。
+    /// </summary>
+    public static WireMessage Hello(string workerVersion, int pid, string gameProcess, JsonObject? session = null)
     {
-        Kind = Kinds.Hello,
-        Data = new JsonObject
+        var data = new JsonObject
         {
             ["protocolVersion"] = Protocol.Version,
             ["workerVersion"] = workerVersion,
             ["pid"] = pid,
             ["gameProcess"] = gameProcess,
-        },
-    };
+        };
+
+        if (session is not null)
+        {
+            // 深拷贝：JsonNode 带父指针，把已挂在别处的节点直接搬进来会抛「node already has a parent」。
+            data["account"] = session["account"]?.DeepClone();
+            data["region"] = session["region"]?.DeepClone();
+            data["generation"] = session["generation"]?.DeepClone();
+        }
+
+        return new WireMessage { Kind = Kinds.Hello, Data = data };
+    }
 
     /// <summary>
-    /// 心跳。<paramref name="scene"/> 是当前观察会话的场景名（0-1-2 新增，缺省 unknown）。
+    /// 心跳。<paramref name="scene"/> 是当前观察会话的场景名（0-1-2 新增，缺省 unknown）；
+    /// <paramref name="capability"/> 是三态能力（3-6 1B 新增，缺省时不写这两个键）。
     /// 只增字段不改方法名：旧 App 解析时会忽略不认识的键，<see cref="Protocol.Version"/> 保持 1。
     /// </summary>
-    public static WireMessage Heartbeat(double fps, long droppedFrames, string captureMode, string state, string scene = "unknown") => new()
+    public static WireMessage Heartbeat(
+        double fps, long droppedFrames, string captureMode, string state, string scene = "unknown",
+        CapabilityState? capability = null)
     {
-        Kind = Kinds.Heartbeat,
-        Data = new JsonObject
+        var data = new JsonObject
         {
             ["fps"] = fps,
             ["dropped"] = droppedFrames,
@@ -44,8 +60,16 @@ public sealed class WireMessage
             ["state"] = state,
             ["scene"] = scene,
             ["at"] = DateTimeOffset.Now.ToString("O"),
-        },
-    };
+        };
+
+        if (capability is not null)
+        {
+            data["capability"] = capability.Value.Wire;
+            data["capabilityReason"] = capability.Value.Reason;
+        }
+
+        return new WireMessage { Kind = Kinds.Heartbeat, Data = data };
+    }
 
     public static WireMessage Command(long requestId, string method, JsonNode? args = null) => new()
     {
@@ -98,6 +122,26 @@ public static class Methods
     public const string InputProbe = "InputProbe";
     /// <summary>0-7 诊断包：把帧时间线、步骤时间线、日志尾部与一张缩略图打成一个 zip 落盘。</summary>
     public const string ExportDiagnostics = "ExportDiagnostics";
+    /// <summary>3-4 历史库：分块暂存载荷（每块 &lt; 4 MiB 帧上限，首块带令牌）。</summary>
+    public const string HistoryStage = "HistoryStage";
+
+    /// <summary>3-4 历史库：末块核对（条数 + 摘要 + 代次）后一事务发布。</summary>
+    public const string HistoryCommit = "HistoryCommit";
+
+    /// <summary>3-4 历史库：丢弃未提交暂存（断连/取消/切档案都走它）。</summary>
+    public const string HistoryAbort = "HistoryAbort";
+
+    /// <summary>3-4 历史库：撤销一批（只移除该批归属，不物理删行）。</summary>
+    public const string HistoryRevoke = "HistoryRevoke";
+
+    /// <summary>3-4 历史库：统计汇总（分母＝已确认记录）。</summary>
+    public const string HistorySummary = "HistorySummary";
+
+    /// <summary>3-4 历史库：分页查询。</summary>
+    public const string HistoryQuery = "HistoryQuery";
+
+    /// <summary>3-4 截图识别：隔离子进程调外部 OCR；缺组件时回 ocr-unavailable。</summary>
+    public const string GachaOcr = "GachaOcr";
 }
 
 public static class Protocol

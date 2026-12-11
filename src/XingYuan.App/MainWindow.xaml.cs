@@ -35,6 +35,7 @@ public partial class MainWindow : Window
         new("assist", "实时辅助", "屏幕指引 · 未接通", "IconAssist", "game", true),
         new("home", "家园自动化", "委托自动化 · 未接通", "IconHome", "game", true),
         new("settings", "设置与诊断", "采集与台账", "IconSettings", "tool"),
+        new("history", "历史", "抽卡历史与统计", "IconChain", "tool"),
     };
 
     public MainWindow()
@@ -57,6 +58,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             Append("星原助手启动。点「启动服务」拉起执行进程。");
+            LoadAccounts();
             Navigate("overview");
             UpdateChrome();
             // --autostart：开机自启/无人值守场景直接拉起服务；也是看门狗恢复路径的实测入口。
@@ -144,6 +146,11 @@ public partial class MainWindow : Window
         SettingsPage.Visibility = key == "settings" ? Visibility.Visible : Visibility.Collapsed;
         MapPage.Visibility = key == "map" ? Visibility.Visible : Visibility.Collapsed;
         PlaceholderPage.Visibility = isPlaceholder ? Visibility.Visible : Visibility.Collapsed;
+        // 历史页是懒创建的（MainWindow.xaml 里没有声明它）：没进过这一页就不实例化、不去读库。
+        if (key == "history" || _historyPage is not null)
+        {
+            HistoryPageView.Visibility = key == "history" ? Visibility.Visible : Visibility.Collapsed;
+        }
         if (isPlaceholder) PlaceholderPage.Show(entry!.Title, entry.Sub);
     }
 
@@ -212,7 +219,8 @@ public partial class MainWindow : Window
         ServiceButtonText.Text = IsConnecting ? "连接中…" : IsStarted ? UiText.RestartService : UiText.StartService;
         ServiceButton.IsEnabled = !IsConnecting;
 
-        var status = _connectionNote ?? State.WorkerState;
+        // 档案切换的进度/失败原因优先：它比「已连接」更能解释当前为什么不能干活。
+        var status = _accountNote ?? _connectionNote ?? State.WorkerState;
         StatusText.Text = status;
         StatusDot.Fill = (Brush)FindResource(status switch
         {

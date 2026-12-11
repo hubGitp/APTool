@@ -21,6 +21,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- ================= 夜空横幅：角标 + 大标题 + 说明 + 立绘头像 + 主操作 ================= -->
@@ -330,6 +331,45 @@
                     </StackPanel>
                 </Grid>
             </Border>
+            <!-- 后台观察（3-6）：当前档案、可用能力、帧龄、切换失败原因。数据由 RefreshAccountsCard 填 -->
+            <Border Grid.Row="5" Style="{StaticResource PageCard}" Margin="0,14,0,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="后台观察" VerticalAlignment="Center" />
+                        <Border x:Name="CapabilityBadge" Style="{StaticResource NavBadge}" Margin="10,0,0,0">
+                            <TextBlock x:Name="CapabilityText" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Accent2Brush}" Text="--" />
+                        </Border>
+                    </StackPanel>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource FieldLabel}" Margin="0,0,16,6"
+                                   Text="当前档案" />
+                        <TextBlock x:Name="AccountText" Grid.Row="0" Grid.Column="1" Style="{StaticResource PageLead}"
+                                   Margin="0,0,0,6" TextWrapping="Wrap" Text="--" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource FieldLabel}" Margin="0,0,16,6"
+                                   Text="可用能力" />
+                        <TextBlock x:Name="CapabilityLine" Grid.Row="1" Grid.Column="1" Style="{StaticResource PageLead}"
+                                   Margin="0,0,0,6" TextWrapping="Wrap" Text="--" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource FieldLabel}" Margin="0,0,16,0"
+                                   Text="帧龄（按心跳估算）" />
+                        <TextBlock x:Name="FrameAgeText" Grid.Row="2" Grid.Column="1" Style="{StaticResource PageLead}"
+                                   TextWrapping="Wrap" Text="--" />
+                    </Grid>
+                    <TextBlock x:Name="AccountSwitchWarn" Style="{StaticResource PageLead}" Margin="0,8,0,0"
+                               TextWrapping="Wrap" Foreground="{StaticResource ErrBrush}" Visibility="Collapsed"
+                               Text="--" />
+                </StackPanel>
+            </Border>
+
         </Grid>
     </ScrollViewer>
 </UserControl>

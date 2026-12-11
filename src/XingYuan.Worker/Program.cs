@@ -37,6 +37,17 @@ Directory.CreateDirectory(dataDirectory);
 var log = new AgentLog(Path.Combine(dataDirectory, "logs"), "worker");
 log.Info($"worker starting pid={Environment.ProcessId} data={dataDirectory} override={(dataArg is null ? "no" : "yes")}");
 
+// 3-6 1B：会话身份三件套。缺省＝默认档案，老脚本一字不改；三件套不合法一律退出 3，
+// 绝不「猜一个身份」跑下去——身份错了，隔离就全失效。
+if (!SessionIdentity.TryParse(ArgValue("--account"), ArgValue("--region"), ArgValue("--generation"),
+        out var session, out var sessionReason))
+{
+    log.Error($"启动参数不合法：{sessionReason}");
+    Environment.Exit(ExitBadStartup);
+}
+
+log.Info($"session account={session.AccountId}/region={session.RegionId}/generation={session.Generation}");
+
 // 单实例：双开会让两个 Worker 抢同一个管道和同一套 SendInput，F10 也会互相顶掉。
 // 但 Mutex 名必须跟着数据目录走，否则 --data 起的测试实例会被正式实例挡住（退出码 2）。
 using var singleInstance = new Mutex(true, DataDirectory.MutexName(dataDirectory, Environment.UserName), out var isFirst);
@@ -46,7 +57,18 @@ if (!isFirst)
     Environment.Exit(ExitAlreadyRunning);
 }
 
-var token = PipeToken.LoadOrCreate(appData);
+// 凭据目录跟着档案走：默认档案仍吃老路径（appData），老升级路径一个字都不变；
+// 非默认档案落在 AccountPaths.Root(scope) 下，两台后端各一份管道令牌，谁也读不到别人的。
+// 判断只看「档案 ID 是不是 default」：同一个默认档案换代次不该把令牌搬去新目录。
+var credentialDirectory = string.Equals(session.AccountId, AccountPaths.DefaultAccountId, StringComparison.Ordinal)
+    ? appData
+    : AccountPaths.Root(session.Scope);
+if (!string.Equals(credentialDirectory, appData, StringComparison.Ordinal))
+{
+    Directory.CreateDirectory(credentialDirectory);
+}
+
+var token = PipeToken.LoadOrCreate(credentialDirectory);
 // 管道名也必须跟着数据目录走：NamedPipeServerStream 允许多实例同名共存，只挡 Mutex 的话
 // 「--data 起的测试实例」会和正式实例抢同一个管道，客户端连到谁由系统决定——
 // 后果是 App 的 StartTask 落到临时数据目录的 Worker 上（写测试库、按脚本真发键鼠）。
@@ -72,7 +94,7 @@ if (stale.Keys.Length > 0 || stale.Buttons.Length > 0)
 var includeSelfTest = !IsOff(ArgValue("--selftest"));
 // 1-9：--store=sqlite|jsonl，默认 sqlite；认不出时由 RunLedgerStores 告警并回落默认值。
 var storeKind = ArgValue("--store");
-var host = new WorkerHost(log, dataDirectory, heldStore, includeSelfTest, storeKind ?? RunLedgerKinds.Default);
+var host = new WorkerHost(log, dataDirectory, heldStore, includeSelfTest, storeKind ?? RunLedgerKinds.Default, session);
 
 // F10 紧急停止：独立线程装消息循环，避免和采集/任务线程抢锁。
 var hotkeyThread = new Thread(() =>

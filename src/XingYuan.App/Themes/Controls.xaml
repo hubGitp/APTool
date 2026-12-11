@@ -590,4 +590,11 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- 列表行里的紧凑危险按钮（历史页「撤销批次」）：与 PrimaryButtonCompact 同高同形，颜色走 DangerButton。 -->
+    <Style x:Key="DangerButtonCompact" TargetType="Button" BasedOn="{StaticResource DangerButton}">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="FontSize" Value="12.5" />
+    </Style>
+
 </ResourceDictionary>

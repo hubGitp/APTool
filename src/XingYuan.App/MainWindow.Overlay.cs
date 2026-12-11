@@ -1,4 +1,6 @@
+using System;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 
 namespace XingYuan.App;
@@ -16,7 +18,7 @@ public partial class MainWindow
     {
         try
         {
-            if (_overlay.Toggle())
+            if (_overlay.Toggle(_identity.RegionId))
             {
                 Debug.WriteLine("[overlay] 指引覆盖层已显示");
             }
@@ -31,12 +33,19 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>切换档案时收掉覆盖层：只关不建，避免又把窗口开出来。</summary>
+    private void CloseGuidanceOverlay() => _overlay.Close();
+
     /// <summary>把覆盖层的创建/关闭收在一处，避免主窗口里散落 try/catch 与判空。</summary>
     private sealed class GuidanceOverlayHandle
     {
         private Overlay.GuidanceOverlay? _window;
 
-        public bool Toggle()
+        /// <summary>色板所在的产品根（与补丁工具、日志同源：%LOCALAPPDATA%\XingYuan）。</summary>
+        private static readonly string ProductRoot =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XingYuan");
+
+        public bool Toggle(string regionId)
         {
             if (_window is { IsVisible: true })
             {
@@ -45,10 +54,24 @@ public partial class MainWindow
                 return false;
             }
 
-            _window ??= new Overlay.GuidanceOverlay();
-            _window.Warning += message => Debug.WriteLine($"[overlay] {message}");
+            if (_window is null)
+            {
+                _window = new Overlay.GuidanceOverlay();
+                _window.Warning += message => Debug.WriteLine($"[overlay] {message}");
+                // 3-5：按当前服区取可选色板；缺失/不合法都回落内置令牌色（AdoptPalette 里留具名日志）。
+                _window.AdoptPalette(ProductRoot, regionId);
+            }
+
             _window.Show();
             return true;
+        }
+
+        /// <summary>只关不开：换档案时要确保没有残留的顶层窗口。</summary>
+        public void Close()
+        {
+            if (_window is not { IsVisible: true }) return;
+            _window.Close();
+            _window = null;
         }
     }
 }

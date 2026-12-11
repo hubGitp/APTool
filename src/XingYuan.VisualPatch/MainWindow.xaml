@@ -1,0 +1,31 @@
+<Window x:Class="XingYuan.VisualPatch.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="星原 · 独立视觉补丁"
+        Height="300" Width="460"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="CanMinimize">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+            <TextBlock Text="服区" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="RegionBox" Width="200" SelectionChanged="OnRegionChanged" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="1" x:Name="StateText" Text="状态：读取中…" Margin="0,0,0,12" />
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal">
+            <Button x:Name="ApplyButton" Content="应用" Width="96" Height="28" Margin="0,0,8,0" Click="OnApply" />
+            <Button x:Name="RestoreButton" Content="恢复" Width="96" Height="28" Click="OnRestore" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="3" x:Name="ResultText" TextWrapping="Wrap" VerticalAlignment="Top"
+                   Margin="0,12,0,0" Foreground="#FF404040" />
+    </Grid>
+</Window>

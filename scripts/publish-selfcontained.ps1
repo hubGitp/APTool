@@ -134,6 +134,42 @@ try {
         }
     }
 
+    # 3-5 视觉补丁：默认发行目录里**不能**出现补丁 EXE（它是独立工具，走 scripts\publish-visualpatch.ps1），
+    # 出现在主包里就意味着它跟主程序一起升级/降级，色板与识别组件就再也对不上版本。
+    $strayPatch = Get-ChildItem $Out -Recurse -Filter "XingYuan.VisualPatch.exe" -File
+    if ($strayPatch) {
+        throw "主发行目录里出现了视觉补丁 EXE（$(($strayPatch | ForEach-Object FullName) -join ', ')）：它是独立工具，请用 scripts\publish-visualpatch.ps1 单独发布"
+    }
+
+    # 3-4 OCR：清单是随包识别引擎与模型的唯一身份来源。默认发行**不带**二进制（本机/CI 才装），
+    # 一旦带了就必须能按清单验哈希——sha256 还是 null 表示「尚未首次下载回填」，
+    # 那就等于拿一个未校验的引擎去识别用户截图，宁可不发。
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $ocrManifest = Join-Path $repoRoot "data\ocr\manifest.json"
+    if (-not (Test-Path $ocrManifest)) { throw "缺少 OCR 清单：$ocrManifest" }
+    # 注意：清单里 engine 与 models[] 都有 release/license/sha256，PS 5.1 的 ConvertFrom-Json 遇到同名键会直接抛
+    # （它按整份文档去重），所以这里不走 JSON 解析器，改成按字段正则取值——规则少，坏处只是没法通用。
+    $ocrRaw = Get-Content $ocrManifest -Raw
+    if ($ocrRaw -notmatch '"schema"\s*:\s*"xingyuan\.ocr/1"') { throw "OCR 清单 schema 不认识（应为 xingyuan.ocr/1）：$ocrManifest" }
+    $ocrBinary = Join-Path $Out "ocr\tesseract\tesseract.exe"
+    if (Test-Path $ocrBinary) {
+        $engineBlock = [regex]::Match($ocrRaw, '(?s)"engine"\s*:\s*\{.*?\n  \}').Value
+        $engineHash = [regex]::Match($engineBlock, '"sha256"\s*:\s*"(?<h>[0-9a-fA-F]{64})"').Groups['h'].Value
+        if (-not $engineHash) { throw "包内带了 tesseract.exe，但清单 engine.sha256 仍是 null：先回填哈希再发布" }
+        $actualHash = (Get-FileHash $ocrBinary -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualHash -ne $engineHash.ToLowerInvariant()) {
+            throw "tesseract.exe 哈希与清单不符：清单 $engineHash，实际 $actualHash"
+        }
+        foreach ($match in [regex]::Matches($ocrRaw, '"file"\s*:\s*"(?<f>[^"]+\.traineddata)"')) {
+            $modelFile = Join-Path $Out ($match.Groups['f'].Value -replace "/", "\")
+            if (-not (Test-Path $modelFile)) { throw "带了识别引擎但缺模型：$modelFile" }
+        }
+        Write-Host "OCR 随包二进制与模型哈希校验通过"
+    }
+    else {
+        Write-Host "OCR：本包未带识别引擎（界面按 ocr-unavailable 降级），清单已校验"
+    }
+
     $size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
     Write-Host ("完成：{0}  合计 {1:N1} MB" -f (Resolve-Path $Out), $size)
 }

@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Text.Json.Nodes;
 using XingYuan.Core;
 using XingYuan.Core.Diagnostics;
+using XingYuan.Core.Hosting;
 using XingYuan.Core.Input;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
@@ -53,13 +54,23 @@ internal sealed class WorkerHost
     private readonly ObserveHost _observe;
     /// <summary>定位器宿主：没标定/没底图时 Available=false，位置能力整体关闭（fail-closed）。</summary>
     private readonly LocatorHost _locator;
+    /// <summary>3-4：历史库门面（按会话作用域懒创建；切档案即换实例）。</summary>
+    private HistoryApi? _history;
+
+    /// <summary>本次会话身份（3-6 1B）：随 hello/心跳报出去，每条命令逐字段核对。</summary>
+    private readonly SessionIdentity _session;
+    /// <summary>目标窗口绑定：句柄 + 进程号 + 进程创建时间，专挡句柄复用。</summary>
+    private readonly WindowBinding _window;
 
     public WorkerHost(
         AgentLog log, string dataDirectory, HeldKeyStore? heldKeys = null, bool includeSelfTest = true,
-        string storeKind = RunLedgerKinds.Default)
+        string storeKind = RunLedgerKinds.Default, SessionIdentity? session = null)
     {
         _log = log;
         _heldKeys = heldKeys;
+        // 缺省＝默认档案：老调用点不传身份时行为一字不变。
+        _session = session ?? SessionIdentity.Default;
+        _window = new WindowBinding(log);
 
         // 录制是 GB 级素材：启动时只保留最近 10 段，别让回放功能把用户盘塞满
         var pruned = RecordingHousekeeping.Prune(dataDirectory);
@@ -152,6 +163,9 @@ internal sealed class WorkerHost
     }
     public string State => _state.Value;
 
+    /// <summary>本 Worker 的会话身份（App 用它核对「连的是哪个档案的后端」）。</summary>
+    public SessionIdentity Session => _session;
+
     public async Task ServeAsync(string pipeName)
     {
         _log.Info($"worker listening on pipe {pipeName}");
@@ -193,7 +207,8 @@ internal sealed class WorkerHost
                 await PipeFraming.WriteAsync(stream, WireMessage.Hello(
                     "0.0.1-phase0",
                     Environment.ProcessId,
-                    "AzurPromilia.exe"), _shutdown.Token).ConfigureAwait(false);
+                    "AzurPromilia.exe",
+                    _session.ToJson()), _shutdown.Token).ConfigureAwait(false);
 
                 // 管道是“长度前缀 + JSON”的帧格式，两个写者同时写会把长度头和载荷叉开，
                 // 对端读到的就是一段乱码（实测报 '0x91' is an invalid start of a value）。
@@ -267,7 +282,9 @@ internal sealed class WorkerHost
             {
                 var stats = _switcher.Current.Snapshot();
                 await WriteLockedAsync(stream, writeLock,
-                    WireMessage.Heartbeat(stats.Fps, stats.DroppedFrames, stats.Mode.ToString(), _state.Value, _observe.SceneName),
+                    WireMessage.Heartbeat(
+                        stats.Fps, stats.DroppedFrames, stats.Mode.ToString(), _state.Value, _observe.SceneName,
+                        _observe.Capability),
                     ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -321,9 +338,33 @@ internal sealed class WorkerHost
     {
         try
         {
+            // 3-6 1B：先核身份再执行。身份不符一律不执行——回具名原因，App 据此重连或改投别的后端。
+            var identityReason = _session.Validate(command.Data);
+            if (identityReason is not null)
+            {
+                _log.Warn($"拒绝命令 {command.Method}：{identityReason}");
+                return WireMessage.Reply(command.RequestId, false, identityReason);
+            }
+
             switch (command.Method)
             {
                 case Methods.StartTask:
+                    // 3-6 1B：只有真找到游戏窗口时才过「窗口绑定 + 三态能力」闸门。
+                    // handle == 0 表示没有游戏窗口（无头冒烟/自测），那条路径必须逐字保持原行为。
+                    var handle = _tasks.GameHandle;
+                    if (handle != 0)
+                    {
+                        var bind = _window.TryBind(handle, out var bindReason) ? _window.Check(handle) : bindReason;
+                        if (bind is not null) return WireMessage.Reply(command.RequestId, false, bind);
+                        // 用「启动准入」而不是「现在能不能发键」：停过任务后采集本来就停了，
+                        // 按后者判会把 Stop → 再 StartTask 永久堵死（任务自己会重新拉起采集）。
+                        var capability = _observe.Capability;
+                        if (!SessionCapability.AllowsStartTask(capability))
+                        {
+                            return WireMessage.Reply(command.RequestId, false, $"capability-{capability.Wire}:{capability.Reason}");
+                        }
+                    }
+
                     return _tasks.Start(command);
                 case Methods.InputProbe:
                     // 60fps 回读窗口量级，与诊断导出同时到达时不该被单飞挡回 busy。
@@ -342,6 +383,72 @@ internal sealed class WorkerHost
                     // 只回“尺寸/格式/帧龄 + ROI 通道均值”，不回原图字节：
                     // 4MB 的 JSON 管道塞不下整帧，而验收真正需要的是“颜色与几何对不对”。
                     return _capture.Preview(command);
+                case Methods.HistoryStage:
+                {
+                    // 首块必须带令牌（档案/服区/代次/条数/摘要）；之后各块只带序号与载荷。
+                    var data = command.Data;
+                    var chunkIndex = data?["chunkIndex"]?.GetValue<int>() ?? -1;
+                    HistoryStageDeclaration? declaration = null;
+                    if (chunkIndex == 0)
+                    {
+                        declaration = new HistoryStageDeclaration(
+                            _session.Scope,
+                            _session.Generation,
+                            data?["expectedCount"]?.GetValue<int>() ?? 0,
+                            data?["digest"]?.GetValue<string>() ?? string.Empty,
+                            data?["sourceNamespace"]?.GetValue<string>() ?? "json-v1");
+                    }
+
+                    var staged = History().Stage(
+                        data?["batchId"]?.GetValue<string>() ?? string.Empty,
+                        chunkIndex,
+                        data?["payload"]?.GetValue<string>() ?? string.Empty,
+                        declaration);
+                    return staged.Ok
+                        ? WireMessage.Reply(command.RequestId, true, null, new JsonObject
+                        {
+                            ["receivedChunks"] = staged.ReceivedChunks,
+                            ["stagedBytes"] = staged.StagedBytes,
+                        })
+                        : WireMessage.Reply(command.RequestId, false, staged.Reason);
+                }
+
+                case Methods.HistoryCommit:
+                {
+                    var outcome = History().Commit(command.Data?["batchId"]?.GetValue<string>());
+                    if (outcome.Status == HistoryCommitStatus.Rejected)
+                    {
+                        return WireMessage.Reply(command.RequestId, false, outcome.Reason);
+                    }
+
+                    return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+                    {
+                        ["status"] = outcome.Status.ToString(),
+                        ["written"] = outcome.Written,
+                        ["skipped"] = outcome.Skipped,
+                    });
+                }
+
+                case Methods.HistoryAbort:
+                    History().Abort("history-stage-session-closed");
+                    return WireMessage.Reply(command.RequestId, true);
+
+                case Methods.HistoryRevoke:
+                {
+                    var batchId = command.Data?["batchId"]?.GetValue<string>() ?? string.Empty;
+                    return History().Revoke(batchId, out var revokeReason)
+                        ? WireMessage.Reply(command.RequestId, true)
+                        : WireMessage.Reply(command.RequestId, false, revokeReason);
+                }
+
+                // 3-4「2C」：统计汇总与分页查询的形状在 HistoryWire 里（协议只在一处定义）；
+                // 实例与写入链路共用 History()，切档案即换库。
+                case Methods.HistorySummary:
+                    return HistoryWire.Summary(command.RequestId, command.Data, History());
+
+                case Methods.HistoryQuery:
+                    return HistoryWire.Query(command.RequestId, command.Data, History());
+
                 default:
                     // 长命令不该走到这里（已在读循环外派发）；未知方法一律明确拒绝。
                     return WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}");
@@ -355,6 +462,24 @@ internal sealed class WorkerHost
     }
 
     /// <summary>状态快照。字段清单已搬到 <see cref="StateSnapshot"/>：宿主只做接线，不再随字段变长。</summary>
+    /// <summary>
+    /// 3-4：历史库按**当前会话作用域**懒创建。切档案/换服区就是换实例：旧实例先丢暂存再关库，
+    /// 否则上一个档案的未提交块会挂在磁盘上被别人捡走。
+    /// </summary>
+    private HistoryApi History()
+    {
+        if (_history is not null && AccountPaths.IsSameScope(_history.Scope, _session.Scope))
+        {
+            return _history;
+        }
+
+        _history?.Dispose();
+        _history = new HistoryApi(_session.Scope, _log);
+        var recovered = _history.RecoverOrphans(force: true);
+        if (recovered > 0) _log.Info($"history api: 回收上一个进程留下的未提交暂存 {recovered} 份");
+        return _history;
+    }
+
     private JsonObject StateJson()
         => StateSnapshot.Build(_capture, _state, _pause, _heldKeys, _tasks, _input, _observe, _rawStore);
 
@@ -422,6 +547,7 @@ internal sealed class WorkerHost
         _locator.Dispose(); // 定位器跟着观察会话收摊，快照一并作废
         _switcher.Current.Dispose();
         _input.ReleaseAllInputs();
+        _history?.Dispose();
         _rawStore.Dispose();
         return Task.CompletedTask;
     }

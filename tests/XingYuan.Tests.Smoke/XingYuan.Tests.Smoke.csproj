@@ -13,6 +13,15 @@
     <Compile Include="..\..\src\XingYuan.Worker\Modules\CombatModule.cs" Link="Worker\CombatModule.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 3-5：视觉补丁的状态机住在独立工具工程（net10.0-windows，WinExe），冒烟工程（net10.0）引不了。
+         同样按源码引入那三个纯 BCL 文件（界面与命令行不在这里编译），
+         这样断言跑的状态机就是发布出去的那一份，不是副本。 -->
+    <Compile Include="..\..\src\XingYuan.VisualPatch\PatchPaths.cs" Link="VisualPatch\PatchPaths.cs" />
+    <Compile Include="..\..\src\XingYuan.VisualPatch\PatchJournal.cs" Link="VisualPatch\PatchJournal.cs" />
+    <Compile Include="..\..\src\XingYuan.VisualPatch\PatchApplier.cs" Link="VisualPatch\PatchApplier.cs" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>

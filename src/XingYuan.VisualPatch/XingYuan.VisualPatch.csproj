@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 独立视觉补丁工具：自带界面（WPF）+ 无人值守命令行（apply / restore / status 三个开关）。
+         刻意不引 App/Worker：它要能在游戏和主程序都没跑、甚至没装 .NET 的机器上单独发布。 -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>XingYuan.VisualPatch</RootNamespace>
+    <AssemblyName>XingYuan.VisualPatch</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 色板校验只有 Core 里那一套：两边各写一份，迟早一个认、一个不认。 -->
+    <ProjectReference Include="..\XingYuan.Core\XingYuan.Core.csproj" />
+  </ItemGroup>
+
+</Project>

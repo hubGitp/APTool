@@ -7,6 +7,7 @@ using System.Windows.Media;
 using XingYuan.Core;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Overlay;
+using XingYuan.Core.Visual;
 
 namespace XingYuan.App.Overlay;
 
@@ -162,6 +163,36 @@ public partial class GuidanceOverlay : Window
     /// <summary>清掉画面上的一切（窗口留着，下一次 GuideShow 直接复用，避免反复建窗口）。</summary>
     public void GuideClear() => Surface.Clear();
 
+    /// <summary>可选覆盖色板（原始字节，已过 <see cref="PaletteCatalog"/> 校验）；null 走内置令牌色。</summary>
+    public byte[]? Palette
+    {
+        get => Surface.Palette;
+        set
+        {
+            Surface.Palette = value;
+            Surface.InvalidateVisual();
+        }
+    }
+
+    /// <summary>
+    /// 3-5：按服区装载可选色板（<c>&lt;产品根&gt;视觉&lt;服区&gt;palette.bin</c>）。
+    /// 缺失 / 被改坏 / 版本不认识都只留一行具名日志并回落内置色——覆盖层不能因为「没打补丁」就不显示。
+    /// </summary>
+    public void AdoptPalette(string productRoot, string regionId)
+    {
+        var region = (regionId ?? string.Empty).Trim();
+        var load = PaletteCatalog.Load(Path.Combine(productRoot, "视觉", region, "palette.bin"), region);
+        if (!load.Ok)
+        {
+            Palette = null;
+            LogInfo($"覆盖层使用内置令牌色（{load.Reason}）");
+            return;
+        }
+
+        Palette = load.Bytes;
+        LogInfo($"覆盖层已装载可选色板 {region}（{load.Sha256[..8]}）");
+    }
+
     /// <summary>不允许最大化：被别的程序 SetWindowPos 撑大就立刻还原。</summary>
     private void OnOverlayStateChanged(object? sender, EventArgs e)
     {
@@ -212,6 +243,12 @@ public sealed class GuidanceSurface : FrameworkElement
     private ProjectionResult _targetProjection;
     private bool _hasData;
 
+    /// <summary>
+    /// 可选覆盖色板（经 <see cref="PaletteCatalog"/> 校验过的原始字节）。null 表示走 Themes/Tokens.xaml 的内置令牌色；
+    /// 换色板后必须 <see cref="UIElement.InvalidateVisual"/> 才会重绘（由宿主窗口负责）。
+    /// </summary>
+    public byte[]? Palette { get; set; }
+
     /// <summary>喂新数据。相机、路线、目标三者都没变时直接返回——这是“空闲不刷新”的落点。</summary>
     public void Update(CameraPose camera, IReadOnlyList<Vec2>? route, Vec2? target)
     {
@@ -243,7 +280,8 @@ public sealed class GuidanceSurface : FrameworkElement
     {
         if (!_hasData || RenderSize.Width < 1 || RenderSize.Height < 1) return;
 
-        var accent = TryFindResource("AccentBrush") as Brush;
+        var tint = PaletteBrushSource.Build(Palette);
+        var accent = tint?.Accent ?? TryFindResource("AccentBrush") as Brush;
         var paper = TryFindResource("OnAccentBrush") as Brush;
         if (accent is null || paper is null)
         {
@@ -251,8 +289,8 @@ public sealed class GuidanceSurface : FrameworkElement
             return;
         }
 
-        var gold = TryFindResource("GoldBrush") as Brush ?? accent;
-        var pink = TryFindResource("PinkBrush") as Brush ?? accent;
+        var gold = tint?.Gold ?? TryFindResource("GoldBrush") as Brush ?? accent;
+        var pink = tint?.Pink ?? TryFindResource("PinkBrush") as Brush ?? accent;
         var ink = TryFindResource("InkBrush") as Brush ?? paper;
         var card = Fade(TryFindResource("WhiteOverlayBrush") as Brush, 0.82) ?? paper;
         var slate = Fade(TryFindResource("SlateOverlayBrush") as Brush, 0.72) ?? ink;

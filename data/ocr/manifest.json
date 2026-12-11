@@ -1,0 +1,69 @@
+{
+  "schema": "xingyuan.ocr/1",
+  "note": "3-4「2D OCR 适配」的随包资源清单：只记录引擎与模型的身份，不含像素与用户数据。发布脚本按 sha256 逐文件校验；sha256 为 null 表示「尚未首次下载回填」，校验脚本必须把它当成未完成打包而不是通过。",
+  "layout": {
+    "binaryDirectory": "ocr/tesseract",
+    "binary": "ocr/tesseract/tesseract.exe",
+    "tessdataDirectory": "ocr/tessdata",
+    "modelPattern": "ocr/tessdata/<code>.traineddata"
+  },
+  "engine": {
+    "name": "tesseract",
+    "version": "5.5.5",
+    "release": "https://github.com/tesseract-ocr/tesseract/releases/tag/5.5.5",
+    "license": "Apache-2.0",
+    "licenseUrl": "https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE",
+    "sha256": null,
+    "sha256State": "pending-first-publish",
+    "runtimeDependencies": [
+      "Windows 10 19041 及以上（与 Worker 的 TFM net10.0-windows10.0.19041.0 一致）",
+      "官方发行包内的全部 DLL（tesseract55.dll、leptonica、libjpeg 等）必须整目录一起发布，缺一个都起不来",
+      "Microsoft Visual C++ 运行库：msvcp140.dll / vcruntime140.dll / vcruntime140_1.dll（缺失时引擎启动失败，Worker 报 ocr-unavailable）",
+      "不依赖系统 PATH：随包二进制优先，PATH 上的 tesseract 只作为开发机便利通道"
+    ]
+  },
+  "languages": ["chi_sim", "eng"],
+  "models": [
+    {
+      "code": "chi_sim",
+      "file": "ocr/tessdata/chi_sim.traineddata",
+      "package": "tessdata_fast",
+      "packageVersion": "4.1.0",
+      "release": "https://github.com/tesseract-ocr/tessdata_fast/releases/tag/4.1.0",
+      "license": "Apache-2.0",
+      "sha256": null,
+      "sha256State": "pending-first-publish"
+    },
+    {
+      "code": "eng",
+      "file": "ocr/tessdata/eng.traineddata",
+      "package": "tessdata_fast",
+      "packageVersion": "4.1.0",
+      "release": "https://github.com/tesseract-ocr/tessdata_fast/releases/tag/4.1.0",
+      "license": "Apache-2.0",
+      "sha256": null,
+      "sha256State": "pending-first-publish"
+    }
+  ],
+  "limits": {
+    "timeoutSeconds": 20,
+    "maxImageBytes": 20971520,
+    "maxImagePixels": 20000000,
+    "acceptedFormats": ["png", "jpeg"],
+    "formatDetection": "magic-bytes-only（扩展名不参与判定）"
+  },
+  "reasons": {
+    "ocr-unavailable": "找不到 tesseract 二进制（随包目录与 PATH 都没有）或二进制起不来",
+    "ocr-model-missing": "随包二进制存在但 ocr/tessdata 缺 chi_sim / eng",
+    "ocr-timeout": "单张识别超过 20 秒，进程树已被回收",
+    "ocr-cancelled": "调用方取消，进程树已被回收",
+    "ocr-failed:<exit>": "引擎非零退出（模型损坏或图片不被支持）",
+    "ocr-empty": "引擎跑通但输出为空",
+    "ocr-image-format": "文件头既不是 PNG 也不是 JPEG",
+    "ocr-image-truncated": "魔数对但头部不足（IHDR / SOFn 缺失）",
+    "ocr-image-too-large": "超过 20 MiB 或 2000 万像素",
+    "ocr-image-missing": "文件不存在",
+    "ocr-image-unreadable": "文件读不出来（权限/占用/空文件）"
+  },
+  "privacy": "识别结果与截图路径都不进日志正文；诊断包只带 manifest 与失败原因名。"
+}

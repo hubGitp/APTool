@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Text.Json.Nodes;
 using XingYuan.Core.Ipc;
 using XingYuan.Core.Logging;
 
@@ -45,7 +46,7 @@ internal sealed class LongCommandDispatcher
     /// <summary>读循环用这个判定“要不要交出控制权”。</summary>
     public static bool IsLongCommand(string? method) =>
         method is Methods.RecordStart or Methods.RecordStop or Methods.ReplayRun
-            or Methods.ExportDiagnostics;
+            or Methods.ExportDiagnostics or Methods.GachaOcr;
 
     public void Dispatch(
         NamedPipeServerStream stream,
@@ -196,6 +197,21 @@ internal sealed class LongCommandDispatcher
         get { lock (_gate) return _current; }
     }
 
+    /// <summary>
+    /// 3-4：截图识别。缺组件时回 <c>ocr-unavailable</c>，绝不抛异常、也不把读循环卡住——
+    /// 单张最多 20 秒，所以它必须归长命令（<see cref="IsLongCommand"/>）而不是同步命令。
+    /// </summary>
+    private static WireMessage RecognizeGacha(WireMessage command)
+    {
+        var path = command.Data?["path"]?.GetValue<string>() ?? string.Empty;
+        if (XingYuan.Core.Gacha.GachaOcr.TryRecognize(path, AppContext.BaseDirectory, out var text, out var reason))
+        {
+            return WireMessage.Reply(command.RequestId, true, null, new JsonObject { ["text"] = text });
+        }
+
+        return WireMessage.Reply(command.RequestId, false, reason);
+    }
+
     private Task<WireMessage> HandleAsync(WireMessage command, CancellationToken ct)
     {
         // 这几个处理函数都是同步阻塞实现（建文件、跑回放、读光标、打 zip），
@@ -207,6 +223,7 @@ internal sealed class LongCommandDispatcher
             Methods.ReplayRun => _replay.RunAsync(command, ct),
             // InputProbe 已归同步命令（60fps 回读窗口量级），不再走这里。
             Methods.ExportDiagnostics => Task.Run(() => _diagnostics.Export(command), ct),
+            Methods.GachaOcr => Task.Run(() => RecognizeGacha(command), ct),
             _ => Task.FromResult(WireMessage.Reply(command.RequestId, false, $"unknown method {command.Method}")),
         };
     }

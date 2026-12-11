@@ -2,11 +2,13 @@ using System.Text.Json.Nodes;
 using XingYuan.Core;
 using XingYuan.Core.Capture;
 using XingYuan.Core.Diagnostics;
+using XingYuan.Core.Hosting;
 using XingYuan.Core.Logging;
 using XingYuan.Core.Replay;
 using XingYuan.Core.Tasks;
 using XingYuan.Core.Vision;
 using XingYuan.Worker.Localization;
+using XingYuan.Worker.Native;
 
 namespace XingYuan.Worker;
 
@@ -35,6 +37,9 @@ internal sealed class ObserveHost : IDisposable
     private Thread? _thread;
     private CancellationTokenSource? _cts;
     private volatile bool _armed;
+
+    /// <summary>当前绑定的目标窗口句柄（0 = 没有窗口）。Start 记入，Stop/Dispose 清零。</summary>
+    private nint _handle;
 
     private SceneObservation _scene = new(SceneId.Unknown, 0, null, 0, false, 0);
     private string _lastLoggedScene = string.Empty;
@@ -76,6 +81,23 @@ internal sealed class ObserveHost : IDisposable
     public string SceneName => _scene.Scene.ToString();
 
     /// <summary>
+    /// 三态能力（3-6 1B）：采样「有窗口 / 前台 / 最小化 / 采集在跑」四个布尔值，判定交给纯函数
+    /// <see cref="SessionCapability.Evaluate"/>。心跳与 StartTask 闸门读同一个结论，不各判一套。
+    /// </summary>
+    public CapabilityState Capability
+    {
+        get
+        {
+            var handle = _handle;
+            var hasWindow = handle != 0 && Win32.IsWindow(handle);
+            var minimized = handle != 0 && Win32.IsIconic(handle);
+            // 窗口都没了就不必再问前台：少一次 GetForegroundWindow，也不会读到别的程序。
+            var foreground = hasWindow && GameWindowFinder.IsForeground(handle);
+            return SessionCapability.Evaluate(hasWindow, foreground, minimized, _switcher.Current.IsRunning);
+        }
+    }
+
+    /// <summary>
     /// 从发布目录加载锚点并建观察会话。加载失败只记 ERROR 并返回 null——
     /// 采集与任务不受影响，但状态里 <c>sceneAvailable</c> 会是 false，排障时一眼能看出来。
     /// </summary>
@@ -96,6 +118,7 @@ internal sealed class ObserveHost : IDisposable
         lock (_gateLock)
         {
             _detector.Bind(handle);
+            _handle = handle;
             _armed = true;
             if (_thread is not null) return;
 
@@ -119,6 +142,7 @@ internal sealed class ObserveHost : IDisposable
         lock (_gateLock)
         {
             _armed = false;
+            _handle = 0;
             _detector.Unbind();
         }
 
@@ -143,6 +167,7 @@ internal sealed class ObserveHost : IDisposable
         lock (_gateLock)
         {
             _armed = false;
+            _handle = 0;
             _detector.Unbind();
             thread = _thread;
             cts = _cts;
@@ -271,6 +296,7 @@ internal sealed class ObserveHost : IDisposable
     /// <summary>QueryState 与诊断包 state.json 的场景 / 中断字段（WorkerHost 只负责并进结果）。</summary>
     public JsonObject Describe()
     {
+        var capability = Capability;
         var json = new JsonObject
         {
             ["sceneAvailable"] = Available,
@@ -280,6 +306,10 @@ internal sealed class ObserveHost : IDisposable
             ["sceneAnchors"] = _observer?.AnchorCount ?? 0,
             ["observePolls"] = _observer?.Polls ?? 0,
             ["observeSkipped"] = _observer?.Skipped ?? 0,
+            // 3-6 1B：三态能力与绑定状态。字段名与心跳里的一致，排障时两处能直接对上。
+            ["capability"] = capability.Wire,
+            ["capabilityReason"] = capability.Reason,
+            ["windowBound"] = _handle != 0,
         };
 
         foreach (var pair in _detector.DescribeFields())

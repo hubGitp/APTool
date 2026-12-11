@@ -104,6 +104,7 @@ public partial class OverviewPage : UserControl
         RefreshResumable(state);
         RefreshStorage(state);
         RefreshButtons(state);
+        RefreshAccountsCard();
     }
 
     private void RefreshLastRun(AppState state)
@@ -240,6 +241,51 @@ public partial class OverviewPage : UserControl
         DiagnosticsButton.Content = _exporting ? UiText.Packaging : UiText.ExportDiagnostics;
         ResumeButton.IsEnabled = _host.IsStarted && !state.TaskRunning && _resumeRunId is not null;
     }
+
+    /// <summary>
+    /// 后台观察卡（3-6）：当前档案、可用能力、帧龄、切换失败原因。
+    /// 判据全部来自 MainWindow 的会话快照与 Capability，页面不自己重算一遍。
+    /// </summary>
+    private void RefreshAccountsCard()
+    {
+        if (_host is null) return;
+        var snapshot = _host.AccountSnapshot;
+        var label = snapshot is null ? null : _host.Accounts?.Find(snapshot.AccountId)?.Label;
+        AccountText.Text = snapshot is null
+            ? "--"
+            : $"{label ?? snapshot.AccountId} · 服区 {snapshot.RegionId} · 代次 #{snapshot.Generation}";
+
+        var capability = _host.Capability;
+        var kind = capability.Kind switch
+        {
+            XingYuan.Core.Hosting.CapabilityKind.Foreground => "前台执行",
+            XingYuan.Core.Hosting.CapabilityKind.BackgroundObserve => "后台观察",
+            _ => "采集不可用",
+        };
+        CapabilityText.Text = kind;
+        CapabilityLine.Text = $"{kind}：{CapabilityNote(capability.Kind)}";
+
+        // 帧本身没有时间戳，App 侧只能用「最近一次心跳有多久」当帧龄，过期判据同看门狗的 3 秒口径。
+        var age = _host.HeartbeatAgeSeconds;
+        FrameAgeText.Text = _host.IsStarted
+            ? $"{age:F1} 秒 · {(age <= 3 ? "新鲜" : "已过期")}"
+            : "-- · 服务未连接";
+
+        AccountSwitchWarn.Visibility = Visibility.Collapsed;
+        if (snapshot is { State: XingYuan.Core.Hosting.AccountSessionState.Failed })
+        {
+            AccountSwitchWarn.Visibility = Visibility.Visible;
+            AccountSwitchWarn.Text =
+                $"上次切换失败：{MainWindow.AccountReason(snapshot.Reason)}；在设置页点「切换到该档案」会先恢复再重试";
+        }
+    }
+
+    private static string CapabilityNote(XingYuan.Core.Hosting.CapabilityKind kind) => kind switch
+    {
+        XingYuan.Core.Hosting.CapabilityKind.Foreground => "窗口在前台且帧是新的，可以发键鼠",
+        XingYuan.Core.Hosting.CapabilityKind.BackgroundObserve => "窗口不在前台，只看不发键",
+        _ => "没有窗口或没有帧",
+    };
 
     // ===== 日志 =====
 

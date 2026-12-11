@@ -4,6 +4,7 @@ using System.IO.Pipes;
 using System.Text.Json.Nodes;
 using System.Windows.Threading;
 using XingYuan.Core.Diagnostics;
+using XingYuan.Core.Hosting;
 using XingYuan.Core.Ipc;
 
 namespace XingYuan.App;
@@ -14,7 +15,7 @@ namespace XingYuan.App;
 /// </summary>
 public partial class MainWindow
 {
-    private void EnsureWorker()
+    private void EnsureWorker(string? dataDirectory = null, SessionIdentity? identity = null)
     {
         if (_worker is { HasExited: false }) return;
 
@@ -37,7 +38,7 @@ public partial class MainWindow
             UseShellExecute = false,
             CreateNoWindow = true,
             // 自测开关默认是开的：不带 off 的话发布包里会带着会真发鼠标事件的 demo.actions。
-            Arguments = $"--pipe {_pipeName} --selftest off",
+            Arguments = BuildWorkerArguments(dataDirectory, identity),
         }) ?? throw new InvalidOperationException("服务启动失败");
 
         // 挂进 Job Object：App 异常退出/被杀时由内核收尸，避免服务常驻。
@@ -48,6 +49,32 @@ public partial class MainWindow
 
         Append($"服务进程已拉起：{exe}");
     }
+
+    /// <summary>
+    /// Worker 启动参数：管道名恒由 App 指定（两端才对得上）；非默认档案追加数据目录与身份三件套，
+    /// 老路径（两个参数都为空）拼出来的字符串与从前一字不差。
+    /// </summary>
+    private string BuildWorkerArguments(string? dataDirectory, SessionIdentity? identity)
+    {
+        var args = $"--pipe {_pipeName} --selftest off";
+        if (!string.IsNullOrWhiteSpace(dataDirectory)) args += $" --data \"{dataDirectory}\"";
+        if (identity is { } id)
+        {
+            args += $" --account {id.AccountId} --region {id.RegionId} --generation {id.Generation}";
+        }
+
+        return args;
+    }
+
+    /// <summary>
+    /// 每个档案自己的管道令牌：只有默认档案吃产品根的老令牌，其余档案用 AccountPaths.Root 下的独立一份。
+    /// 判据只看档案 ID 是不是 default（与 Worker 侧一致），与代次无关。
+    /// </summary>
+    private static string PipeNameFor(AccountScope scope)
+        => Protocol.PipeName(Environment.UserName, PipeToken.LoadOrCreate(
+            string.Equals(scope.AccountId, AccountPaths.DefaultAccountId, StringComparison.Ordinal)
+                ? AppData
+                : AccountPaths.Root(scope)));
     private async Task ConnectAsync()
     {
         _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -124,6 +151,12 @@ public partial class MainWindow
                 break;
 
             case Kinds.Reply:
+                // 档案切换的迟到回包：代次对不上就直接丢，不改状态、也不让 await 方拿到它。
+                if (ShouldDropReply(message.RequestId))
+                {
+                    Append($"丢弃过期回包 #{message.RequestId}（档案代次已变化）");
+                    break;
+                }
                 var tracked = _requests.Complete(message.RequestId);
                 if (_awaiters.TryRemove(message.RequestId, out var awaiter)) awaiter.TrySetResult(message);
                 // 状态轮询的回包不进日志——几秒一条，写进去会把真日志刷走。

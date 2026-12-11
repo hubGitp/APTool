@@ -375,4 +375,7 @@ internal static class UiText
     public static string SolveKindLine(string kind, string title) => $"{kind} · {title}";
     public static string SolveSteps(int count) => count <= 0 ? "只有站位图，没有先后顺序" : $"共 {count} 步，按数字顺序走";
     public static string SolveBroken(string reason) => $"解法数据读不了：{reason}";
+    // 3-6 能力闸门的两条标准回执：总览与任务页在「不能干活」时统一用它。
+    public const string ServiceNotStarted = "先启动服务，再执行任务。";
+    public const string TaskAlreadyRunning = "已有任务在运行，请先停止";
 }
