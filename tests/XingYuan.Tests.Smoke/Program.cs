@@ -727,6 +727,25 @@ Console.WriteLine("15) 诊断包与遥测");
     Check(XingYuan.Core.Maps.MapRoots.Resolve(publishBase) == publishMap,
         "发布布局没有 import 清单时用 worker/data/map");
 
+    // 新布局：界面在发布根的 app\ 里，兄弟目录 worker\ / updater\ 才是安装根；路径全部相对程序目录算，不认机器绝对路径
+    var appBase = Path.Combine(publishBase, XingYuan.Core.Hosting.InstallLayout.AppFolderName);
+    Directory.CreateDirectory(appBase);
+    Directory.CreateDirectory(Path.Combine(publishBase, "worker"));
+    File.WriteAllText(Path.Combine(publishBase, "worker", "XingYuan.Worker.exe"), string.Empty);
+    Directory.CreateDirectory(Path.Combine(publishBase, "updater"));
+    Check(XingYuan.Core.Hosting.InstallLayout.Root(appBase) == publishBase,
+        "界面在 app 子目录时安装根是上一级");
+    Check(XingYuan.Core.Hosting.InstallLayout.Root(publishBase) == publishBase,
+        "发布根本身的安装根就是自己");
+    var devBase = Path.Combine(logDir, "dev");
+    Check(XingYuan.Core.Hosting.InstallLayout.Root(devBase) == devBase,
+        "开发态没有兄弟目录时安装根就是程序目录");
+    Check(XingYuan.Core.Hosting.InstallLayout.WorkerCandidates(appBase)[0] ==
+          Path.Combine(publishBase, "worker", "XingYuan.Worker.exe"),
+        "界面首选发布根 worker 目录里的服务");
+    Check(XingYuan.Core.Maps.MapRoots.Resolve(appBase) == publishMap,
+        "界面在 app 子目录时地图根仍是发布根的 worker/data/map");
+
     try { Directory.Delete(logDir, recursive: true); } catch { /* 清理失败无所谓 */ }
 }
 
@@ -1047,6 +1066,8 @@ DailyAssertions.Run(Check);
 Console.WriteLine("45) 登录/领奖加固（评审 2026-12-12）");
 DailyGuardAssertions.Run(Check);
 
+Console.WriteLine("46) 窗口消息路由（壳层：只有 WM_GETMINMAXINFO 进最大化约束）");
+ShellRoutingAssertions.Run(Check);
 
 Console.WriteLine();
 if (failures.Count == 0)

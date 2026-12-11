@@ -86,7 +86,7 @@ public partial class HistoryPage : UserControl
         PrevPageButton.IsEnabled = connected && idle && _offset > 0;
         NextPageButton.IsEnabled = connected && idle && _offset + PageSize < _total;
         // OCR 入口永远禁用：这里不再打开它，免得 RefreshChrome 把禁用态冲掉。
-        if (!connected) StatsHint.Text = "服务没在跑，先点「启动服务」";
+        if (!connected) StatsHint.Text = "服务没在跑，先点顶栏主按钮";
     }
 
     // ===== 导入 =====

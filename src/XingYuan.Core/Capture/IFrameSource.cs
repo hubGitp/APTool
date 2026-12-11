@@ -12,6 +12,10 @@ public enum CaptureMode
     Auto = 2,
     /// <summary>回放：从录制里发帧，不碰屏幕（0-6 回放骨架）。不能被 `SetConfig` 选中。</summary>
     Replay = 3,
+    /// <summary>GDI BitBlt 变体：仅前台时出帧，窗口被遮挡/失焦时不发布帧。</summary>
+    ForegroundBitBlt = 4,
+    /// <summary>PrintWindow(PW_RENDERFULLCONTENT)：慢、兼容性最好——被遮挡也能抓到窗口自身内容。</summary>
+    BitBltRenderFull = 5,
 }
 
 public enum CaptureFailure
@@ -23,6 +27,8 @@ public enum CaptureFailure
     BlackFrame,
     GeometryChanged,
     Timeout,
+    /// <summary>ForegroundBitBlt：窗口不在前台，本轮不发布帧（等待回到前台）。</summary>
+    NotForeground,
 }
 
 public sealed record CaptureOptions

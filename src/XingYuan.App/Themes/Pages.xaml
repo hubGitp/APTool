@@ -229,8 +229,8 @@
         <Setter Property="Background" Value="{StaticResource AccentTintBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BadgeBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="999" />
-        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="CornerRadius" Value="{StaticResource PillCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource PillPadding}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -238,8 +238,8 @@
         <Setter Property="Background" Value="{StaticResource PinkTintBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource PinkBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="999" />
-        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="CornerRadius" Value="{StaticResource PillCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource PillPadding}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -290,8 +290,8 @@
         <Setter Property="Background" Value="{StaticResource GoldTintBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource GoldBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="999" />
-        <Setter Property="Padding" Value="7,1" />
+        <Setter Property="CornerRadius" Value="{StaticResource PillCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource PillPadding}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -300,8 +300,8 @@
         <Setter Property="Background" Value="{StaticResource AccentTintBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BadgeBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="999" />
-        <Setter Property="Padding" Value="6,1" />
+        <Setter Property="CornerRadius" Value="{StaticResource PillCornerRadius}" />
+        <Setter Property="Padding" Value="{StaticResource PillPadding}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
@@ -315,5 +315,298 @@
         <Setter Property="BorderBrush" Value="{StaticResource BadgeBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- ================= 顶栏与页面零碎：页面上曾经内联的圆角/内边距都收到这里 ================= -->
+    <!-- 顶栏星形徽标砖：34×34，与 IconTile 同族，小一号 -->
+    <Style x:Key="BrandTile" TargetType="Border">
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="CornerRadius" Value="11" />
+        <Setter Property="Background" Value="{StaticResource AccentGradient}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BadgeBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 键帽小徽章：F9/F10 快捷键提示。不属文字胶囊，圆角固定 6、左右各 5，不跟 PillPadding 联动 -->
+    <Style x:Key="KeyCap" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource NightChipBrush}" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="5,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 键帽里的字：深底小号白字 -->
+    <Style x:Key="KeyCapText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Foreground" Value="{StaticResource OnNightBrush}" />
+    </Style>
+
+    <!-- 占位页顶部彩虹描边：4 高圆角条，全仓只此一处装饰 -->
+    <Style x:Key="SpectrumBar" TargetType="Border">
+        <Setter Property="Height" Value="4" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Background" Value="{StaticResource SpectrumGradient}" />
+        <Setter Property="Margin" Value="0,0,0,10" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 地图画布左下的操作提示条：浮在瓦片上的半透明小条，圆角吃 PillCornerRadius -->
+    <Style x:Key="CanvasHintCard" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CardBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource PillCornerRadius}" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- ================= 地图页：点位长列表 ================= -->
+    <!--
+        点位列表容器（左栏）。一张图有几千个点位，必须虚拟化：只给滚动视口里的那几十行建控件，
+        滚出视口就回收复用。ScrollUnit=Pixel 让滚轮按像素走，不出现一格一格跳。
+    -->
+    <Style x:Key="MapPointList" TargetType="ListBox">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+    </Style>
+
+    <!--
+        一行点位：左侧 3px 强调竖条（只给选中行）+ 18 像素分类小图 + 名称 + 类型小标签 + 分类与坐标小字。
+        选中 / 悬停 / 键盘焦点都在容器模板里切，页面里不再逐行建控件。
+    -->
+    <Style x:Key="MapPointRow" TargetType="ListBoxItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+        <Setter Property="ToolTip" Value="{Binding Title}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Chrome" Background="Transparent">
+                        <Border x:Name="Face" Style="{StaticResource ListCard}"
+                                Padding="9,8,10,8"
+                                Background="{StaticResource CardAltBrush}"
+                                BorderBrush="{StaticResource LineBrush}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Rectangle x:Name="Bar" Fill="{StaticResource AccentBrush}"
+                                           RadiusX="1.5" RadiusY="1.5" Margin="0,2,0,2" Visibility="Hidden" />
+                                <Image x:Name="RowIcon" Grid.Column="1" Source="{Binding Icon}"
+                                       Width="18" Height="18" Margin="9,0,0,0"
+                                       VerticalAlignment="Center" SnapsToDevicePixels="True" />
+                                <StackPanel x:Name="Texts" Grid.Column="2" Margin="7,0,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="RowTitle" Text="{Binding Title}" Style="{StaticResource SectionTitle}"
+                                                   Foreground="{StaticResource InkBrush}" VerticalAlignment="Center" />
+                                        <Border Style="{StaticResource AccentChip}" Margin="6,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding TypeName}" FontSize="10"
+                                                       Foreground="{StaticResource Accent2Brush}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource FieldLabel}" Margin="0,3,0,0"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- 没有图标集就不占那 18 像素：图片收起，文字左边距补回 9 -->
+                        <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                            <Setter TargetName="RowIcon" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="Texts" Property="Margin" Value="9,0,0,0" />
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource CardHoverBorderBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource AccentTintBrush}" />
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="RowTitle" Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= 地图页：全幅底图 + 浮层骨架 ================= -->
+    <!--
+        整页舞台（对齐参考软件的内容区）：底图铺满，所有面板都浮在上面。
+        圆角 14 比列表卡（12）大一号，因为它装的是整张图；ClipToBounds 让瓦片不溢出圆角。
+    -->
+    <Style x:Key="MapStage" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource RecessBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ClipToBounds" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!--
+        浮在底图上的面板：左栏图例/路线、点位浮窗、右下快捷设置共用。
+        磨砂玻璃底（GlassBrush，比卡片更透，能看见下面的地图）+ 卡片描边 + 轻投影，和底图分得开。
+    -->
+    <Style x:Key="MapFloatPanel" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource GlassBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="12" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.14"
+                                  Color="{StaticResource ShadowColor}" />
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 顶部中置的地图页签条：比浮层扁，内边距小一圈 -->
+    <Style x:Key="MapDeck" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource GlassBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.12"
+                                  Color="{StaticResource ShadowColor}" />
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 悬停提示条：跟着指针走的小胶囊，形状吃 PillCornerRadius，永远不吃鼠标事件 -->
+    <Style x:Key="MapTipBar" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CardBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource PillCornerRadius}" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!--
+        分类树里的勾选框（参考软件的三态勾选）：14×14 圆角小方框 + 标签。
+        勾上画对钩（IconCheck），部分勾画一道横杠，不靠颜色单独表意。
+    -->
+    <Style x:Key="MapTreeCheck" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Grid Background="Transparent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="Box" Width="14" Height="14" CornerRadius="4" VerticalAlignment="Center"
+                                Background="{StaticResource CardBrush}"
+                                BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1">
+                            <Grid>
+                                <Path x:Name="Tick" Data="{StaticResource IconCheck}" Width="9" Height="9"
+                                      Stretch="Uniform" Fill="{StaticResource AccentBrush}" Visibility="Collapsed" />
+                                <Border x:Name="Dash" Width="7" Height="2" CornerRadius="1" Visibility="Collapsed"
+                                        Background="{StaticResource AccentBrush}" />
+                            </Grid>
+                        </Border>
+                        <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="{x:Null}">
+                            <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+        过滤行里的勾选胶囊（参考软件「隐藏已探索」那颗）：胶囊底 + 13×13 方框 + 文字。
+        勾上后画对钩（IconCheck）、方框转强调色、文字转深色；形状与 GhostButton 同族。
+    -->
+    <Style x:Key="MapChipCheck" TargetType="CheckBox">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Foreground" Value="{StaticResource DimBrush}" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Grid>
+                        <Border x:Name="Bg" CornerRadius="14" Background="{StaticResource GlassBrush}"
+                                BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" />
+                        <Border x:Name="Hover" CornerRadius="14" Background="{StaticResource SlateOverlayBrush}" Opacity="0" />
+                        <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+                            <Border x:Name="Box" Width="13" Height="13" CornerRadius="4" VerticalAlignment="Center"
+                                    Margin="0,0,5,0" Background="{StaticResource CardBrush}"
+                                    BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1.2">
+                                <Path x:Name="Tick" Data="{StaticResource IconCheck}" Width="8" Height="8"
+                                      Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Fill="{StaticResource AccentBrush}" Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentTintBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Hover" Property="Opacity" Value="0.07" />
+                            <Setter TargetName="Bg" Property="BorderBrush" Value="{StaticResource CardHoverBorderBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 </ResourceDictionary>

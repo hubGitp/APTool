@@ -6,46 +6,124 @@
              Foreground="{StaticResource InkBrush}">
 
     <!--
-        自定义路线（C3）：一条站点序列，可手工加、排顺序、删；能存文件，也能压成分享码。
-        所有文案都在 RoutePanel.xaml.cs 里从 UiText 取，XAML 不写文字，颜色只引用 Themes 的键。
+        路线页签的整块内容：内置路线列表 → 我的路线列表 → 详情 → 编辑 → 导入 → 状态行。
+        结构与参考软件一屏一块对齐；文案全在 RoutePanel.xaml.cs 里从 UiText 取，
+        XAML 不写文字，颜色/圆角只引用 Themes 的键（AGENTS.md 第 4 节）。
+        只有一条外层滚动条：两个列表各自限高，免得列表一长就把详情挤到看不见。
     -->
-    <Border Style="{StaticResource RecessPanel}" Padding="10,8" Margin="0,14,0,0">
-        <StackPanel>
-            <TextBlock x:Name="TitleText" Style="{StaticResource GroupLabel}" Margin="0" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,2,4,4">
+
+            <!-- 标题行：路线 + 新建 -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TitleText" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                <Button x:Name="NewButton" Grid.Column="1" Style="{StaticResource PrimaryButtonCompact}"
+                        Margin="8,0,0,0" Click="OnNewClicked" />
+            </Grid>
             <TextBlock x:Name="HintText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />
 
-            <TextBlock x:Name="NameLabel" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
-            <TextBox x:Name="NameBox" Style="{StaticResource FieldBox}" Margin="0,4,0,0" />
-
-            <TextBlock x:Name="CandidateText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
-                       Margin="0,8,0,0" Foreground="{StaticResource DimBrush}" />
-
-            <TextBlock x:Name="CountText" Style="{StaticResource GroupLabel}" Margin="0,8,0,0" />
-            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
-                <StackPanel x:Name="StopList" />
+            <!-- 内置路线：按当前地图过滤，没有就显示空提示 -->
+            <TextBlock x:Name="BuiltinLabel" Style="{StaticResource GroupLabel}" Margin="0,10,0,2" />
+            <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="BuiltinList" />
             </ScrollViewer>
-            <TextBlock x:Name="EmptyText" Style="{StaticResource EmptyHint}" TextWrapping="Wrap"
-                       Margin="0,4,0,0" Visibility="Collapsed" />
+            <TextBlock x:Name="BuiltinEmpty" Style="{StaticResource EmptyHint}" Margin="0,2,0,0" Visibility="Collapsed" />
 
-            <WrapPanel Margin="0,8,0,0">
-                <Button x:Name="AddButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnAddClicked" />
-                <Button x:Name="ClearButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnClearClicked" />
-                <Button x:Name="ExportButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnExportClicked" />
-                <Button x:Name="ImportButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnImportClicked" />
-            </WrapPanel>
+            <!-- 我的路线：行内右侧带删除小按钮 -->
+            <TextBlock x:Name="MineLabel" Style="{StaticResource GroupLabel}" Margin="0,10,0,2" />
+            <ScrollViewer MaxHeight="176" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="MineList" />
+            </ScrollViewer>
+            <TextBlock x:Name="MineEmpty" Style="{StaticResource EmptyHint}" Margin="0,2,0,0" Visibility="Collapsed" />
 
-            <TextBlock x:Name="CodeLabel" Style="{StaticResource FieldLabel}" Margin="0,6,0,0" />
-            <TextBox x:Name="CodeBox" Style="{StaticResource FieldBox}" Margin="0,4,0,0" Height="56"
-                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
-            <WrapPanel Margin="0,6,0,0">
-                <Button x:Name="CopyCodeButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnCopyCodeClicked" />
-                <Button x:Name="PasteCodeButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" Click="OnPasteCodeClicked" />
-            </WrapPanel>
+            <!-- 详情：选中某条路线后出现 -->
+            <Border x:Name="DetailPanel" Style="{StaticResource RecessPanel}" Padding="10,8" Margin="0,10,0,0"
+                    Visibility="Collapsed">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="DetailName" Style="{StaticResource SectionTitle}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock x:Name="DetailCount" Grid.Column="1" Style="{StaticResource FieldLabel}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
+                    <TextBlock x:Name="DetailDesc" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
+                               Margin="0,4,0,0" Visibility="Collapsed" />
+                    <TextBlock x:Name="DetailHint" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
+                               Margin="0,2,0,0" />
+                    <StackPanel x:Name="SegList" Margin="0,6,0,0" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="TrackRouteButton" Style="{StaticResource PrimaryButtonCompact}"
+                                Margin="0,0,6,6" Click="OnTrackClicked" />
+                        <Button x:Name="CopyCodeButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnCopyCodeClicked" />
+                        <Button x:Name="ExportButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnExportClicked" />
+                        <Button x:Name="EditRouteButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnEditClicked" />
+                        <Button x:Name="RenameButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnRenameClicked" />
+                        <Button x:Name="DeleteRouteButton" Style="{StaticResource DangerButtonCompact}"
+                                Margin="0,0,6,6" Click="OnDeleteClicked" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
 
-            <Button x:Name="TrackRouteButton" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
-                    Margin="0,4,0,0" Click="OnTrackClicked" />
+            <!-- 编辑：新建或编辑自定义路线时出现 -->
+            <Border x:Name="EditPanel" Style="{StaticResource RecessPanel}" Padding="10,8" Margin="0,10,0,0"
+                    Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="EditLabel" Style="{StaticResource GroupLabel}" Margin="0,0,0,4" />
+                    <TextBlock x:Name="NameLabel" Style="{StaticResource FieldLabel}" />
+                    <TextBox x:Name="NameBox" Style="{StaticResource FieldBox}" Margin="0,4,0,0" />
+                    <TextBlock x:Name="CandidateText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
+                               Margin="0,8,0,0" />
+                    <TextBlock x:Name="CountText" Style="{StaticResource GroupLabel}" Margin="0,8,0,0" />
+                    <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="StopList" />
+                    </ScrollViewer>
+                    <TextBlock x:Name="EmptyText" Style="{StaticResource EmptyHint}" TextWrapping="Wrap"
+                               Margin="0,4,0,0" Visibility="Collapsed" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="AddButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnAddClicked" />
+                        <Button x:Name="ClearButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnClearClicked" />
+                    </WrapPanel>
+                    <WrapPanel Margin="0,2,0,0">
+                        <Button x:Name="SaveButton" Style="{StaticResource PrimaryButtonCompact}"
+                                Margin="0,0,6,6" Click="OnSaveClicked" />
+                        <Button x:Name="CancelButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnCancelClicked" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
 
-            <TextBlock x:Name="StatusText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <!-- 导入：分享码粘贴与文件导入 -->
+            <Border Style="{StaticResource RecessPanel}" Padding="10,8" Margin="0,10,0,0">
+                <StackPanel>
+                    <TextBlock x:Name="ImportLabel" Style="{StaticResource GroupLabel}" Margin="0,0,0,4" />
+                    <TextBlock x:Name="CodeLabel" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                    <TextBox x:Name="CodeBox" Style="{StaticResource FieldBox}" Margin="0,4,0,0" Height="56"
+                             AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+                    <WrapPanel Margin="0,6,0,0">
+                        <Button x:Name="PasteCodeButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnPasteCodeClicked" />
+                        <Button x:Name="ImportButton" Style="{StaticResource GhostButton}"
+                                Margin="0,0,6,6" Click="OnImportClicked" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 状态行：所有操作的中文结果都写这里 -->
+            <TextBlock x:Name="StatusText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,8,0,0" />
         </StackPanel>
-    </Border>
+    </ScrollViewer>
 </UserControl>

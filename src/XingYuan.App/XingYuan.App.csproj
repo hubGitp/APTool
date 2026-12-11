@@ -19,6 +19,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!--
+      应用图标：取自游戏本体 AzurPromilia.exe 的图标组（16/24/32/48/64/96/128/192/256 共 9 档，原样重打成标准 .ico），
+      发布根的入口 APTool.exe（XingYuan.Launcher）用相对路径指向同一个文件，换图标只改 Assets\app.ico 这一处。
+    -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- 吉祥物立绘：作为资源打进程序集，页面用相对 URI 引用（pack://application:,,,/Assets/…）。 -->
@@ -48,8 +53,14 @@
           SkipUnchangedFiles="true" />
   </Target>
 
+  <!--
+    发布根的布局（scripts\publish-selfcontained.ps1 按这个打）：根下只有 app\、worker\、updater\ 三个文件夹，
+    界面自己就在 app\ 里，Worker 必须是它的兄弟目录（app\..\worker）——绝不能挤进 App 目录，
+    否则运行期 InstallLayout 认不出安装根，发布根里也会多出一个 app\worker\。
+    单独 publish App 时也落成同样的兄弟结构；走发布脚本时 Worker 已由脚本先发布，这里因存在而跳过。
+  -->
   <Target Name="CopyWorkerToPublishOutput" AfterTargets="Publish"
-          Condition="!Exists('$(PublishDir)worker\XingYuan.Worker.exe')">
+          Condition="!Exists('$(PublishDir)..\worker\XingYuan.Worker.exe')">
     <ItemGroup>
       <!-- 与上面 CopyWorkerToAppOutput 的 Include 必须同源：只复制 XingYuan.Worker.* 会产出“能启动、一开采集就
            capture-failed”的包（缺 Microsoft.Windows.SDK.NET / WinRT.Runtime / Vortice）。改一处等于改两处。 -->
@@ -59,8 +70,8 @@
     <ItemGroup>
       <WorkerPublishMapFiles Include="..\XingYuan.Worker\bin\$(Configuration)\net10.0-windows10.0.19041.0\data\map\**\*" />
     </ItemGroup>
-    <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(PublishDir)worker" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="@(WorkerPublishMapFiles)" DestinationFolder="$(PublishDir)worker\data\map\%(WorkerPublishMapFiles.RecursiveDir)"
+    <Copy SourceFiles="@(WorkerRuntimeFiles)" DestinationFolder="$(PublishDir)..\worker" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(WorkerPublishMapFiles)" DestinationFolder="$(PublishDir)..\worker\data\map\%(WorkerPublishMapFiles.RecursiveDir)"
           SkipUnchangedFiles="true" />
   </Target>
 

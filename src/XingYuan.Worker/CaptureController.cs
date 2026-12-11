@@ -110,10 +110,15 @@ internal sealed class CaptureController
         var bitblt = new BitBltFrameSource();
         try
         {
-            if (bitblt.TryStart(handle, desired with { Mode = CaptureMode.BitBlt }, out var fallbackFailure))
+            // 保留显式选中的 GDI 变体（ForegroundBitBlt / BitBltRenderFull）；
+            // WGC / Auto 降级兜底仍用普通 BitBlt（行为与旧版本一致）。
+            var gdiMode = desired.Mode is CaptureMode.ForegroundBitBlt or CaptureMode.BitBltRenderFull
+                ? desired.Mode
+                : CaptureMode.BitBlt;
+            if (bitblt.TryStart(handle, desired with { Mode = gdiMode }, out var fallbackFailure))
             {
                 _switcher.Swap(bitblt);
-                _log.Info($"capture started: BitBlt fps={desired.TargetFps}");
+                _log.Info($"capture started: {gdiMode} fps={desired.TargetFps}");
                 Observe?.Start(handle);
                 return true;
             }
@@ -130,6 +135,13 @@ internal sealed class CaptureController
         _switcher.Teardown();
         return false;
     }
+
+    /// <summary>
+    /// 比较「配置想要的模式」与「实现正在用的模式」是否等价：同名，或任一侧是 Auto
+    /// （Auto 的具体实现由本类决定，不该触发重建）。GDI 族三个变体互不等价——切换必须重建。
+    /// </summary>
+    private static bool ModeEquivalent(CaptureMode requested, CaptureMode actual) =>
+        requested == actual || requested == CaptureMode.Auto || actual == CaptureMode.Auto;
 
     /// <summary>停采集并换成空实现（Stop / Shutdown 用）。观察线程先停。</summary>
     public void Teardown()
@@ -176,7 +188,9 @@ internal sealed class CaptureController
         }
 
         // Auto 与任何已运行的具体实现等价；否则每次带 Auto 的 SetConfig 都会白拆一次采集（掉帧 + 重建 GPU 池）。
-        if (next.Mode != CaptureMode.Auto && next.Mode != current.Mode)
+        // Auto 与任何已运行的具体实现等价（否则每次带 Auto 的 SetConfig 都会白拆一次采集）；
+        // GDI 族三个变体互不等价——切换必须走上面的重建路径。
+        if (!ModeEquivalent(next.Mode, current.Mode))
         {
             // 采集模式是“实现级”的：换模式必须重建采集源，不是改个字段就行。
             if (!StartCapture(gameHandle, next, out var restartReason))

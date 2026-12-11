@@ -9,173 +9,68 @@
              Foreground="{StaticResource InkBrush}">
 
     <!--
-        地图与路线：三栏。
-        左栏 地图包 + 搜索 + 类型筛选 + 点位列表；中栏 底图画布 + 点位详情与「到这里」；右栏 执行阶段与失败原因。
-        数据只由 MapPage.xaml.cs 通过 MapImporter.LoadPublished 读，画布只吃展示层（display/<id>.json），样式只引用 Themes 里的键。
+        地图页骨架（对齐参考软件「星原地图助手」的操作与版式）：
+        底图铺满整个内容区，其他都是浮在上面的浮层——
+          左上 侧栏：图例 / 路线 两个页签（搜索、默认/全选/清空/隐藏已探索、分类树、点位列表、路线编辑）
+          顶部中置 地图页签（PackagePanel：一张图一个页签，Scrap 里有多少图就有多少页）
+          顶部中下 追踪卡；右上 定位徽标；右下 缩放/全图/定位/快捷设置
+          中间 点位浮窗（名称/分类/坐标/说明/解法 + 到这里、追踪、已探索）
+        数据只由 MapPage.xaml.cs 通过 MapImporter.LoadPublished 读，画布只吃展示层（display/<id>.json）；
+        文案全部走 UiText（XAML 里只留空串），颜色与形状只引用 Themes 里的键。
     -->
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="300" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="296" />
-        </Grid.ColumnDefinitions>
+    <Grid x:Name="MapShell">
 
-        <!-- ================= 左栏：地图包与点位 ================= -->
-        <Border Grid.Column="0" Style="{StaticResource PageCard}" Margin="0,0,12,0">
+        <Border Style="{StaticResource MapStage}">
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0">
-                    <TextBlock Style="{StaticResource PageTitle}" Text="地图与路线" />
-                    <TextBlock x:Name="LeadText" Style="{StaticResource PageLead}" Margin="0,4,0,0" Text="" />
-                </StackPanel>
+                <!-- 底图画布：瓦片 + 点位 + 追踪呼吸圈 + 定位点，全部由 MapTileCanvas 画 -->
+                <m:MapTileCanvas x:Name="MapCanvas" />
 
-                <!-- 地图包：一个包一颗胶囊，选中态与任务页的筛选同一种语汇 -->
-                <StackPanel Grid.Row="1" Margin="0,12,0,0">
-                    <TextBlock Style="{StaticResource GroupLabel}" Margin="0,0,0,6" Text="地图包" />
-                    <WrapPanel x:Name="PackagePanel" />
-                    <TextBlock x:Name="PackageStateText" Style="{StaticResource FieldLabel}" Margin="0,6,0,0"
-                               TextWrapping="Wrap" Text="" />
-                    <TextBlock x:Name="PackagePathText" Style="{StaticResource FieldLabel}" Margin="0,2,0,0"
-                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Text="" />
-                </StackPanel>
-
-                <!-- 搜索：占位文字自己让开，不靠 Watermark 控件 -->
-                <Grid Grid.Row="2" Margin="0,10,0,0">
-                    <TextBox x:Name="SearchBox" Style="{StaticResource FieldBox}" TextChanged="OnSearchTextChanged" />
-                    <TextBlock x:Name="SearchPlaceholder" Style="{StaticResource FieldLabel}"
-                               Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Text="" />
-                </Grid>
-
-                <!-- 类型筛选：与画布同一套口径，只列这张图上真有点的分类 -->
-                <StackPanel Grid.Row="3" Margin="0,10,0,0">
-                    <TextBlock x:Name="CategoryLabel" Style="{StaticResource GroupLabel}" Margin="0,0,0,6" Text="" />
-                    <ScrollViewer MaxHeight="106" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <WrapPanel x:Name="CategoryPanel" />
-                    </ScrollViewer>
-                </StackPanel>
-
-                <Grid Grid.Row="4" Margin="0,12,0,6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="CountText" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"
-                               Text="" />
-                    <Button x:Name="ReloadButton" Grid.Column="1" Style="{StaticResource GhostButton}"
-                            Content="" Click="OnReloadClicked" />
-                </Grid>
-
-                <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel>
-                        <TextBlock x:Name="EmptyText" Style="{StaticResource EmptyHint}" Margin="0,20,0,0"
-                                   Visibility="Collapsed" Text="" />
-                        <StackPanel x:Name="PointList" />
-                    </StackPanel>
-                </ScrollViewer>
-
-                <StackPanel Grid.Row="6" Margin="0,10,0,0">
-                    <!-- 追踪条：追踪某个点后出现；没有定位就说清为什么，不留空读数 -->
-                    <Border x:Name="TrackCard" Style="{StaticResource RecessPanel}" Padding="10,8"
-                            Visibility="Collapsed" Margin="0,0,0,8">
-                        <StackPanel>
-                            <TextBlock x:Name="TrackTitleText" Style="{StaticResource GroupLabel}" Margin="0" Text="" />
-                            <TextBlock x:Name="TrackTargetText" Style="{StaticResource PageLead}" Margin="0,4,0,0"
-                                       TextWrapping="Wrap" Text="" />
-                            <TextBlock x:Name="TrackDistanceText" Style="{StaticResource Readout}" Margin="0,4,0,0"
-                                       Text="" />
-                            <TextBlock x:Name="TrackWhyText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
-                                       TextWrapping="Wrap" Visibility="Collapsed" Text="" />
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <Button x:Name="TrackRouteButton" Style="{StaticResource GhostButton}"
-                                        Content="" Click="OnTrackRouteClicked" />
-                                <Button x:Name="TrackCancelButton" Style="{StaticResource GhostButton}"
-                                        Margin="8,0,0,0" Content="" Click="OnTrackCancelClicked" />
-                                <Button x:Name="TrackConfirmButton" Style="{StaticResource PrimaryButton}"
-                                        Margin="8,0,0,0" Visibility="Collapsed" Content=""
-                                        Click="OnTrackConfirmClicked" />
-                            </StackPanel>
+                <!-- 悬停提示条：跟着指针走，位置由代码算，永不抢鼠标 -->
+                <Canvas x:Name="TipLayer" IsHitTestVisible="False">
+                    <Border x:Name="LocTipBar" Style="{StaticResource MapTipBar}" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TipTitleText" Style="{StaticResource SectionTitle}" Text="" />
+                            <TextBlock x:Name="TipText" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"
+                                       VerticalAlignment="Center" Text="" />
                         </StackPanel>
                     </Border>
-                    <TextBlock x:Name="NoteText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Text="" />
-                </StackPanel>
-            </Grid>
-        </Border>
+                </Canvas>
 
-        <!-- ================= 中栏：底图画布 + 点位详情 ================= -->
-        <Border Grid.Column="1" Style="{StaticResource PageCard}" Margin="0,0,12,0">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+                <!--
+                    点位浮窗：点图上的点位弹出来，位置由代码贴着点位摆并夹在视口内。
+                    Canvas 自身没有背景（Background 为 null），空白处不吃鼠标，点图照常落到画布上。
+                -->
+                <Canvas x:Name="DockLayer">
+                    <Border x:Name="DockBox" Style="{StaticResource MapFloatPanel}" Width="312" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                <!-- 画布工具条：标题、缩放读数、缩放与回到全图 -->
-                <Grid Grid.Row="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="CanvasTitleText" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"
-                               Text="" />
-                    <TextBlock x:Name="ZoomText" Grid.Column="1" Style="{StaticResource FieldLabel}"
-                               VerticalAlignment="Center" Margin="8,0,8,0" Text="" />
-                    <Button x:Name="ZoomOutButton" Grid.Column="2" Style="{StaticResource IconButton}"
-                            Content="－" Click="OnZoomOutClicked" />
-                    <Button x:Name="ZoomInButton" Grid.Column="3" Style="{StaticResource IconButton}"
-                            Content="＋" Margin="6,0,0,0" Click="OnZoomInClicked" />
-                    <Button x:Name="FitButton" Grid.Column="4" Style="{StaticResource GhostButton}"
-                            Content="" Margin="8,0,0,0" Click="OnFitClicked" />
-                </Grid>
+                            <!-- 标题行：名称 + 关闭 -->
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DetailName" Style="{StaticResource SectionTitle}" Text=""
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <Button x:Name="DockCloseButton" Grid.Column="1" Style="{StaticResource IconButton}"
+                                        Content="×" Click="OnDockCloseClicked" />
+                            </Grid>
 
-                <!-- 画布本体：底图画布 + 左下操作提示 + 左上瓦片缺失提示（都不吃点击） -->
-                <Border Grid.Row="1" Style="{StaticResource RecessPanel}" Padding="0" ClipToBounds="True"
-                        Margin="0,10,0,0">
-                    <Grid>
-                        <m:MapTileCanvas x:Name="MapCanvas" />
-                        <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10,0,10,10"
-                                Background="{StaticResource CardBrush}" CornerRadius="8" Padding="8,3"
-                                IsHitTestVisible="False" Opacity="0.94">
-                            <TextBlock x:Name="CanvasHintText" Style="{StaticResource FieldLabel}"
-                                       TextWrapping="Wrap" Text="" />
-                        </Border>
-                        <Border x:Name="TileWarnCard" Visibility="Collapsed" HorizontalAlignment="Left"
-                                VerticalAlignment="Top" Margin="10,10,10,0" Style="{StaticResource RecessPanel}"
-                                Padding="8,5" IsHitTestVisible="False">
-                            <TextBlock x:Name="TileWarnText" Style="{StaticResource FieldLabel}" Text="" />
-                        </Border>
-                    </Grid>
-                </Border>
-
-                <!-- 详情：选中才铺开，说明区自己滚，「到这里」永远钉在底部 -->
-                <Grid Grid.Row="2" Margin="0,10,0,0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <TextBlock x:Name="NoSelectionText" Grid.Row="0" Style="{StaticResource EmptyHint}"
-                               VerticalAlignment="Top" Text="" />
-
-                    <ScrollViewer x:Name="DetailScroll" Grid.Row="0" MaxHeight="164" VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
-                        <StackPanel x:Name="DetailPanel">
-                            <TextBlock x:Name="DetailName" Style="{StaticResource PageTitle}" Text="" />
-
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <!-- 分类小标签 + 层级 + id -->
+                            <WrapPanel Grid.Row="1" Margin="0,6,0,0">
                                 <Border x:Name="TypeChip" Style="{StaticResource AccentChip}" VerticalAlignment="Center">
                                     <TextBlock x:Name="TypeText" FontSize="11" Foreground="{StaticResource Accent2Brush}"
                                                Text="" />
@@ -184,83 +79,322 @@
                                            VerticalAlignment="Center" Text="" />
                                 <TextBlock x:Name="IdText" Style="{StaticResource FieldLabel}" Margin="8,0,0,0"
                                            VerticalAlignment="Center" Text="" />
+                            </WrapPanel>
+
+                            <TextBlock x:Name="CoordText" Grid.Row="2" Style="{StaticResource Readout}" Margin="0,6,0,0"
+                                       Text="" />
+                            <TextBlock x:Name="AnchorText" Grid.Row="3" Style="{StaticResource FieldLabel}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap" Text="" />
+                            <TextBlock x:Name="HeightText" Grid.Row="4" Style="{StaticResource Readout}"
+                                       Margin="0,4,0,0" Text="" />
+                            <TextBlock x:Name="StackText" Grid.Row="5" Style="{StaticResource FieldLabel}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap" Text="" />
+
+                            <!-- 说明 / 解法：内容长了自己滚，浮窗不会被撑爆 -->
+                            <ScrollViewer x:Name="DetailScroll" Grid.Row="6" MaxHeight="150" Margin="0,8,0,0"
+                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                          Visibility="Collapsed">
+                                <StackPanel x:Name="DetailPanel">
+                                    <TextBlock x:Name="DescText" Style="{StaticResource PageLead}" TextWrapping="Wrap"
+                                               Text="" />
+                                    <TextBlock x:Name="NoteLineText" Style="{StaticResource FieldLabel}" Margin="0,6,0,0"
+                                               TextWrapping="Wrap" Text="" />
+                                    <Border x:Name="SolveCard" Style="{StaticResource RecessPanel}" Margin="0,10,0,0"
+                                            Visibility="Collapsed">
+                                        <StackPanel>
+                                            <TextBlock x:Name="SolveKindText" Style="{StaticResource Readout}"
+                                                       Margin="0,2,0,0" Text="" />
+                                            <TextBlock x:Name="SolveNoteText" Style="{StaticResource PageLead}"
+                                                       Margin="0,4,0,0" TextWrapping="Wrap" Text="" />
+                                            <TextBlock x:Name="SolveStepsText" Style="{StaticResource FieldLabel}"
+                                                       Margin="0,4,0,0" TextWrapping="Wrap" Text="" />
+                                            <m:SolveBoard x:Name="SolveView" Width="170" HorizontalAlignment="Left"
+                                                          Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <!-- 三个动作：到这里 / 追踪 / 已探索 -->
+                            <WrapPanel x:Name="DetailActions" Grid.Row="7" Margin="0,10,0,0" Visibility="Collapsed">
+                                <Button x:Name="GoButton" Style="{StaticResource PrimaryButton}" Click="OnGoClicked">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconPlay}" Width="11" Height="11" Stretch="Uniform"
+                                              Fill="{StaticResource OnAccentBrush}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="GoButtonText" Margin="6,0,0,0" Text="" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TrackButton" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                        Content="" Click="OnTrackClicked" />
+                                <Button x:Name="ExploreButton" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                        Content="" Click="OnExploreClicked" />
+                                <TextBlock x:Name="GoHintText" Style="{StaticResource FieldLabel}" Margin="10,0,0,0"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" Text="" />
+                            </WrapPanel>
+
+                            <!-- 执行阶段：压成一行状态，详细原因展开成一条 -->
+                            <StackPanel Grid.Row="8" Margin="0,10,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="PhaseTitleText" Style="{StaticResource GroupLabel}" Text=""
+                                               VerticalAlignment="Center" />
+                                    <TextBlock x:Name="PhaseHintText" Style="{StaticResource FieldLabel}" Margin="8,0,0,0"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" Text="" />
+                                </StackPanel>
+                                <StackPanel x:Name="PhaseList" Margin="0,6,0,0" />
                             </StackPanel>
 
-                            <Rectangle Style="{StaticResource DashRule}" Margin="0,10,0,0" />
+                            <Border x:Name="ReasonCard" Grid.Row="9" Style="{StaticResource RecessPanel}" Margin="0,8,0,0"
+                                    Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock x:Name="ReasonTitleText" Style="{StaticResource GroupLabel}" Text="" />
+                                    <TextBlock x:Name="ReasonText" Style="{StaticResource PageLead}" Margin="0,4,0,0"
+                                               TextWrapping="Wrap" Text="" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Canvas>
 
-                            <TextBlock Style="{StaticResource GroupLabel}" Margin="0,10,0,2" Text="坐标" />
-                            <TextBlock x:Name="CoordText" Style="{StaticResource Readout}" Text="" />
-                            <TextBlock x:Name="AnchorText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
-                                       TextWrapping="Wrap" Text="" />
-
-                            <TextBlock Style="{StaticResource GroupLabel}" Margin="0,10,0,2" Text="高度" />
-                            <TextBlock x:Name="HeightText" Style="{StaticResource Readout}" Text="" />
-                            <TextBlock x:Name="StackText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
-                                       TextWrapping="Wrap" Visibility="Collapsed" Text="" />
-
-                            <TextBlock Style="{StaticResource GroupLabel}" Margin="0,10,0,2" Text="说明" />
-                            <TextBlock x:Name="DescText" Style="{StaticResource PageLead}" Text="" />
-                            <TextBlock x:Name="NoteLineText" Style="{StaticResource FieldLabel}" Margin="0,6,0,0"
-                                       TextWrapping="Wrap" Visibility="Collapsed" Text="" />
-                        </StackPanel>
-                    </ScrollViewer>
-
-                    <!-- 动作区：与滚动区分离，详情再长也不把主按钮挤走 -->
-                    <StackPanel x:Name="DetailActions" Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0"
-                                Visibility="Collapsed">
-                        <Button x:Name="GoButton" Style="{StaticResource PrimaryButton}" Click="OnGoClicked">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconPlay}" Width="11" Height="11" Stretch="Uniform"
-                                      Fill="{StaticResource OnAccentBrush}" VerticalAlignment="Center" />
-                                <TextBlock x:Name="GoButtonText" Margin="6,0,0,0" Text="" />
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="TrackButton" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
-                                Content="" Click="OnTrackClicked" />
-                        <TextBlock x:Name="GoHintText" Style="{StaticResource FieldLabel}" Margin="10,0,0,0"
-                                   VerticalAlignment="Center" MaxWidth="240" TextWrapping="Wrap" Text="" />
+                <!-- 顶部中置：地图页签（一张图一个页签）+ 地图包状态 -->
+                <Border x:Name="DeckCard" Style="{StaticResource MapDeck}" HorizontalAlignment="Center"
+                        VerticalAlignment="Top" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="DeckLabelText" Style="{StaticResource GroupLabel}" VerticalAlignment="Center"
+                                   Margin="2,0,8,0" Text="" />
+                        <WrapPanel x:Name="PackagePanel" VerticalAlignment="Center" />
                     </StackPanel>
-                </Grid>
-                <!-- 解法示意（C4）：没有解法数据的点位整张卡片不出现 -->
-                <Border x:Name="SolveCard" Grid.Row="3" Style="{StaticResource RecessPanel}" Margin="0,10,0,0"
-                        Padding="10,8" Visibility="Collapsed">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
-                            <TextBlock Style="{StaticResource GroupLabel}" Margin="0" Text="解法" />
-                            <TextBlock x:Name="SolveKindText" Style="{StaticResource Readout}" Margin="0,2,0,0"
-                                       TextWrapping="Wrap" Text="" />
-                            <TextBlock x:Name="SolveNoteText" Style="{StaticResource PageLead}" Margin="0,4,0,0"
-                                       TextWrapping="Wrap" Text="" />
-                            <TextBlock x:Name="SolveStepsText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
-                                       TextWrapping="Wrap" Text="" />
-                        </StackPanel>
-                        <m:SolveBoard x:Name="SolveView" Grid.Column="1" Width="170" VerticalAlignment="Center" />
-                    </Grid>
                 </Border>
-            </Grid>
-        </Border>
 
-        <!-- ================= 右栏：执行阶段与失败原因 ================= -->
-        <Border Grid.Column="2" Style="{StaticResource PageCard}" VerticalAlignment="Top">
-            <StackPanel>
-                <TextBlock x:Name="PhaseTitleText" Style="{StaticResource SectionTitle}" Text="" />
-                <TextBlock x:Name="PhaseHintText" Style="{StaticResource FieldLabel}" Margin="0,6,0,0"
-                           TextWrapping="Wrap" Text="" />
-                <StackPanel x:Name="PhaseList" Margin="0,12,0,0" />
-
-                <Border x:Name="ReasonCard" Visibility="Collapsed" Style="{StaticResource RecessPanel}"
-                        Margin="0,14,0,0" Padding="10,8">
+                <!-- 顶部中下：追踪卡（正在追谁、还有多远、为什么没在追） -->
+                <Border x:Name="TrackCard" Style="{StaticResource MapFloatPanel}" Padding="10,8"
+                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0"
+                        MaxWidth="360" Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource GroupLabel}" Margin="0" Text="失败原因" />
-                        <TextBlock x:Name="ReasonText" Style="{StaticResource PageLead}" Margin="0,4,0,0" Text="" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TrackTitleText" Style="{StaticResource GroupLabel}" Margin="0" Text="" />
+                            <TextBlock x:Name="TrackTargetText" Style="{StaticResource SectionTitle}" Margin="8,0,0,0"
+                                       Text="" />
+                        </StackPanel>
+                        <TextBlock x:Name="TrackDistanceText" Style="{StaticResource Readout}" Margin="0,4,0,0" Text="" />
+                        <TextBlock x:Name="TrackWhyText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
+                                   TextWrapping="Wrap" Text="" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button x:Name="TrackRouteButton" Style="{StaticResource GhostButton}"
+                                    Content="" Click="OnTrackRouteClicked" />
+                            <Button x:Name="TrackCancelButton" Style="{StaticResource GhostButton}"
+                                    Margin="8,0,0,0" Content="" Click="OnTrackCancelClicked" />
+                            <Button x:Name="TrackConfirmButton" Style="{StaticResource PrimaryButton}"
+                                    Margin="8,0,0,0" Visibility="Collapsed" Content=""
+                                    Click="OnTrackConfirmClicked" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
-                <p:RoutePanel x:Name="RouteEditor" />
-            </StackPanel>
+
+                <!-- 右上：定位徽标（跟参考软件一样只有一个小胶囊） -->
+                <Border Style="{StaticResource MapTipBar}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,10,10,0">
+                    <TextBlock x:Name="LocBadgeText" Style="{StaticResource FieldLabel}" Text="" />
+                </Border>
+
+                <!-- 左下：瓦片缺失提醒 + 操作提示条 -->
+                <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10,0,0,10">
+                    <Border x:Name="TileWarnCard" Visibility="Collapsed" Style="{StaticResource RecessPanel}"
+                            Padding="8,5" IsHitTestVisible="False" Margin="0,0,0,6">
+                        <TextBlock x:Name="TileWarnText" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
+                                   Text="" />
+                    </Border>
+                    <Border Style="{StaticResource CanvasHintCard}" HorizontalAlignment="Left">
+                        <TextBlock x:Name="CanvasHintText" Style="{StaticResource FieldLabel}" Text="" />
+                    </Border>
+                </StackPanel>
+
+
+                <!-- 右下：快捷设置面板（默认收起） -->
+                <Border x:Name="QuickPanel" Style="{StaticResource MapFloatPanel}" Width="240"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,56"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="QuickPanelTitle" Style="{StaticResource GroupLabel}" Margin="0,0,0,8"
+                                   Text="" />
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock x:Name="QuickIconSizeLabel" Grid.Row="0" Style="{StaticResource FieldLabel}"
+                                       VerticalAlignment="Center" Text="" />
+                            <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource SegmentHost}"
+                                    HorizontalAlignment="Right">
+                                <StackPanel Orientation="Horizontal">
+                                    <ToggleButton x:Name="IconSmallButton" Style="{StaticResource SegmentButton}"
+                                                  Content="" Click="OnIconSizeClicked" />
+                                    <ToggleButton x:Name="IconMediumButton" Style="{StaticResource SegmentButton}"
+                                                  Margin="4,0,0,0" Content="" Click="OnIconSizeClicked" />
+                                    <ToggleButton x:Name="IconLargeButton" Style="{StaticResource SegmentButton}"
+                                                  Margin="4,0,0,0" Content="" Click="OnIconSizeClicked" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock x:Name="QuickTipOpacityLabel" Grid.Row="1" Style="{StaticResource FieldLabel}"
+                                       Margin="0,10,0,0" VerticalAlignment="Center" Text="" />
+                            <Slider x:Name="TipOpacitySlider" Grid.Row="1" Grid.Column="1" Width="96"
+                                    Margin="0,10,0,0" Minimum="0.35" Maximum="1" SmallChange="0.05"
+                                    LargeChange="0.15" Value="1" ValueChanged="OnTipOpacityChanged" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 右下：缩放 / 全图 / 定位 / 快捷设置 -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Margin="0,0,10,10">
+                    <TextBlock x:Name="ZoomText" Style="{StaticResource FieldLabel}" VerticalAlignment="Center"
+                               Margin="0,0,6,0" Text="" />
+                    <Button x:Name="ZoomOutButton" Style="{StaticResource IconButton}" Content="－"
+                            Click="OnZoomOutClicked" />
+                    <Button x:Name="ZoomInButton" Style="{StaticResource IconButton}" Content="＋" Margin="6,0,0,0"
+                            Click="OnZoomInClicked" />
+                    <Button x:Name="FitButton" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content=""
+                            Click="OnFitClicked" />
+                    <Button x:Name="LocCenterButton" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                            Content="" Click="OnLocCenterClicked" />
+                    <Button x:Name="QuickButton" Style="{StaticResource IconButton}" Margin="8,0,0,0" Content="⋯"
+                            Click="OnQuickClicked" />
+                </StackPanel>
+
+                <!--
+                    左侧栏：图例 / 路线。整条压在底图上，宽 300（跟参考软件一致），
+                    折叠时只留一颗换页按钮，把地图让出来。
+                -->
+                <Grid x:Name="SideHost" Width="300" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                      Margin="10,10,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border x:Name="SidePanel" Style="{StaticResource MapFloatPanel}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- 头部：底图标题 + 说明 -->
+                            <StackPanel Grid.Row="0">
+                                <TextBlock x:Name="CanvasTitleText" Style="{StaticResource SectionTitle}"
+                                           VerticalAlignment="Center" Text="" />
+                                <TextBlock x:Name="LeadText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
+                                           TextWrapping="Wrap" Text="" />
+                            </StackPanel>
+
+                            <!-- 页签：图例 / 路线 -->
+                            <Border Grid.Row="1" Style="{StaticResource SegmentHost}" Margin="0,8,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ToggleButton x:Name="TabLegend" Grid.Column="0" Style="{StaticResource SegmentButton}"
+                                                  Content="" IsChecked="True" Click="OnTabClicked" />
+                                    <ToggleButton x:Name="TabRoute" Grid.Column="1" Style="{StaticResource SegmentButton}"
+                                                  Margin="4,0,0,0" Content="" Click="OnTabClicked" />
+                                </Grid>
+                            </Border>
+
+                            <Grid Grid.Row="2" Margin="0,10,0,0">
+
+                                <!-- 图例页：搜索 → 过滤行 → 分类树 → 点位列表 -->
+                                <Grid x:Name="LegendPane">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0">
+                                        <TextBox x:Name="SearchBox" Style="{StaticResource FieldBox}"
+                                                 TextChanged="OnSearchTextChanged" />
+                                        <TextBlock x:Name="SearchPlaceholder" Style="{StaticResource FieldLabel}"
+                                                   Margin="9,0,0,0" VerticalAlignment="Center"
+                                                   IsHitTestVisible="False" Text="" />
+                                    </Grid>
+
+                                    <!-- 过滤行：默认 / 全选 / 清空 + 隐藏已探索 -->
+                                    <WrapPanel Grid.Row="1" Margin="0,8,0,0">
+                                        <Button x:Name="FilterDefaultButton" Style="{StaticResource GhostButton}"
+                                                Padding="6,3" Content="" Click="OnFilterDefaultClicked" />
+                                        <Button x:Name="FilterAllButton" Style="{StaticResource GhostButton}"
+                                                Padding="6,3" Margin="5,0,0,0" Content=""
+                                                Click="OnFilterAllClicked" />
+                                        <Button x:Name="FilterClearButton" Style="{StaticResource GhostButton}"
+                                                Padding="6,3" Margin="5,0,0,0" Content=""
+                                                Click="OnFilterClearClicked" />
+                                        <CheckBox x:Name="HideCollectedToggle" Style="{StaticResource MapChipCheck}"
+                                                  Margin="5,0,0,0" Content="" Click="OnHideCollectedClicked" />
+                                    </WrapPanel>
+
+                                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="CountText" Style="{StaticResource GroupLabel}"
+                                                   VerticalAlignment="Center" Text="" />
+                                        <Button x:Name="ReloadButton" Grid.Column="1" Style="{StaticResource GhostButton}"
+                                                Padding="8,3" Content="" Click="OnReloadClicked" />
+                                    </Grid>
+
+                                    <TextBlock x:Name="CategoryLabel" Grid.Row="3" Style="{StaticResource GroupLabel}"
+                                                   Margin="0,10,0,6" Text="" />
+                                    <ScrollViewer x:Name="CategoryScroll" Grid.Row="3" Margin="0,26,0,0"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="CategoryPanel" />
+                                    </ScrollViewer>
+
+                                    <!-- 搜索结果：输关键词时顶替分类树占满左栏（与参考软件一致，不叠在树下面） -->
+                                    <Grid x:Name="ResultHost" Grid.Row="3" Margin="0,6,0,0" Visibility="Collapsed">
+                                        <ListBox x:Name="PointList" Style="{StaticResource MapPointList}"
+                                                 ItemContainerStyle="{StaticResource MapPointRow}"
+                                                 SelectionChanged="OnPointSelectionChanged" />
+                                        <TextBlock x:Name="EmptyText" Style="{StaticResource EmptyHint}"
+                                                   Margin="0,16,0,0" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Top" Text="" />
+                                    </Grid>
+                                </Grid>
+
+                                <!-- 路线页：自定义路线编辑器 -->
+                                <Grid x:Name="RoutePane" Visibility="Collapsed">
+                                    <p:RoutePanel x:Name="RouteEditor" />
+                                </Grid>
+                            </Grid>
+
+                            <!-- 底部：地图包状态（数据源、路径、口径说明） -->
+                            <StackPanel Grid.Row="3" Margin="0,8,0,0">
+                                <TextBlock x:Name="PackageStateText" Style="{StaticResource FieldLabel}"
+                                           TextWrapping="Wrap" Text="" />
+                                <TextBlock x:Name="PackagePathText" Style="{StaticResource FieldLabel}"
+                                           Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Text="" />
+                                <TextBlock x:Name="NoteText" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
+                                           TextWrapping="Wrap" Text="" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 侧栏折叠：贴在侧栏右边缘的窄条 -->
+                    <Button x:Name="SideToggle" Grid.Column="1" Style="{StaticResource IconButton}"
+                            VerticalAlignment="Top" Margin="6,4,0,0" Content="‹" Click="OnSideToggleClicked" />
+                </Grid>
+
+            </Grid>
         </Border>
     </Grid>
 </UserControl>

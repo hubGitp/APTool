@@ -96,11 +96,13 @@ internal static class MapConvert
             iconFiles++;
         }
 
+        // 内置路线：源 routes.json 按图压平（点位 id 与展示层同一套编号），产物与 display/ 同级。
+        var routes = MapRoutes.Run(source, outputRoot, displayRoot, ids);
         // 最后统一交给既有导入器：raw 五文件 → 地图包 + 清单（含哈希）。它按目录名排序，整批一次写完。
         var imported = MapImporter.Import(new MapImportRequest(rawRoot, outputRoot));
         return new MapConvertResult(
             maps, imported, rawRoot, displayRoot, Path.Combine(outputRoot, MapImporter.ManifestFileName),
-            iconDir, iconFiles, missingIcons);
+            iconDir, iconFiles, missingIcons, routes);
     }
 
     private static MapConvertMap ConvertOne(
@@ -199,7 +201,7 @@ internal static class MapConvert
             displayMarkers.Add(new MapDisplayMarker(
                 marker.Id, marker.Category, marker.Sub, marker.Name,
                 marker.X, marker.Y, marker.WorldX, marker.WorldZ,
-                marker.Icon, marker.Note, marker.Sid, heights[i]));
+                marker.Icon, marker.Note, marker.Sid, heights[i], marker.Item));
         }
 
         var display = new MapDisplayLayer(id, name, size, tiles, categories, displayMarkers);
@@ -304,9 +306,26 @@ internal static class MapConvert
                         throw new MapSourceException("bad-json", CategoriesFile, "subcategories 里有非对象项");
                     }
 
+                    // 第三级「细项」只有生活采集那一支带：没有 items 的子分类给空表，树里就不画第三级
+                    var items = new List<MapDisplayCategory>();
+                    if (sub["items"] is JsonArray itemArray)
+                    {
+                        foreach (var itemNode in itemArray)
+                        {
+                            if (itemNode is not JsonObject leaf)
+                            {
+                                throw new MapSourceException("bad-json", CategoriesFile, "items 里有非对象项");
+                            }
+
+                            items.Add(new MapDisplayCategory(
+                                OptionalInt(leaf, "id") ?? 0, OptionalText(leaf, "name") ?? string.Empty,
+                                OptionalText(leaf, "icon"), [], []));
+                        }
+                    }
+
                     subs.Add(new MapDisplayCategory(
                         OptionalInt(sub, "id") ?? 0, OptionalText(sub, "name") ?? string.Empty,
-                        OptionalText(sub, "icon"), []));
+                        OptionalText(sub, "icon"), [], items));
                 }
             }
 
@@ -314,7 +333,8 @@ internal static class MapConvert
                 OptionalInt(category, "id") ?? 0,
                 OptionalText(category, "name") ?? string.Empty,
                 OptionalText(category, "icon"),
-                subs));
+                subs,
+                []));
         }
 
         return categories;
@@ -357,7 +377,8 @@ internal static class MapConvert
                 RequiredNumber(marker, "wz", id, pointId),
                 OptionalText(marker, "icon"),
                 OptionalText(marker, "d"),
-        SidText(marker)));
+                SidText(marker),
+                OptionalInt(marker, "it") ?? 0));
         }
 
         if (markers.Count == 0)
@@ -499,7 +520,7 @@ internal static class MapConvert
     private sealed record SourceMarker(
         string Id, int Category, int Sub, string Name,
         double X, double Y, double WorldX, double WorldZ,
-        string? Icon, string? Note, string? Sid);
+        string? Icon, string? Note, string? Sid, int Item = 0);
 }
 
 /// <summary>一次转换请求：外部 maps 目录 → 本仓库导入根。</summary>
@@ -552,7 +573,8 @@ internal sealed record MapConvertResult(
     string ManifestPath,
     string IconDir,
     int IconFiles,
-    IReadOnlyList<string> MissingIcons)
+    IReadOnlyList<string> MissingIcons,
+    MapRoutesResult Routes)
 {
     public string IconSummary => MissingIcons.Count == 0
         ? string.Create(CultureInfo.InvariantCulture, $"图标 {IconFiles} 张（{IconDir}）")

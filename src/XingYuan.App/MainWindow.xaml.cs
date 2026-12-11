@@ -45,8 +45,6 @@ public partial class MainWindow : Window
         InitializeComponent();
         RestoreWindowBounds();
         ShortcutText.Text = UiText.StatusShortcuts;
-        EmergencyStopText.Text = UiText.EmergencyStop;
-        EmergencyStopButton.ToolTip = UiText.EmergencyStopTip;
         _navCompact = Settings.NavCollapsed;
         ApplyNavCompact();
         BuildNav();
@@ -57,11 +55,12 @@ public partial class MainWindow : Window
         MapPage.Host = this;
         PlaceholderPage.Host = this;
         AboutPage.Host = this;
+        InitializeGameWindow();
 
         AppStateChanged += UpdateChrome;
         Loaded += async (_, _) =>
         {
-            Append("星原助手启动。点「启动服务」拉起执行进程。");
+            Append("星原助手启动。点顶栏主按钮拉起游戏与执行进程。");
             LoadAccounts();
             Navigate("overview");
             UpdateChrome();
@@ -196,23 +195,61 @@ public partial class MainWindow : Window
 
     // ===== 顶栏与状态栏 =====
 
-    private async void OnServiceButtonClicked(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 顶栏唯一主按钮（合并「启动游戏」+「启动服务」，对齐 ok-ap 的单钮）：
+    /// 服务没起 → 启动游戏（已在跑就切前台）并顺手拉起服务；任务在跑 → 暂停 / 继续；空闲 → 重启服务。
+    /// 停任务靠这一下的「暂停」与 F10 热键，所以顶栏不再单设紧急停止钮。
+    /// </summary>
+    private async void OnTopActionClicked(object sender, RoutedEventArgs e)
     {
-        if (IsStarted)
+        if (IsConnecting) return;
+
+        if (!IsStarted)
         {
-            await RestartWorkerAsync();
+            // 游戏窗口已经连着就别再走「启动游戏」那条路：只拉起服务，不弹选程序的对话框。
+            if (State.GameFound) await StartWorkerAsync();
+            else await StartGameAndServiceAsync();
+            return;
+        }
+
+        if (State.Paused) { await SendCommandAsync(Methods.Resume); return; }
+        if (State.TaskRunning) { await SendCommandAsync(Methods.Pause); return; }
+        await RestartWorkerAsync();
+    }
+
+    /// <summary>主按钮的文案 / 图标 / F9 徽章 / 提示，与 OnTopActionClicked 的分支一一对应。</summary>
+    private void UpdateTopActionButton()
+    {
+        ServiceButton.IsEnabled = !IsConnecting;
+        if (IsConnecting)
+        {
+            SetTopAction("连接中…", "IconRefresh", UiText.ServiceTipConnecting, showHotkey: false);
+        }
+        else if (!IsStarted)
+        {
+            SetTopAction(State.GameFound ? UiText.StartService : UiText.LaunchGame, "IconPower",
+                State.GameFound ? UiText.ServiceTipGameReady : UiText.ServiceTipLaunch, showHotkey: true);
+        }
+        else if (State.Paused)
+        {
+            SetTopAction(UiText.Resume, "IconPlay", UiText.ServiceTipResume, showHotkey: false);
+        }
+        else if (State.TaskRunning)
+        {
+            SetTopAction(UiText.Pause, "IconPause", UiText.ServiceTipPause, showHotkey: false);
         }
         else
         {
-            await StartWorkerAsync();
+            SetTopAction(UiText.RestartService, "IconRefresh", UiText.ServiceTipRestart, showHotkey: false);
         }
     }
 
-    /// <summary>顶栏红色急停：服务在跑才可点，直接发停止指令；F10 热键是同一动作的键盘入口。</summary>
-    private async void OnEmergencyStopClicked(object sender, RoutedEventArgs e)
+    private void SetTopAction(string text, string iconKey, string tip, bool showHotkey)
     {
-        if (!IsStarted) return;
-        await SendCommandAsync(Methods.Stop);
+        ServiceButtonText.Text = text;
+        ServiceButtonIcon.Data = (Geometry)FindResource(iconKey);
+        ServiceButton.ToolTip = tip;
+        ServiceKeyBadge.Visibility = showHotkey ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -221,17 +258,10 @@ public partial class MainWindow : Window
     /// </summary>
     private void UpdateChrome()
     {
-        GameText.Text = State.GameFound ? "游戏窗口 已找到" : "游戏窗口 未找到";
-        GameDot.Fill = (Brush)FindResource(!IsStarted
-            ? "FaintBrush"
-            : State.GameFound ? "OkBrush" : "WaitBrush");
+        // 合并胶囊（游戏窗口 + 采集方式）的渲染收在 GameWindow 分部：进程名、状态、短标签都由它维护。
+        UpdateGamePill();
 
-        // 任务运行中采集方式只读：这里只提示，切换入口在设置页。
-        ModeText.Text = State.TaskRunning ? $"采集方式 {State.CaptureMode}（运行中只读）" : $"采集方式 {State.CaptureMode}";
-
-        ServiceButtonText.Text = IsConnecting ? "连接中…" : IsStarted ? UiText.RestartService : UiText.StartService;
-        ServiceButton.IsEnabled = !IsConnecting;
-        EmergencyStopButton.IsEnabled = IsStarted && !IsConnecting;
+        UpdateTopActionButton();
 
         // 档案切换的进度/失败原因优先：它比「已连接」更能解释当前为什么不能干活。
         var status = _accountNote ?? _connectionNote ?? State.WorkerState;

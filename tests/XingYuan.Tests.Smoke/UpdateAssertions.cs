@@ -14,6 +14,7 @@ internal static class UpdateAssertions
     public static void Run(Action<bool, string> check)
     {
         ManifestRules(check);
+        IncrementalPackage(check);
         PlanRules(check);
         ApplySuccess(check);
         ApplyRejectsBadPackage(check);
@@ -109,6 +110,71 @@ internal static class UpdateAssertions
                 "分 哈希不一致的文件标记为覆盖并记下本地哈希");
             var add = plan.Items.First(item => item.Path == "新来的.txt");
             check(add.Action == UpdateAction.Add && add.LocalSha256 is null, "分 本地没有的文件标记为新增");
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
+    /// <summary>
+    /// 增量包口径：只带「哈希变了」与「本地还没有」的文件。暂存里没有那些没变化的文件，
+    /// 覆盖同样要走得完——这是发布侧 publish-delta.ps1 与 App 侧暂存共同依赖的约定。
+    /// </summary>
+    private static void IncrementalPackage(Action<bool, string> check)
+    {
+        var root = NewTempDir("incremental");
+        try
+        {
+            var target = Path.Combine(root, "目标");
+            var staging = Path.Combine(root, "更新包");
+            var emptyStaging = Path.Combine(root, "空更新包");
+            var backup = Path.Combine(root, "更新备份");
+            Directory.CreateDirectory(target);
+            Directory.CreateDirectory(emptyStaging);
+            File.WriteAllText(Path.Combine(target, "没变.txt"), "一样", Utf8);
+            File.WriteAllText(Path.Combine(target, "变了.txt"), "旧内容", Utf8);
+
+            var manifest = Parse(ManifestJson(new[]
+            {
+                ("没变.txt", "一样"),
+                ("变了.txt", "新内容"),
+                ("子目录/新来的.txt", "刚出现"),
+            }));
+            if (manifest is null)
+            {
+                check(false, "分 增量包用例的清单没解析出来");
+                return;
+            }
+
+            var pending = UpdateApplier.PendingFiles(manifest, target);
+            check(pending.Count == 2, $"分 增量包只取要动的文件（{pending.Count} 个）");
+            check(pending.All(file => file.Path != "没变.txt"), "分 哈希一致的文件不进增量包");
+            check(pending.Any(file => file.Path == "变了.txt") &&
+                  pending.Any(file => file.Path == "子目录/新来的.txt"),
+                "分 增量包同时带覆盖与新增两类文件");
+
+            // 只带了新增那份、漏掉覆盖那份：必须拒绝，不能做成半套更新。
+            var half = Path.Combine(root, "半套");
+            Stage(half, ("子目录/新来的.txt", "刚出现"));
+            var halfApplied = UpdateApplier.TryApply(manifest, target, half, backup, out _, out var halfReason);
+            check(!halfApplied && halfReason.Contains("缺少", StringComparison.Ordinal),
+                "分 增量包漏文件时拒绝覆盖并说明缺哪个");
+            check(File.ReadAllText(Path.Combine(target, "变了.txt")) == "旧内容", "分 漏文件被拒后目标文件没动");
+
+            // 真正的增量包：暂存里只有变化的两份，没变的那份根本不打包。
+            Stage(staging, ("变了.txt", "新内容"), ("子目录/新来的.txt", "刚出现"));
+            var applied = UpdateApplier.TryApply(manifest, target, staging, backup, out var result, out var reason);
+            check(applied, $"分 只带变化文件的增量包也能更新（{reason}）");
+            check(result is { Written: 2, Skipped: 1 }, "分 增量更新写 2 个、跳 1 个");
+            check(UpdateApplier.TryVerify(manifest, target, out var verifyReason),
+                $"分 增量更新后本地与清单完全一致（{verifyReason}）");
+
+            // 全都对上了之后增量包是空的，而且不会去动任何文件。
+            check(UpdateApplier.PendingFiles(manifest, target).Count == 0, "分 已是最新时增量包为空");
+            var again = UpdateApplier.TryApply(manifest, target, emptyStaging, backup, out var unchanged, out _);
+            check(again && unchanged is { Written: 0 } && unchanged.Message.Contains("最新", StringComparison.Ordinal),
+                "分 暂存是空的也不报错，明说已是最新版本");
         }
         finally
         {

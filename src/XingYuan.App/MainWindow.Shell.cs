@@ -6,6 +6,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 
+using XingYuan.Core.Hosting;
+
 namespace XingYuan.App;
 
 /// <summary>
@@ -52,6 +54,7 @@ public partial class MainWindow
 
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        UnregisterLaunchHotkey();
         try
         {
             // 最大化时 Current 是屏幕尺寸，取 RestoreBounds 才是"还原后的窗口"
@@ -136,7 +139,6 @@ public partial class MainWindow
     // WindowStyle=None + WindowChrome 的默认最大化会把窗口撑到屏幕外（每边多出边框宽度），
     // 表现为标题栏被裁、任务栏被盖。这是官方推荐的做法：在 WM_GETMINMAXINFO 里改尺寸。
 
-    private const int WmGetMinMaxInfo = 0x0024;
     private const int MonitorDefaultToNearest = 2;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -181,12 +183,31 @@ public partial class MainWindow
     {
         base.OnSourceInitialized(e);
         (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(ConstrainMaximizeToWorkArea);
+        // 启动游戏热键（F9）：App 侧唯一热键；F10 紧急停止归 Worker，两边不抢。
+        RegisterLaunchHotkey();
     }
 
     private IntPtr ConstrainMaximizeToWorkArea(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg != WmGetMinMaxInfo) return IntPtr.Zero;
+        // 钩子收到的是「任意一条」窗口消息：派发去吃哪一支、要不要吃这条消息，全部由 Core 裁决。
+        var route = ShellWindowMessages.Classify(msg);
+        if (!ShellWindowMessages.MarksHandled(route)) return IntPtr.Zero;   // 旁路：handled 必须保持 false，否则 WPF 会吞掉绘制与输入
 
+        handled = true;
+        if (route == ShellWindowRoute.Hotkey)
+        {
+            // F9（启动游戏）：App 侧唯一热键；F10 紧急停止归 Worker，两边不抢。
+            OnLaunchHotkey();
+            return IntPtr.Zero;
+        }
+
+        // 走到这里只剩 WM_GETMINMAXINFO：此时 lParam 才是 MINMAXINFO 指针。
+        return MaximizeToWorkArea(hwnd, lParam);
+    }
+
+    /// <summary>WM_GETMINMAXINFO 的处理拆成两半：热键分支已提前返回，这里只管最大化约束。</summary>
+    private IntPtr MaximizeToWorkArea(IntPtr hwnd, IntPtr lParam)
+    {
         var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return IntPtr.Zero;
@@ -197,7 +218,6 @@ public partial class MainWindow
         mmi.MaxSize.X = info.Work.Right - info.Work.Left;
         mmi.MaxSize.Y = info.Work.Bottom - info.Work.Top;
         Marshal.StructureToPtr(mmi, lParam, true);
-        handled = true;
         return IntPtr.Zero;
     }
 }

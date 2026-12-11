@@ -29,6 +29,15 @@ internal sealed class AppState
 
     public bool GameFound { get; set; }
 
+    /// <summary>游戏窗口标题（gameHandle 非空时 Worker 带回）。</summary>
+    public string? GameTitle { get; set; }
+
+    /// <summary>游戏进程名（如 AzurPromilia.exe）。</summary>
+    public string? GameProcess { get; set; }
+
+    /// <summary>是否处于「App 指定窗口」模式（下发过 SetGameWindow 且覆盖仍有效）。</summary>
+    public bool GameWindowSelected { get; set; }
+
     public string? RunningTask { get; set; }
 
     public string? LastTask { get; set; }
@@ -142,6 +151,9 @@ internal sealed class AppState
 
         var handle = Text(data, "gameHandle");
         GameFound = !string.IsNullOrEmpty(handle) && handle != "0x0";
+        GameTitle = Text(data, "gameTitle");
+        GameProcess = Text(data, "gameProcess");
+        GameWindowSelected = Bool(data, "gameWindowSelected");
 
         RunningTask = Text(data, "runningTask");
         LastTask = Text(data, "lastTask");

@@ -12,7 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 DESIGN_CROP = (39, 39, 2439, 1559)   # 设计图 device px，对应窗口 1200x760 layout
 PANEL_W, PANEL_H = 1200, 760
 GAP, MARGIN, HEADER = 48, 16, 44
-FONT_PATH = r"C:\Windows\Fonts\msyh.ttc"
+# 字体从系统目录推路径（不写死机器绝对路径）
+FONT_PATH = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "Fonts", "msyh.ttc")
 
 # 编号对应评审文档「页面级差异」表的行：顶栏 / 导航 / 内容区 / 状态栏
 REGIONS = [

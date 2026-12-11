@@ -110,6 +110,28 @@ public static class UpdateApplier
 
         return new UpdatePlan(items);
     }
+    /// <summary>
+    /// 这次真正要从更新来源取的文件：本地哈希已经与清单一致的那些不取。
+    /// 增量包按这个列表打包（只带变化的文件），App 也按这个列表暂存，
+    /// 两边口径必须一致——否则「只带变化文件」的包会被当成缺文件而拒绝。
+    /// </summary>
+    public static IReadOnlyList<UpdateFile> PendingFiles(UpdateManifest manifest, string targetDir)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        var pending = new List<UpdateFile>(manifest.Files.Count);
+        foreach (var file in manifest.Files)
+        {
+            var local = TryHashFile(ToLocalPath(targetDir, file.Path));
+            if (local.Length == 0 || !string.Equals(local, file.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                pending.Add(file);
+            }
+        }
+
+        return pending;
+    }
+
 
     /// <summary>
     /// 覆盖：先整批校验暂存目录里的文件，全部对得上才开始动目标目录；

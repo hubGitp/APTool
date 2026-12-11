@@ -28,6 +28,8 @@ internal static class UiText
     public const string Retry = "重试";
     public const string Stopping = "正在停止…";
     public const string Packaging = "打包中…";
+    public const string LaunchGame = "启动游戏";
+    public const string GameWindow = "游戏窗口";
 
     // ===== 状态词 =====
     public static string WorkerState(string? raw) => raw switch
@@ -61,7 +63,21 @@ internal static class UiText
         null or "" => "--",
         "Wgc" or "wgc" or "WGC" => "窗口采集",
         "BitBlt" or "bitblt" => "屏幕采集",
+        "ForegroundBitBlt" => "前台抓屏",
+        "BitBltRenderFull" => "全内容抓屏",
         "Auto" or "auto" => "自动",
+        _ => raw,
+    };
+
+    /// <summary>顶栏胶囊 chip 的采集方式短标签：Worker 报的实际模式（对齐 ok-ap 的英文原名）。</summary>
+    public static string CaptureModeShort(string? raw) => raw switch
+    {
+        null or "" or "--" => "--",
+        "Auto" or "auto" or "自动" => "Auto",
+        "Wgc" or "wgc" or "WGC" or "窗口采集" => "WGC",
+        "BitBlt" or "bitblt" or "屏幕采集" => "BitBlt",
+        "ForegroundBitBlt" or "前台抓屏" => "BitBlt·前台",
+        "BitBltRenderFull" or "全内容抓屏" => "BitBlt·RenderFull",
         _ => raw,
     };
 
@@ -201,11 +217,12 @@ internal static class UiText
     public const string UserName = "涂山小玉";
     /// <summary>状态栏快捷键串：与 MainWindow.Shell.cs 实际注册的键一一对应，改一处同步另一处。</summary>
     public const string ShortcutEmergencyStop = "紧急停止 F10";
+    public const string ShortcutLaunchGame = "启动游戏 F9";
     public const string ShortcutClearLog = "清空日志 Ctrl+L";
     public const string ShortcutExportDiagnostics = "导出诊断包 Ctrl+E";
     public const string ShortcutBackToOverview = "回总览 Ctrl+G";
     public static string StatusShortcuts { get; } =
-        "快捷键：" + ShortcutEmergencyStop + " · " + ShortcutClearLog + " · " + ShortcutExportDiagnostics + " · " + ShortcutBackToOverview;
+        "快捷键：" + ShortcutEmergencyStop + " · " + ShortcutLaunchGame + " · " + ShortcutClearLog + " · " + ShortcutExportDiagnostics + " · " + ShortcutBackToOverview;
     public const string LabelDropFrames = "丢帧";
     public const string ServiceKeyBadge = "F10";
     public const string BackToTasks = "回到任务页";
@@ -234,7 +251,7 @@ internal static class UiText
     public const string MapGoHere = "到这里";
     public const string MapPhaseTitle = "执行阶段";
     public const string MapPhaseIdle = "等待开始";
-    public const string MapNoSelection = "在左边选一个点位";
+    public const string MapNoSelection = "点图上的点位看详情";
     public const string MapReload = "重新读取";
     public const string MapTypeTeleport = "传送点";
     public const string MapTypePoint = "普通点位";
@@ -243,7 +260,8 @@ internal static class UiText
     public static string MapPointCount(int count) => $"共 {count} 个点";
 
     // ===== 批次 B：地图页（页面引导语与执行阶段用词） =====
-    public const string MapPageLead = "左边挑点位，中间看详情，右边看阶段。";
+    public const string MapPageLead = "左边是图例与路线，点图上的点位弹详情。";
+
     public const string MapPhaseRecognize = "识别地图";
     public const string MapPhaseMove = "移动到点";
     public const string MapPhaseArrive = "到达确认";
@@ -345,6 +363,42 @@ internal static class UiText
 
     public const string MapTrackConfirmAction = "确认这一站";
 
+    // ===== 地图页骨架（对齐参考软件：全幅底图 + 左侧图例/路线浮层 + 点位浮窗）=====
+    public const string MapTabLegend = "图例";
+    public const string MapTabRoute = "路线";
+    public const string MapFilterDefault = "默认";
+    public const string MapFilterAll = "全选";
+    public const string MapFilterClear = "清空";
+    public const string MapHideCollected = "隐藏已探索";
+    public const string MapExploreMark = "标记已探索";
+    public const string MapExploreUnmark = "取消已探索";
+    public const string MapExploreBadge = "已探索";
+    public const string MapDeckLabel = "地图";
+    public const string MapQuickTitle = "快捷设置";
+    public const string MapQuickIconSize = "图标大小";
+    public const string MapQuickTipOpacity = "提示条不透明度";
+    public const string MapIconSizeSmall = "小";
+    public const string MapIconSizeMedium = "中";
+    public const string MapIconSizeLarge = "大";
+    public const string MapCenterHere = "回到定位";
+    public const string MapLocReady = "定位已就绪";
+    public const string MapLocMissing = "定位未就绪";
+    public const string MapSideCollapse = "收起图例";
+    public const string MapSideExpand = "展开图例";
+    public const string MapReasonTitle = "失败原因";
+    public const string MapDockClose = "关闭";
+
+    /// <summary>悬停提示条副标题：分类路径 + 坐标，缺哪个就少哪段。</summary>
+    public static string MapHoverDetail(string? category, string coords) =>
+        string.IsNullOrEmpty(category) ? coords : $"{category} · {coords}";
+
+    /// <summary>分类树一行：名字 + 点位数。</summary>
+    public static string MapCategoryNode(string name, int count) => $"{name}  {count}";
+
+    /// <summary>分类摘要：隐藏了几个类型，全选时不显示。</summary>
+    public static string MapHiddenSummary(int count) => $"已隐藏 {count} 类";
+
+
     // ===== C3 自定义路线 =====
 
     public const string RoutePanelTitle = "自定义路线";
@@ -379,6 +433,68 @@ internal static class UiText
     public static string RouteSaved(string file) => $"已存到 {file}";
     public static string RouteLoaded(string name, int count) => $"已导入「{name}」，共 {count} 站";
     public static string RouteTracking(string name) => $"正在按「{name}」追踪";
+
+    // ===== 路线页签（内置路线列表 + 详情 + 新建/导入/导出）=====
+
+    // 标题改用新文案：页签内容已从「只有自定义路线」扩到「内置路线 + 我的路线」。
+    public const string RouteTitle = "路线";
+    public const string RouteNew = "新建路线";
+    public const string RouteBuiltinSection = "内置路线";
+    public const string RouteMineSection = "我的路线";
+    public const string RouteBuiltinEmpty = "这张地图上还没有内置路线";
+    public const string RouteMineEmpty = "这张地图上还没有自定义路线，点「新建路线」攒一条";
+    public const string RouteDetailHint = "点分段跳到该段起点；点站点在地图上定位";
+    public const string RouteAllMarkers = "全部站点";
+    public const string RouteEditSection = "编辑路线";
+    public const string RouteEditEmptyHint = "还没有站点：在地图上选一个点位，再点「加入当前点位」";
+    public const string RouteImportSection = "导入";
+    public const string RouteEditButton = "编辑";
+    public const string RouteRename = "重命名";
+    public const string RouteDelete = "删除";
+    public const string RouteSave = "保存";
+    public const string RouteCancel = "取消";
+    public const string RouteNeedName = "给这条路线起个名字";
+    public const string RouteNeedMap = "先选一张地图，路线要挂在某张图上";
+    public const string RouteNoSelection = "先从上面选一条路线";
+    public const string RouteEditBusy = "正在编辑另一条路线，先点「保存」或「取消」";
+    public const string RouteEditHint = "编辑中：排好顺序点「保存」，点「取消」不落盘";
+    public const string RouteEditCancelled = "已取消编辑";
+    public const string RouteNoShare = "内置路线不能导出或分享，自己攒的路线才行";
+    public const string RouteLocateMissing = "地图还没准备好，暂时定位不到这个点";
+    public const string RouteStoreUnreadable = "文件读不出来：可能被占用或没有权限";
+    public const string RouteStoreBroken = "文件内容不是有效的路线库";
+    public const string RouteStoreWriteFailed = "写不进去：路径不可写或磁盘已满";
+    public const string RouteDeleteConfirmTitle = "删除路线";
+
+    /// <summary>小节标题带条数：「内置路线 · 13」。</summary>
+    public static string RouteSectionCount(string title, int count) => $"{title} · {count}";
+
+    /// <summary>列表行右侧的点数。</summary>
+    public static string RoutePointCount(int count) => $"{count} 点";
+
+    /// <summary>自定义路线详情里说明它属于哪张图。</summary>
+    public static string RouteMapLine(string mapId) => $"地图 {mapId}";
+
+    /// <summary>分段没写名字时的默认段名。</summary>
+    public static string RouteSegName(int index) => $"路段 {index}";
+
+    /// <summary>详情里的一行分段：「路段 1 · 12 站」。</summary>
+    public static string RouteSegLine(string name, int count) => $"{name} · {count} 站";
+
+    public static string RouteOpened(string name) => $"已选中「{name}」";
+    public static string RouteSavedCustom(string name, int count) => $"已保存「{name}」，共 {count} 站";
+    public static string RouteDeleted(string name) => $"已删除「{name}」";
+    public static string RouteDeleteNamed(string name) => $"删除「{name}」";
+    public static string RouteDeleteConfirm(string name) => $"删除路线「{name}」？删掉就找不回来了。";
+
+    public static string RouteImportedElsewhere(string name, string mapId) =>
+        $"「{name}」属于地图 {mapId}，已经存进我的路线，切到那张图就能看到";
+
+    public static string RouteStoreLoadFailed(string reason) => $"自定义路线读不出来：{reason}";
+    public static string RouteStoreSaveFailed(string reason) => $"自定义路线没存住：{reason}";
+    public static string RouteStorePartial(int count) => $"有 {count} 条自定义路线坏了，已跳过";
+    public static string RouteStopsMissing(int count) => $"有 {count} 个站点在这张图上没有坐标，已跳过";
+    public static string RouteNoMarkersHere(string name) => $"「{name}」在这张图上没有站点";
     // ===== C4 徽标解法 =====
 
     public const string SolveTitle = "解法";
@@ -388,17 +504,22 @@ internal static class UiText
     public static string SolveSteps(int count) => count <= 0 ? "只有站位图，没有先后顺序" : $"共 {count} 步，按数字顺序走";
     public static string SolveBroken(string reason) => $"解法数据读不了：{reason}";
 
-    // ===== 设计图对齐（Q7）：顶栏急停、关于页、任务页台账说明 =====
+    // ===== 设计图对齐（Q7）：顶栏主按钮、关于页、任务页台账说明 =====
 
-    public const string EmergencyStop = "紧急停止";
-    public const string EmergencyStopTip = "立即停下当前任务并停止采集；任何页面按 F10 也能急停（热键由采集服务注册）";
+    // 顶栏唯一主按钮（启动游戏 / 启动服务 / 暂停 / 继续 / 重启服务）的五种提示，文案取上面的按钮词表。
+    public const string ServiceTipConnecting = "正在拉起采集服务…";
+    public const string ServiceTipLaunch = "启动游戏并拉起采集服务；游戏已在运行就切到前台（F9）";
+    public const string ServiceTipGameReady = "游戏已在运行：拉起采集服务（F9）";
+    public const string ServiceTipPause = "暂停当前任务，随时可以继续；要立刻停下按 F10";
+    public const string ServiceTipResume = "继续被暂停的任务";
+    public const string ServiceTipRestart = "重启采集服务：改过截图方式或游戏窗口选择后用它生效";
     // 3-6 能力闸门的两条标准回执：总览与任务页在「不能干活」时统一用它。
     public const string ServiceNotStarted = "先启动服务，再执行任务。";
     public const string TaskAlreadyRunning = "已有任务在运行，请先停止";
     public const string AboutTitle = "关于星原助手";
     public const string AboutLead = "蓝色星原：旅谣 的本机辅助工具：画面采集、任务编排、地图与路线都在本机运行。";
     public const string AboutHotkeyTitle = "紧急停止";
-    public const string AboutHotkeyLead = "顶栏红色「紧急停止」在任何页面都能一键停下当前任务；键盘 F10 同样有效，热键由采集服务注册，服务未启动时不生效。";
+    public const string AboutHotkeyLead = "顶栏主按钮在任务运行时就是「暂停」，点一下先停下这一步；键盘 F10 在任何页面都能紧急停止，热键由采集服务注册，服务未启动时不生效。";
     public const string AboutShortcutsTitle = "快捷键";
     public const string AboutLicenseTitle = "许可与素材声明";
     public const string AboutLicenseLead = "程序代码许可见仓库 README 许可证一节；随包分发的地图点位与瓦片数据版权归各自权利人，仅用于本工具的功能展示。";

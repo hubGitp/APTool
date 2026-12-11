@@ -113,6 +113,8 @@ public static class Methods
     public const string QueryState = "QueryState";
     public const string SetConfig = "SetConfig";
     public const string CapturePreview = "CapturePreview";
+    /// <summary>App 指定游戏窗口（hwnd）：Worker 校验进程名与 IsWindow 后存为采集/点击目标。</summary>
+    public const string SetGameWindow = "SetGameWindow";
     /// <summary>0-6 回放骨架：开始把当前画面与输入动作录进磁盘。</summary>
     public const string RecordStart = "RecordStart";
     public const string RecordStop = "RecordStop";

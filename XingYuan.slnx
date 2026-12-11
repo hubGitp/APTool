@@ -3,6 +3,7 @@
     <Project Path="src/XingYuan.App/XingYuan.App.csproj" />
     <Project Path="src/XingYuan.Core/XingYuan.Core.csproj" />
     <Project Path="src/XingYuan.Worker/XingYuan.Worker.csproj" />
+    <Project Path="src/XingYuan.Launcher/XingYuan.Launcher.csproj" />
     <Project Path="src/XingYuan.Updater/XingYuan.Updater.csproj" />
     <Project Path="src/XingYuan.VisualPatch/XingYuan.VisualPatch.csproj" />
   </Folder>

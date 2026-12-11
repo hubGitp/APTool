@@ -13,6 +13,28 @@ internal static class GameWindowFinder
     private static readonly string[] ProcessNames = { "AzurPromilia.exe", "AZUPRO_JP.exe" };
     private static readonly string[] TitleKeywords = { "蓝色星原", "Azur Promilia", "アズールプロミリア" };
 
+    /// <summary>进程名是否属于游戏（App 弹层枚举与 Worker 校验共用同一份名单，避免两处漂移）。</summary>
+    public static bool IsGameProcessName(string processName) =>
+        ProcessNames.Any(n => string.Equals(n, processName, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>游戏进程名（App 顶栏弹层枚举窗口时也用这份名单）。</summary>
+    public static IReadOnlyList<string> GameProcessNames => ProcessNames;
+
+    /// <summary>窗口所属进程名（带 .exe 后缀；进程已退出返回空串）。</summary>
+    public static string ProcessNameOf(nint hWnd)
+    {
+        Win32.GetWindowThreadProcessId(hWnd, out var pid);
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            return process.ProcessName + ".exe";
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
     public static (nint Handle, string Reason) Find(string? overrideProcess = null)
     {
         // 之前 Prepend 的返回值被丢掉了，override 实际无效；这里显式合并。

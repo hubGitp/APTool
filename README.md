@@ -14,18 +14,18 @@
 | 采集 | WGC 主路径（Windows.Graphics.Capture + D3D11，1080p 30fps、丢帧 0）+ BitBlt 兜底（CreateDIBSection + 缓存 DC）；GPU 侧 ROI 裁剪后回读，Bgra32/BGR24 可选 |
 | 输入 | SendInput + 释放兜底 + 前台/几何守门（失焦即拒发） |
 | App | WPF 壳：启动/停止 Worker、状态卡、日志；Job Object 收尸，单实例 |
-| 冒烟测试 | 1384 项 Core 断言 + 23 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite / teleport.go）全过 |
+| 冒烟测试 | 1420 项 Core 断言 + 23 个集成场景（config-pause / pause-task / pause-natural-end / capture.wgc / capture.static / capture.perf / capture.leak / replay.determinism / replay.stop / replay.settle / record.stop / input.drift / input.heldkeys / interruption.minimize / diagnostics / resume.checkpoint / resume.realtime / chain.sequence / chain.failpolicy / pickup.rows / dialog.skip / store.sqlite / teleport.go）全过 |
 
 ## 构建与运行
 
 ```powershell
 dotnet build XingYuan.slnx -c Release
-dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 1384 项 Core 断言
+dotnet run --project tests/XingYuan.Tests.Smoke -c Release        # 1420 项 Core 断言
 dotnet run --project tests/XingYuan.Tests.Smoke -c Release -- --suite=p3-storage        # P3 单组门禁（业务库存储组件，约 8 秒）
 dotnet run --project tests/XingYuan.Tests.Smoke -c Release -- --p3-bench=p3-storage     # P3 基准，只记录耗时与体积，不判定
 dotnet run --project src/XingYuan.App -c Release                  # 图形界面
 pwsh scripts/import-mapdata.ps1                                 # 把星原地图助手的点位与瓦片转成本机默认地图数据（发布前必跑，否则发布校验不过）
-pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\app
+pwsh scripts/publish-selfcontained.ps1                            # 自包含 + R2R 发布到 out\release（根下 app\ worker\ updater\）
 ```
 
 Worker 也可单独启动（App 会自动拉起它）：
@@ -40,8 +40,8 @@ src\XingYuan.Worker\bin\Release\net10.0-windows10.0.19041.0\XingYuan.Worker.exe 
 `--data <目录>` 把整个数据目录换个位置（日志 / `held-keys.json` / `runs.db` / `runs/` 全在它下面），默认仍是 `%LOCALAPPDATA%\XingYuan\worker`。集成场景与探针读的也是这个目录，所以跑门禁一律配一对：
 
 ```powershell
-src\XingYuan.Worker\bin\Release\net10.0-windows10.0.19041.0\XingYuan.Worker.exe --data C:\tmp\xy-data --pipe XingYuan.Worker.test
-tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe XingYuan.Worker.test --data=C:\tmp\xy-data --scenario=store.sqlite
+src\XingYuan.Worker\bin\Release\net10.0-windows10.0.19041.0\XingYuan.Worker.exe --data .\Temp\xy-data --pipe XingYuan.Worker.test
+tests\XingYuan.Tests.Smoke\bin\Release\net10.0\XingYuan.Tests.Smoke.exe --pipe XingYuan.Worker.test --data=.\Temp\xy-data --scenario=store.sqlite
 ```
 
 单实例 Mutex 跟着数据目录走（自定义目录追加路径指纹），所以测试 Worker 不会顶掉你正在用的那个（退出码 2）。
@@ -94,6 +94,54 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 （运行时整包复制到 `%TEMP%\星原助手更新\<8位>`，从安装目录之外跑），它等 App 与本次 Worker 都退出后才动文件。
 等进程超时（退出码 3）、另一个更新器正在处理同一安装目录（4）、覆盖失败（1）都不改目标目录，原因写进
 `更新\上次更新结果.json`，下次启动报一次。开发态没有 `updater\` 时设置页会明确拒绝更新，不会退回“App 一边跑一边覆盖自己”。
+更新清单里的路径一律相对**发布根**书写（如 `app\XingYuan.App.exe`、`worker\XingYuan.Worker.exe`）；发布根由
+`InstallLayout.Root` 从程序目录往上认一次（上一级同时有 `worker\XingYuan.Worker.exe` 与 `updater\` 才是发布根，否则就按程序目录），
+所以代码与脚本里都不写机器绝对路径，`更新\`、`更新包\`、`更新备份\` 也留在 App 目录里，不污染发布根。
+
+### 发布目录
+
+产出照「星原地图助手 发布版」的规矩：根下只有一个入口 `APTool.exe`，其余每个组件各占一个文件夹；入口与三个目录必须同级，别单独移动其中任何一个。
+
+```
+out\release\
+├─ APTool.exe  入口（薄启动器单文件；自包含 .NET 的运行时 DLL 必须与 exe 同目录，所以它只负责拉起 app\XingYuan.App.exe）
+├─ app\        XingYuan.App.exe + 自包含运行时（真正的界面）
+├─ worker\     XingYuan.Worker.exe + data\map\ + anchors.json 等随包资产
+└─ updater\    XingYuan.Updater.exe（单文件，App 先复制到临时目录再运行）
+```
+
+发布脚本的 `[5/5] 校验产物` 步带布局门禁：根下只允许 `APTool.exe` 一个文件与这三个文件夹，多一个散落文件或多一个多余目录直接红。
+入口转交命令行（`--autostart` 等照旧），拉起界面后自己立即退出，Worker 的生命周期仍由 App 的 Job Object 管。
+入口是静态启动器：它不参与增量更新（清单里没有它），换布局或改入口时得整包重发。
+旧布局（App 在根、`worker\` 同级）的包仍能启动，但升级到新布局需要重装一次（更新器按清单相对发布根覆盖）。
+
+### 增量分发
+
+老用户更新不再传 370 MB 的整包。`scripts\publish-delta.ps1` 拿 `out\release` 与「基线」（上一版发布的清单）逐文件比 sha256，
+只把变化的文件打进包；清单仍然列全部文件，App 侧用 `UpdateApplier.PendingFiles` 按同一口径判「本地哈希一致就跳过」，
+只把变化的那几个搬进暂存目录。不做二进制差分包，也不做断点续传——一个文件变了就整文件替换。
+
+```powershell
+# 发全量包时顺手记一次基线（只写 out\dist\基线.json，不打包）
+powershell -File scripts\publish-delta.ps1 -BaselineOnly
+
+# 平时：相对基线出增量包 → out\dist\<版本>\
+powershell -File scripts\publish-delta.ps1
+
+# 基线也可以直接给清单或发布目录
+powershell -File scripts\publish-delta.ps1 -Base out\dist\基线.json
+powershell -File scripts\publish-delta.ps1 -Base D:\备份\上一版\release
+```
+
+产物 `out\dist\<版本>\`：`清单.json` 加只含变化的文件（路径相对发布根，如 `app\XingYuan.Core.dll`）。
+第 4 步自校验：基线加本包必须能还原成本次发布清单，夹带没变化的文件、缺文件、哈希或大小不符都直接红。
+
+下发：把 `<版本>` 目录里的东西整体复制到 `<安装根>\app\更新\`（清单、暂存、备份都留在 App 目录），
+在设置页点「检查更新」→「下载并覆盖」。结果文案是「清单版本 X：共 N 个文件，需要更新 M 个……跳过 N-M 个未变化」；
+包里缺文件会明确报「增量包只带变化的文件……请改用全量包」。
+
+规矩：新装用户永远用 `out\release` 全量包；根下入口 `APTool.exe` 不进清单（见上一节），清单只把它的 `launcher.size/sha256` 记下来，
+入口变了脚本黄字提示「这次要连入口一起发全量包」。
 
 ## 目录
 
@@ -101,13 +149,15 @@ App 支持 `--autostart`：启动即拉起 Worker 并连接（开机自启/无�
 src/XingYuan.Core      net10.0：帧池、采集契约、输入租约+守门、回放（录制/回放帧源/假输入）、任务图、导航、IPC、台账、日志、时钟、坐标换算、Job 对象
 src/XingYuan.Worker    net10.0-windows10.0.19041.0：WGC + GDI 采集、GPU 侧 ROI 裁剪、SendInput、窗口查找、管道服务
 src/XingYuan.App       WPF 壳 + Job Object 挂载
-tests/XingYuan.Tests.Smoke   1384 项 Core 断言 + 23 个 IPC 集成场景
+src/XingYuan.Launcher 发布根入口 APTool.exe：单文件裁剪的薄启动器，只负责拉起 app\XingYuan.App.exe（转交命令行后立即退出）
+tests/XingYuan.Tests.Smoke   1420 项 Core 断言 + 23 个 IPC 集成场景
 src/XingYuan.Updater   独立更新器：等 App 与 Worker 退出、抢安装目录互斥、用 UpdateApplier 覆盖/回滚（发布到 updater\ 子目录）
 
 # 场景识别引导集回放（离线 Gray8 裸帧 + 编译好的锚点）
-python tools/dump_gray.py data/scenes/raw D:\Download\_gray
-tests/XingYuan.Tests.Smoke/bin/Release/net10.0/XingYuan.Tests.Smoke.exe --eval-scenes D:\Download\_gray --anchors=data/scenes/anchors.json
-scripts/publish-selfcontained.ps1   自包含发布（App 在根目录，Worker 在 worker\ 子目录，更新器单文件放在 updater\ 子目录）
+python tools/dump_gray.py data/scenes/raw Temp/_gray
+tests/XingYuan.Tests.Smoke/bin/Release/net10.0/XingYuan.Tests.Smoke.exe --eval-scenes Temp/_gray --anchors=data/scenes/anchors.json
+scripts/publish-selfcontained.ps1   自包含 + R2R 发布到 out\release（根下只有入口 APTool.exe 与 app\、worker\、updater\）
+scripts/publish-delta.ps1        按基线出增量包：清单列全部文件、只带变化的文件 → out\dist\<版本>\
 docs/技术路线与功能规划.md    技术路线、性能预算、功能清单、里程碑、评审修复记录
 docs/功能清单.csv            可编辑的功能待办表
 docs/评审-地基框架与打包隐患.md   评审报告（P0/P1/P2 清单与处置结果）

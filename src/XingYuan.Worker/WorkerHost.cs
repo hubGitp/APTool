@@ -377,6 +377,8 @@ internal sealed class WorkerHost
                     return WireMessage.Reply(command.RequestId, true, null, StateJson());
                 case Methods.SetConfig:
                     return _capture.SetConfig(command, _tasks.GameHandle);
+                case Methods.SetGameWindow:
+                    return HandleSetGameWindow(command);
                 case Methods.Pause:
                     return _capture.SetPaused(true, command);
                 case Methods.Resume:
@@ -463,6 +465,54 @@ internal sealed class WorkerHost
             _log.Error($"command {command.Method} failed: {ex.Message}");
             return WireMessage.Reply(command.RequestId, false, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// SetGameWindow：App 在顶栏弹层里明确指定的游戏窗口。校验存活与进程名后交给 TaskLauncher 记住，
+    /// 之后 StartTask 的窗口解析优先用它（用户指定比自动评分更可信）。hwnd=0 清除覆盖。
+    /// </summary>
+    private WireMessage HandleSetGameWindow(WireMessage command)
+    {
+        var raw = command.Data?["hwnd"]?.ToString();
+        nint parsed = 0;
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            // 与 TaskLauncher.ResolveWindow 同一套解析口径：0x 前缀按十六进制，否则先十进制再十六进制兜底。
+            var text = raw.Trim();
+            var ok = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                ? nint.TryParse(text[2..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                : nint.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                  || nint.TryParse(text, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out parsed);
+            if (!ok) parsed = 0;
+        }
+
+        if (parsed == 0)
+        {
+            _tasks.SetGameWindowOverride(0, string.Empty);
+            return WireMessage.Reply(command.RequestId, true);
+        }
+
+        if (!Native.Win32.IsWindow(parsed))
+        {
+            return WireMessage.Reply(command.RequestId, false, "window-not-found");
+        }
+
+        // 进程名必须属于游戏：防止句柄指到别的进程，后续按键全部落进别人窗口。
+        var processName = GameWindowFinder.ProcessNameOf(parsed);
+        if (!GameWindowFinder.IsGameProcessName(processName))
+        {
+            var shown = processName.Length == 0 ? "(unknown)" : processName;
+            _log.Warn($"set-game-window rejected: {shown} 不是游戏进程");
+            return WireMessage.Reply(command.RequestId, false, "not-game-process");
+        }
+
+        var title = GameWindowFinder.Title(parsed);
+        _tasks.SetGameWindowOverride(parsed, title);
+        return WireMessage.Reply(command.RequestId, true, null, new JsonObject
+        {
+            ["hwnd"] = $"0x{parsed:X}",
+            ["title"] = title,
+        });
     }
 
     /// <summary>状态快照。字段清单已搬到 <see cref="StateSnapshot"/>：宿主只做接线，不再随字段变长。</summary>

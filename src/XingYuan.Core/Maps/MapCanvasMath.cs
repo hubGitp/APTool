@@ -10,7 +10,7 @@ public readonly record struct MapView(double CenterX, double CenterY, double Zoo
 
     public const double MaxZoom = 4.0;
 
-    /// <summary>把整张图塞进视口、居中。</summary>
+    /// <summary>初始视口：把图铺满视口并居中（cover，宁可裁掉一点边也不留白）。</summary>
     public static MapView Fit(int mapSize, double width, double height)
     {
         if (mapSize <= 0 || width <= 0 || height <= 0)
@@ -18,30 +18,43 @@ public readonly record struct MapView(double CenterX, double CenterY, double Zoo
             return new MapView(0, 0, 1);
         }
 
-        var zoom = Math.Min(width / mapSize, height / mapSize);
-        return new MapView(mapSize / 2.0, mapSize / 2.0, Clamp(zoom));
+        // 取较大的比例：底图必须整块盖住窗口，取较小值会露白边（参考软件也是铺满）
+        var zoom = Math.Max(width / mapSize, height / mapSize);
+        return new MapView(mapSize / 2.0, mapSize / 2.0, Math.Clamp(zoom, MinZoom, Math.Max(MaxZoom, zoom)));
     }
 
     /// <summary>缩放系数夹到合法区间，非有限值一律退回 1。</summary>
     public static double Clamp(double zoom) =>
         double.IsFinite(zoom) ? Math.Clamp(zoom, MinZoom, MaxZoom) : 1;
 
+    /// <summary>铺满视口所需的最小缩放：图刚好盖住窗口，比它再小就会露白边。</summary>
+    public static double CoverZoom(int mapSize, double width, double height) =>
+        mapSize <= 0 || width <= 0 || height <= 0 ? 0 : Math.Max(width / mapSize, height / mapSize);
+
     /// <summary>
-    /// 收进地图范围：图的边长比视口小时把中心固定在正中，否则中心不许露出图外。
-    /// 这样往边上拖到底就是停住，不会拖出一片空白。
+    /// 把视口收进「底图铺满窗口」的允许范围：缩放下限抬到 cover，
+    /// 中心夹到 [半屏, 边长 - 半屏]，于是拖到边上就停住，任何缩放都不会露出背景。
     /// </summary>
-    public MapView Clamp(int mapSize)
+    public MapView Constrain(int mapSize, double width, double height)
     {
         if (mapSize <= 0)
         {
             return new MapView(0, 0, Clamp(Zoom));
         }
 
-        var zoom = Clamp(Zoom);
-        return new MapView(
-            Math.Clamp(CenterX, 0, mapSize),
-            Math.Clamp(CenterY, 0, mapSize),
-            zoom);
+        var cover = Math.Max(CoverZoom(mapSize, width, height), MinZoom);
+        var zoom = double.IsFinite(Zoom) ? Math.Clamp(Zoom, cover, Math.Max(MaxZoom, cover)) : cover;
+        if (width <= 0 || height <= 0)
+        {
+            return new MapView(Math.Clamp(CenterX, 0, mapSize), Math.Clamp(CenterY, 0, mapSize), zoom);
+        }
+
+        var halfX = width / 2.0 / zoom;
+        var halfY = height / 2.0 / zoom;
+        // cover 已经保证图盖得住视口，这里只是防浮点误差让 Math.Clamp 上下界翻转
+        var centerX = halfX * 2 >= mapSize ? mapSize / 2.0 : Math.Clamp(CenterX, halfX, mapSize - halfX);
+        var centerY = halfY * 2 >= mapSize ? mapSize / 2.0 : Math.Clamp(CenterY, halfY, mapSize - halfY);
+        return new MapView(centerX, centerY, zoom);
     }
 
     public override string ToString() => string.Create(
@@ -100,12 +113,13 @@ public static class MapCanvasMath
         // 让 anchor 这个地图像素重新落回同一个屏幕点：反解出新的中心。
         var centerX = anchor.X - ((anchorScreenX - (width / 2.0)) / zoom);
         var centerY = anchor.Y - ((anchorScreenY - (height / 2.0)) / zoom);
-        return new MapView(centerX, centerY, zoom).Clamp(mapSize);
+        return new MapView(centerX, centerY, zoom).Constrain(mapSize, width, height);
     }
 
-    /// <summary>保持缩放，把视口中心挪到指定地图像素。</summary>
-    public static MapView CenterOn(MapView view, double pixelX, double pixelY, int mapSize) =>
-        new MapView(pixelX, pixelY, MapView.Clamp(view.Zoom)).Clamp(mapSize);
+    /// <summary>保持缩放，把视口中心挪到指定地图像素（顺带收进「铺满视口」的允许范围）。</summary>
+    public static MapView CenterOn(
+        MapView view, double pixelX, double pixelY, int mapSize, double width, double height) =>
+        new MapView(pixelX, pixelY, view.Zoom).Constrain(mapSize, width, height);
 
     /// <summary>
     /// 收集当前视口里要画的瓦片，按「行优先」顺序写入 <paramref name="into"/> 并返回写入数量。

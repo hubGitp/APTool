@@ -51,7 +51,7 @@ public partial class MainWindow
                 break;
 
             case WatchdogVerdict.Backoff:
-                Append("5 分钟内已自动重启 3 次，停止自动恢复；请手动点「启动服务」并检查日志");
+                Append("5 分钟内已自动重启 3 次，停止自动恢复；请手动点顶栏主按钮并检查日志");
                 _connectionNote = "失联（已停止自动恢复）";
                 _started = false;
                 RaiseStateChanged();
@@ -93,7 +93,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            Append($"恢复失败：{ex.Message}（请手动点「启动服务」）");
+            Append($"恢复失败：{ex.Message}（请手动点顶栏主按钮）");
             _connectionNote = "失联";
         }
         finally

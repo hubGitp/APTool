@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using XingYuan.Core.Hosting;
 using XingYuan.Core.Updates;
 
 namespace XingYuan.App;
@@ -12,23 +13,26 @@ namespace XingYuan.App;
 /// </summary>
 internal static class UpdateLauncher
 {
-    /// <summary>更新器目录名（发布脚本把自包含更新器发布到安装目录下的这个子目录）。</summary>
-    public const string FolderName = "updater";
+    /// <summary>安装根：发布包里界面在 app\，worker\ 与 updater\ 是它的同级兄弟；开发态就是程序目录本身。</summary>
+    private static string InstallRoot => InstallLayout.Root(AppContext.BaseDirectory);
+
+    /// <summary>更新器目录名（发布脚本把自包含更新器发布到安装根下的这个子目录）。</summary>
+    public const string FolderName = InstallLayout.UpdaterFolderName;
 
     /// <summary>更新器可执行文件名。</summary>
-    public const string ExeName = "XingYuan.Updater.exe";
+    public const string ExeName = InstallLayout.UpdaterExeName;
 
     private const string UpdateFolderName = "更新";
     private const string ResultFileName = "上次更新结果.json";
 
-    /// <summary>结果文件：更新器写、App 下次启动读。</summary>
+    /// <summary>结果文件：更新器写、App 下次启动读（留在程序目录，发布根里不多出一个文件夹）。</summary>
     public static string ResultPath => Path.Combine(AppContext.BaseDirectory, UpdateFolderName, ResultFileName);
 
     /// <summary>
-    /// 更新器是否随包带上。开发态输出目录里没有它，这时明确拒绝，
+    /// 更新器是否随包带上（安装根的 <c>updater\</c>）。开发态输出目录里没有它，这时明确拒绝，
     /// 不再退回到“App 一边跑一边覆盖自己”的老做法。
     /// </summary>
-    public static bool IsAvailable => File.Exists(Path.Combine(AppContext.BaseDirectory, FolderName, ExeName));
+    public static bool IsAvailable => File.Exists(InstallLayout.UpdaterExe(InstallRoot));
 
     /// <summary>拉起更新器；失败时给出中文原因（界面直接显示）。</summary>
     public static bool TryStart(
@@ -49,9 +53,9 @@ internal static class UpdateLauncher
         try
         {
             var work = Path.Combine(Path.GetTempPath(), "星原助手更新", Guid.NewGuid().ToString("N")[..8]);
-            CopyDirectory(Path.Combine(AppContext.BaseDirectory, FolderName), work);
+            CopyDirectory(InstallLayout.UpdaterDir(InstallRoot), work);
             var options = new UpdateRunOptions(
-                AppContext.BaseDirectory,
+                InstallRoot,
                 stagingDir,
                 manifestPath,
                 ResultPath,

@@ -14,8 +14,8 @@
         </Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
-            <!-- 彩虹描边：只有一页装饰，不重复用到别处 -->
-            <Border Height="4" CornerRadius="2" Background="{StaticResource SpectrumGradient}" Margin="0,0,0,10" />
+            <!-- 彩虹描边：只有一页装饰，形状与内边距见 Pages.xaml 的 SpectrumBar -->
+            <Border Style="{StaticResource SpectrumBar}" />
 
             <Border Style="{StaticResource PageCard}">
                 <StackPanel>

@@ -31,6 +31,16 @@ internal static class StateSnapshot
         json["heldKeys"] = heldKeys?.HeldKeyCount ?? 0;
         json["heldButtons"] = heldKeys?.HeldButtonCount ?? 0;
         json["gameHandle"] = $"0x{tasks.GameHandle:X}";
+        // 顶栏合并胶囊（游戏窗口）需要的事实：是否找到、标题、进程名，以及 App 是否明确指定过窗口。
+        // 只增字段不改口径；任务从未绑定窗口时 gameFound=false（胶囊显示「已断开」）。
+        json["gameFound"] = tasks.GameHandle != 0;
+        if (tasks.GameHandle != 0)
+        {
+            json["gameTitle"] = GameWindowFinder.Title(tasks.GameHandle);
+            json["gameProcess"] = GameWindowFinder.ProcessNameOf(tasks.GameHandle);
+        }
+
+        json["gameWindowSelected"] = tasks.WindowOverride is not null;
         json["lastTask"] = tasks.LastOutcome?.TaskId;
         json["runningTask"] = tasks.CurrentTask;
         json["lastStatus"] = tasks.LastOutcome?.Status.ToString();

@@ -103,6 +103,35 @@ internal sealed class LocalSettings
 
     public bool NavCollapsed { get; set; }
 
+    // 游戏窗口弹层（对齐 ok-ap）：启动游戏的 exe 路径 + 手动指定的游戏窗口（服务启动后自动补发）。
+    public string GamePath { get; set; } = string.Empty;
+
+    public long GameWindowHwnd { get; set; }
+
+    public string GameWindowTitle { get; set; } = string.Empty;
+
+    // 地图页偏好（对齐参考软件）：分类/子分类/细项勾选、隐藏已探索、图标档、提示条透明度、侧栏折叠、当前页签。
+    // 分类为「被取消勾选」的集合：新出现的分类默认可见，旧设置不会把新类型藏掉。
+    public List<int> MapHiddenCategories { get; set; } = new();
+
+    public List<string> MapHiddenSubCategories { get; set; } = new();
+
+    public List<string> MapHiddenItems { get; set; } = new();
+
+    public List<int> MapExpandedCategories { get; set; } = new();
+
+    public List<string> MapExpandedSubs { get; set; } = new();
+
+    public bool MapHideCollected { get; set; }
+
+    public int MapIconSize { get; set; } = 1;
+
+    public double MapTipOpacity { get; set; } = 1;
+
+    public bool MapSideCollapsed { get; set; }
+
+    public bool MapRouteTab { get; set; }
+
     public static LocalSettings Load()
     {
         try

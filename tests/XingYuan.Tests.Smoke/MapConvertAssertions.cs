@@ -73,13 +73,32 @@ internal static class MapConvertAssertions
             "选档夹在级数区间内，不会越界");
         check(MapCanvasMath.SelectLevel(0.01, 1) == 0, "只有一级底图时恒用 0 级");
 
-        // 4) 可见瓦片：整图铺满 vs 放大到 1:1
+        // 4) 可见瓦片：cover 铺满 vs 放大到 1:1
         var visible = new List<MapTileRef>();
+        var cover = Math.Max((double)ViewWidth / MapSize, (double)ViewHeight / MapSize);
         var fit = MapView.Fit(MapSize, ViewWidth, ViewHeight);
+        check(Math.Abs(fit.Zoom - cover) < 1e-9, $"初始视口按 cover 缩放，底图盖满窗口（{fit.Zoom:0.####}）");
         var fitCount = MapCanvasMath.VisibleTiles(fit, tiles, MapSize, ViewWidth, ViewHeight, visible);
         var fitLevel = MapCanvasMath.SelectLevel(fit.Zoom, tiles.Levels);
-        check(fitCount == 64 && visible.All(t => t.Level == fitLevel),
-            $"整图铺满视口时画全部 64 片（{fitCount} 片，{fitLevel} 级）");
+        var fitScreen = tiles.Coverage * fit.Zoom;
+        var expectCols = (int)Math.Ceiling(ViewWidth / fitScreen);
+        var expectRows = (int)Math.Ceiling(ViewHeight / fitScreen);
+        check(fitCount == expectCols * expectRows && visible.All(t => t.Level == fitLevel),
+            $"铺满视口时只画视口内的 {expectCols}×{expectRows} 片（{fitCount} 片，{fitLevel} 级）");
+        check(visible[0].ScreenX <= 0.001 && visible[0].ScreenY <= 0.001
+              && visible.Max(t => t.ScreenX + t.ScreenSize) >= ViewWidth - 0.001
+              && visible.Max(t => t.ScreenY + t.ScreenSize) >= ViewHeight - 0.001,
+            "铺满后瓦片盖住整个视口，四边都不露白");
+
+        // 4b) 视口夹紧：缩小不破 cover，拖出边界会被夹回图内
+        check(Math.Abs(new MapView(2048, 2048, 0.05).Constrain(MapSize, ViewWidth, ViewHeight).Zoom - cover) < 1e-9,
+            "缩小到底也停在 cover，底图不会缩出白边");
+        var dragged = new MapView(-5000, -5000, cover * 4).Constrain(MapSize, ViewWidth, ViewHeight);
+        check(Math.Abs(dragged.CenterX - ViewWidth / 2.0 / dragged.Zoom) < 0.001
+              && Math.Abs(dragged.CenterY - ViewHeight / 2.0 / dragged.Zoom) < 0.001,
+            $"拖出边界时视口被夹在地图内（中心 {dragged.CenterX:0.#},{dragged.CenterY:0.#}）");
+        var topLeft = MapCanvasMath.PixelToScreen(0, 0, dragged, ViewWidth, ViewHeight);
+        check(topLeft.X >= -0.001 && topLeft.Y >= -0.001, "夹紧后地图左上角不会跑到视口里");
 
         var zoomedView = new MapView(2048, 2048, 1.0);
         var zoomCount = MapCanvasMath.VisibleTiles(zoomedView, tiles, MapSize, ViewWidth, ViewHeight, visible);
@@ -104,8 +123,8 @@ internal static class MapConvertAssertions
             $"滚轮放大后鼠标下的像素不动（偏差 {Math.Abs(anchorAfter.X - anchorBefore.X):0.###}）");
         check(Math.Abs(MapCanvasMath.ZoomAt(baseView, 100, 400, 300, ViewWidth, ViewHeight, MapSize).Zoom - MapView.MaxZoom) < 1e-9,
             "缩放上限夹到 4 倍");
-        check(Math.Abs(MapCanvasMath.ZoomAt(baseView, 0.001, 400, 300, ViewWidth, ViewHeight, MapSize).Zoom - MapView.MinZoom) < 1e-9,
-            "缩放下限夹到 0.05 倍");
+        check(Math.Abs(MapCanvasMath.ZoomAt(baseView, 0.001, 400, 300, ViewWidth, ViewHeight, MapSize).Zoom - cover) < 1e-9,
+            $"缩放下限停在铺满视口的 {cover:0.####} 倍");
 
         // 6) 点位命中与画布外跳过
         var probeMarkers = new[]
@@ -183,9 +202,25 @@ internal static class MapConvertAssertions
               && Math.Abs(marker.X - 1024.5) < 1e-9 && Math.Abs(marker.Y - 2048.25) < 1e-9
               && Math.Abs(marker.WorldX - 12.5) < 1e-9 && Math.Abs(marker.WorldZ + 8.25) < 1e-9,
             "展示层用像素 x/y，同时保留米制 wx/wz");
-        check(layer.CategoryPath(marker!) == "星脉传送点·主城",
-            $"分类层级名（{layer.CategoryPath(marker!)}）");
+        check(layer.CategoryPath(marker!) == "星脉传送点·主城·主城门",
+            $"分类层级名落到第三级（{layer.CategoryPath(marker!)}）");
+        check(marker!.Item == 111 && layer.CategoryOf(1)!.Subs[0].Items.Count == 1,
+            "细项（it）从 categories.json 的 items 读进来并往返保留");
         check(marker!.Icon == "i1", $"展示层保留点位图标名（{marker.Icon}）");
+
+        // 9b) 内置路线：源 routes.json 压平成本地清单，点位 id 转字符串且只留本地存在的
+        var routesJson = JsonNode.Parse(File.ReadAllText(Path.Combine(outA, MapRoutes.FileName)))!["routes"]!.AsArray();
+        var seg = routesJson[0]!["maps"]!["100"]!["segs"]!.AsArray()[0]!;
+        check(a.Routes.Routes == 1 && routesJson[0]!["name"]!.GetValue<string>() == "全图采集"
+              && seg["order"]!.AsArray().Select(n => n!.GetValue<string>()).SequenceEqual(new[] { "290077", "290078" })
+              && !((JsonObject)seg).ContainsKey("start")
+              && seg["name"]!.GetValue<string>() == "路段 1",
+            $"内置路线压成段顺序（{a.Routes.Summary}）");
+        var routeMap = routesJson[0]!["maps"]!["100"]!;
+        check(routeMap["markers"]!.AsArray().Select(n => n!.GetValue<string>()).SequenceEqual(new[] { "290077", "290078" })
+              && routeMap["starvein"]!.AsArray()[0]!.GetValue<string>() == "290083",
+            "路线点位集合与星脉节点按本地展示层 id 过滤");
+        check(!((JsonObject)routesJson[0]!["maps"]!).ContainsKey("200"), "没有路段的图不进路线清单");
 
         var waypoints = layer.Filter(1, null).ToArray();
         check(waypoints.Length == 2 && waypoints.All(m => m.Id is "290077" or "290083"),
@@ -357,7 +392,7 @@ internal static class MapConvertAssertions
         Write(Path.Combine(source, "categories.json"), """
             [
               { "id": 1, "name": "星脉传送点", "icon": "c1", "subcategories": [
-                { "id": 11, "name": "主城", "icon": "s11" },
+                { "id": 11, "name": "主城", "icon": "s11", "items": [ { "id": 111, "name": "主城门", "icon": "i111" } ] },
                 { "id": 12, "name": "野外", "icon": "s12" } ] },
               { "id": 3, "name": "首领强敌", "icon": "c3", "subcategories": [] },
               { "id": 16, "name": "宝箱", "icon": "c16" }
@@ -366,7 +401,7 @@ internal static class MapConvertAssertions
 
         Write(Path.Combine(source, "100.json"), """
             [
-              { "id": 290077, "t": 1, "sub": 11, "n": "星脉一号", "x": 1024.5, "y": 2048.25, "wx": 12.5, "wz": -8.25, "icon": "i1", "d": "备注一", "sid": "s1" },
+              { "id": 290077, "t": 1, "sub": 11, "it": 111, "n": "星脉一号", "x": 1024.5, "y": 2048.25, "wx": 12.5, "wz": -8.25, "icon": "i1", "d": "备注一", "sid": "s1" },
               { "id": 290078, "t": 3, "n": "首领二号", "x": 3000, "y": 100, "wx": 100.5, "wz": 200.75, "icon": "i2" },
               { "id": 290079, "t": 4, "n": "宝箱三号", "x": 10, "y": 20, "wx": 1.5, "wz": 2.5, "sid": "s3" },
               { "id": 290080, "t": 16, "n": "宝箱四号", "x": 30, "y": 40, "wx": 3.5, "wz": 4.5 },
@@ -374,6 +409,18 @@ internal static class MapConvertAssertions
               { "id": 290082, "t": 10, "n": "采集六号", "x": 70, "y": 80, "wx": 7.5, "wz": 8.5 },
               { "id": 290083, "t": 1, "sub": 11, "n": "星脉七号", "x": 90, "y": 100, "wx": 9.5, "wz": 10.5, "sid": "s7" },
               { "id": 290084, "t": 2, "n": "", "x": 110, "y": 120, "wx": 11.5, "wz": 12.5 }
+            ]
+            """);
+
+        Write(Path.Combine(source, "routes.json"), """
+            [
+              { "key": "all/100001", "name": "全图采集", "color": "#7fb8ff", "icon": "tex_c1", "desc": "夹具路线",
+                "count": 2, "counts": { "100": 2 },
+                "markers": { "100": [ 290077, 290078, 290999 ] },
+                "segs": { "100": [
+                  { "region": "0", "name": "路段 1", "color": "#7fb8ff", "markerIds": [ 290077 ],
+                    "order": [ 290077, 290078 ], "start": 290077, "vias": [], "lines": [], "dashed": false } ] },
+                "starvein": { "100": [ { "region": "starvein", "name": "星脉", "color": "#c9a86e", "markerIds": [ 290083 ], "order": [] } ] } }
             ]
             """);
 

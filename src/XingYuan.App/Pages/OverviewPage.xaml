@@ -64,13 +64,13 @@
                                 <StackPanel Orientation="Horizontal">
                                     <Border Background="{StaticResource NightChipBrush}"
                                             BorderBrush="{StaticResource NightChipBorderBrush}" BorderThickness="1"
-                                            CornerRadius="999" Padding="9,3" VerticalAlignment="Center">
+                                            CornerRadius="{StaticResource PillCornerRadius}" Padding="9,3" VerticalAlignment="Center">
                                         <TextBlock x:Name="HeroEyebrowText" Style="{StaticResource HeroEyebrow}" />
                                     </Border>
                                     <!-- 运行态那行提示：文案由代码后置按服务状态刷新 -->
                                     <Border Background="{StaticResource NightChipBrush}"
                                             BorderBrush="{StaticResource NightChipBorderBrush}" BorderThickness="1"
-                                            CornerRadius="999" Padding="9,3" Margin="8,0,0,0" MaxWidth="380"
+                                            CornerRadius="{StaticResource PillCornerRadius}" Padding="9,3" Margin="8,0,0,0" MaxWidth="380"
                                             VerticalAlignment="Center">
                                         <TextBlock x:Name="HintText" FontSize="10.5" TextTrimming="CharacterEllipsis"
                                                    Foreground="{StaticResource OnNightDimBrush}"

@@ -42,22 +42,18 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- 拖动区：整条顶栏都能拖窗口，控件自己吃掉鼠标 -->
-                <Border x:Name="TitleDrag" Grid.ColumnSpan="7" Background="Transparent"
+                <Border x:Name="TitleDrag" Grid.ColumnSpan="5" Background="Transparent"
                         MouseLeftButtonDown="OnTitleDragMouseDown" />
 
                 <!-- 星形徽标 + 应用名 + 「蓝色星原：旅谣」副标题 + 金色「内部预览版」角标 -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                    <Border Width="34" Height="34" CornerRadius="11"
-                            Background="{StaticResource AccentGradient}"
-                            BorderBrush="{StaticResource BadgeBorderBrush}" BorderThickness="1">
+                    <Border Style="{StaticResource BrandTile}">
                         <Path Data="{StaticResource IconStar}" Width="18" Height="18" Stretch="Uniform"
                               Fill="{StaticResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -70,44 +66,43 @@
                     </Border>
                 </StackPanel>
 
-                <!-- 游戏窗口状态：圆点 + 文字（颜色只是辅助，文字始终可读）。两枚胶囊紧跟应用名左聚，和设计图一致。 -->
-                <Border Grid.Column="1" Style="{StaticResource PillBorder}" VerticalAlignment="Center" Margin="18,0,0,0">
+                <!-- 游戏窗口合并胶囊（对齐 ok-ap）：圆点 + 进程名/状态 + 采集方式短标签 + ∨。
+                     点击弹出设置浮层（窗口选择 / 截图方式 / 交互方式 / 标记框 / 工具行）。 -->
+                <Button x:Name="GameWindowButton" Grid.Column="1" Style="{StaticResource TopPillButton}"
+                        VerticalAlignment="Center" Margin="18,0,0,0" Click="OnGameWindowButtonClicked"
+                        ToolTip="游戏窗口 · 采集方式">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="GameDot" Width="7" Height="7" VerticalAlignment="Center"
                                  Fill="{StaticResource FaintBrush}" />
                         <TextBlock x:Name="GameText" Text="游戏窗口 未找到" Margin="7,0,0,0" VerticalAlignment="Center"
                                    FontSize="11.5" Foreground="{StaticResource DimBrush}" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 采集方式：任务运行中只读（方案 9） -->
-                <Border Grid.Column="2" Style="{StaticResource PillBorder}" VerticalAlignment="Center" Margin="10,0,0,0">
-                    <TextBlock x:Name="ModeText" Text="采集方式 --" FontSize="11.5" Foreground="{StaticResource DimBrush}" />
-                </Border>
-
-                <!-- 紧急停止：红色紧凑钮，任何页面都一键可及；服务未启动时禁用。F10 小徽章是快捷键提示。 -->
-                <Button x:Name="EmergencyStopButton" Grid.Column="4" Style="{StaticResource DangerButtonCompact}"
-                        VerticalAlignment="Center" Margin="0,0,8,0" Click="OnEmergencyStopClicked">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="EmergencyStopText" Text="紧急停止" VerticalAlignment="Center" />
-                        <Border Background="{StaticResource NightChipBrush}" CornerRadius="6" Padding="5,0"
+                        <Border Background="{StaticResource AccentTintBrush}" CornerRadius="{StaticResource PillCornerRadius}"
+                                Padding="{StaticResource PillPadding}"
                                 Margin="7,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="F10" FontSize="10" Foreground="{StaticResource OnNightBrush}" />
+                            <TextBlock x:Name="ModeText" Text="采集方式 --" FontSize="10" Foreground="{StaticResource Accent2Brush}" />
+                        </Border>
+                        <Path Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform"
+                              Fill="{StaticResource FaintBrush}" Margin="7,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <!-- 唯一主按钮（合并「启动游戏」+「启动服务」，对齐 ok-ap 的单钮）：文案随状态换——
+                     没起服务 → 启动游戏（已在运行就切前台）并顺手拉起服务；任务在跑 → 暂停 / 继续；
+                     服务空闲 → 重启服务（改过截图方式或窗口选择后用它生效）。
+                     停当前任务靠同一按钮的「暂停」与 F10 热键，不再单设紧急停止钮。 -->
+                <Button x:Name="ServiceButton" Grid.Column="3" Style="{StaticResource PrimaryButton}"
+                        VerticalAlignment="Center" Margin="10,0,10,0" Click="OnTopActionClicked">
+                    <StackPanel Orientation="Horizontal">
+                        <Path x:Name="ServiceButtonIcon" Data="{StaticResource IconPower}" Width="13" Height="13"
+                              Stretch="Uniform" Fill="{StaticResource OnAccentBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ServiceButtonText" Text="启动游戏" Margin="7,0,0,0" VerticalAlignment="Center" />
+                        <Border x:Name="ServiceKeyBadge" Style="{StaticResource KeyCap}" Margin="7,0,0,0">
+                            <TextBlock Style="{StaticResource KeyCapText}" Text="F9" />
                         </Border>
                     </StackPanel>
                 </Button>
 
-                <!-- 主按钮：启动 / 重启服务。急停已单独成钮，这里不再夹带 F10 徽章。 -->
-                <Button x:Name="ServiceButton" Grid.Column="5" Style="{StaticResource PrimaryButton}"
-                        VerticalAlignment="Center" Margin="0,0,10,0" Click="OnServiceButtonClicked">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Data="{StaticResource IconRefresh}" Width="13" Height="13" Stretch="Uniform"
-                              Fill="{StaticResource OnAccentBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="ServiceButtonText" Text="启动服务" Margin="7,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-
-                <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
+                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
                     <Button x:Name="MinButton" Style="{StaticResource WindowButton}" Click="OnMinButtonClicked" ToolTip="最小化">
                         <Path Data="{StaticResource IconMin}" Width="14" Height="14" Stretch="Uniform" Fill="{StaticResource DimBrush}" />
                     </Button>
@@ -221,5 +216,156 @@
                            Text="快捷键：紧急停止 F10 · 清空日志 Ctrl+L · 导出诊断包 Ctrl+E · 回总览 Ctrl+G" />
             </Grid>
         </Border>
+
+        <!-- 游戏窗口弹层：顶栏合并胶囊（游戏窗口 + 采集方式）的下拉面板，交互对齐 ok-ap。
+             窗口枚举、截图、启动游戏都在 App 侧本地做；窗口选择通过 SetGameWindow 交给 Worker，
+             截图方式四选与设置页共用同一份本地设置（Settings.CaptureMode）。 -->
+        <Popup x:Name="GameWindowPopup" PlacementTarget="{Binding ElementName=GameWindowButton}"
+               Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+               Opened="OnGamePopupOpened" Closed="OnGamePopupClosed">
+            <Border Style="{StaticResource PopupCard}" Width="400">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 标题行：游戏窗口 + 状态徽章 + 关闭 -->
+                    <Grid Grid.Row="0" Margin="16,12,12,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="游戏窗口" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                            <Border x:Name="GamePopupStateBadge" Background="{StaticResource BadgeBgBrush}"
+                                    BorderBrush="{StaticResource BadgeBorderBrush}" BorderThickness="1"
+                                    CornerRadius="{StaticResource PillCornerRadius}"
+                                    Padding="{StaticResource PillPadding}" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="GamePopupStateText" Text="已断开" FontSize="10" Foreground="{StaticResource DimBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <Button Style="{StaticResource WindowButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Click="OnGamePopupCloseClicked" ToolTip="关闭">
+                            <Path Data="{StaticResource IconClose}" Width="12" Height="12" Stretch="Uniform" Fill="{StaticResource DimBrush}" />
+                        </Button>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" MaxHeight="520" VerticalScrollBarVisibility="Auto" Margin="16,0">
+                        <StackPanel>
+                            <!-- 游戏窗口下拉 + 刷新 -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="GameWindowCombo" Grid.Column="0" FontSize="12" Margin="0,10,8,0"
+                                          SelectionChanged="OnGameWindowComboSelectionChanged" />
+                                <Button Grid.Column="1" Style="{StaticResource WindowButton}" Margin="0,10,0,0"
+                                        Click="OnGamePopupRefreshClicked" ToolTip="重新枚举游戏窗口">
+                                    <Path Data="{StaticResource IconRefresh}" Width="14" Height="14" Stretch="Uniform" Fill="{StaticResource DimBrush}" />
+                                </Button>
+                            </Grid>
+
+                            <!-- 进程名提示 + 截图 -->
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="GamePopupProcessHint" Text="AzurPromilia.exe, AZUPRO_JP.exe"
+                                           FontSize="10.5" Foreground="{StaticResource FaintBrush}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <Button Grid.Column="1" Style="{StaticResource WindowButton}" Click="OnGamePopupScreenshotClicked"
+                                        ToolTip="截取游戏窗口画面，保存到 screenshots 目录">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconCamera}" Width="13" Height="13" Stretch="Uniform"
+                                              Fill="{StaticResource DimBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="截图" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11.5" Foreground="{StaticResource DimBrush}" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <TextBlock Style="{StaticResource GroupLabel}" Margin="0,14,0,0" Text="截图方式" />
+                            <RadioButton x:Name="GameModeWgc" Style="{StaticResource CaptureOptionCard}" GroupName="GameCaptureMode"
+                                         Tag="Wgc" Checked="OnGameCaptureModeChecked" Margin="0,6,0,0">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="WGC" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                    <TextBlock Text="速度快，系统级窗口采集（Windows Graphics Capture）。推荐。"
+                                               FontSize="10.5" Foreground="{StaticResource FaintBrush}" Margin="0,1,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="GameModeForegroundBitBlt" Style="{StaticResource CaptureOptionCard}" GroupName="GameCaptureMode"
+                                         Tag="ForegroundBitBlt" Checked="OnGameCaptureModeChecked" Margin="0,6,0,0">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="ForegroundBitBlt" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                    <TextBlock Text="仅前台时抓屏；窗口失焦或被遮挡时不出帧，兼容独占全屏。"
+                                               FontSize="10.5" Foreground="{StaticResource FaintBrush}" Margin="0,1,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="GameModeBitBlt" Style="{StaticResource CaptureOptionCard}" GroupName="GameCaptureMode"
+                                         Tag="BitBlt" Checked="OnGameCaptureModeChecked" Margin="0,6,0,0">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="BitBlt" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                    <TextBlock Text="最快，兼容性最差；窗口被遮挡时会抓到遮挡物。"
+                                               FontSize="10.5" Foreground="{StaticResource FaintBrush}" Margin="0,1,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="GameModeRenderFull" Style="{StaticResource CaptureOptionCard}" GroupName="GameCaptureMode"
+                                         Tag="BitBltRenderFull" Checked="OnGameCaptureModeChecked" Margin="0,6,0,0">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="BitBlt_RenderFull" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                    <TextBlock Text="慢，兼容性最好；被遮挡也能让窗口自己重绘出内容。"
+                                               FontSize="10.5" Foreground="{StaticResource FaintBrush}" Margin="0,1,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </RadioButton>
+
+                            <TextBlock Style="{StaticResource GroupLabel}" Margin="0,14,0,0" Text="选择交互方式" />
+                            <RadioButton Style="{StaticResource CaptureOptionCard}" GroupName="GameInteractionMode"
+                                         IsChecked="True" Margin="0,6,0,0" ToolTip="键盘鼠标经 SendInput 注入游戏（当前唯一后端）">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="GameInteraction" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                    <TextBlock Text="键盘鼠标经 SendInput 注入游戏（当前唯一后端）。"
+                                               FontSize="10.5" Foreground="{StaticResource FaintBrush}" Margin="0,1,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- 启用标记框：与快捷键 Ctrl+G 同一条覆盖层链路 -->
+                            <Grid Margin="0,14,0,2">
+                                <TextBlock Text="启用标记框" FontSize="12" Foreground="{StaticResource InkBrush}" VerticalAlignment="Center" />
+                                <ToggleButton x:Name="GameOverlayToggle" Style="{StaticResource SwitchStyle}" HorizontalAlignment="Right"
+                                              Click="OnGameOverlayToggleClicked" ToolTip="屏幕指引覆盖层（与快捷键 Ctrl+G 相同）" />
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- 底部工具行：导出日志 / 打开文件夹 / 查看日志 / OCR（未接入，禁用） -->
+                    <Border Grid.Row="2" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="16,9">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource LinkButton}" Click="OnGamePopupExportClicked" ToolTip="导出诊断包（含日志与截图索引）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="导出日志" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource LinkButton}" Margin="6,0,0,0" Click="OnGamePopupOpenFolderClicked" ToolTip="打开数据目录">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource IconFolder}" Width="12" Height="12" Stretch="Uniform" Fill="{StaticResource FaintBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Text="打开文件夹" Margin="5,0,0,0" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource LinkButton}" Margin="6,0,0,0" Click="OnGamePopupViewLogClicked" ToolTip="打开总览页的日志卡">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource IconDoc}" Width="12" Height="12" Stretch="Uniform" Fill="{StaticResource FaintBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Text="查看日志" Margin="5,0,0,0" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource LinkButton}" Margin="6,0,0,0" IsEnabled="False" ToolTip="OCR 识别尚未接入">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="T" FontWeight="Bold" FontFamily="{StaticResource MonoFont}" VerticalAlignment="Center" />
+                                    <TextBlock Text="OCR" Margin="5,0,0,0" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Popup>
     </Grid>
 </Window>

@@ -460,7 +460,7 @@ public partial class MainWindow
         var tail = colon > 0 ? text[(colon + 1)..] : string.Empty;
         return head switch
         {
-            "service-not-started" => "服务没在跑，先点「启动服务」",
+            "service-not-started" => "服务没在跑，先点顶栏主按钮",
             "history-summary-timeout" or "history-query-timeout" or "history-stage-timeout"
                 or "history-commit-timeout" or "history-revoke-timeout" => "服务没有回话（超时），这次结果未知",
             "history-summary-empty" or "history-query-empty" => "服务没回数据",

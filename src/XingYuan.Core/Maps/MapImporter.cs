@@ -195,6 +195,30 @@ public static class MapImporter
             throw new MapSourceException("package-drift", path, "地图标识与发布清单不一致");
         return package;
     }
+    /// <summary>读清单里的地区中文名；清单缺失或损坏时返回空表，界面回退显示编号。</summary>
+    public static IReadOnlyDictionary<string, string> ReadMapNames(string outputRoot)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var path = Path.Combine(outputRoot, ManifestFileName);
+        if (!File.Exists(path)) return names;
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(path))?["maps"] is not JsonArray maps) return names;
+            foreach (var entry in maps.OfType<JsonObject>())
+            {
+                if (entry["map"]?.GetValue<string>() is not { Length: > 0 } id) continue;
+                // 名字缺失不当作错误：回退成编号，至少还能选图
+                names[id] = entry["name"]?.GetValue<string>() is { Length: > 0 } name ? name : id;
+            }
+        }
+        catch (JsonException)
+        {
+            // 显示用数据，损坏就退回编号，别让地图页因为读不到名字而打不开
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+        return names;
+    }
+
 
     /// <summary>从产物目录读回一张图。</summary>
     public static MapPackage Load(string outputRoot, string mapId)

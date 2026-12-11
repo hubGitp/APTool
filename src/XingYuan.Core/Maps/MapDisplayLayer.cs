@@ -7,11 +7,13 @@ using System.Text.Json.Nodes;
 namespace XingYuan.Core.Maps;
 
 /// <summary>展示层分类（含一层子分类）。只用来筛点和显示，不参与传送判定。</summary>
+/// <summary>展示层分类（三层：分类 → 子分类 → 细项）。只用来筛点和显示，不参与传送判定。</summary>
 public sealed record MapDisplayCategory(
     int Id,
     string Name,
     string? Icon,
-    IReadOnlyList<MapDisplayCategory> Subs)
+    IReadOnlyList<MapDisplayCategory> Subs,
+    IReadOnlyList<MapDisplayCategory> Items)
 {
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Id} {Name} ({Subs.Count})");
 }
@@ -33,7 +35,8 @@ public sealed record MapDisplayMarker(
     string? Icon = null,
     string? Note = null,
     string? Sid = null,
-    double? Wy = null)
+    double? Wy = null,
+    int Item = 0)
 {
     /// <summary>名称或 id 是否命中关键词（空关键词一律命中）。</summary>
     public bool Matches(string? query) =>
@@ -64,7 +67,7 @@ public sealed record MapDisplayLayer(
 
     public MapDisplayCategory? CategoryOf(int id) => Categories.FirstOrDefault(c => c.Id == id);
 
-    /// <summary>「分类·子分类」这样的层级名，缺失时退回分类名或空串。</summary>
+    /// <summary>「分类·子分类·细项」这样的层级名，缺失时逐级退回。</summary>
     public string CategoryPath(MapDisplayMarker marker)
     {
         var category = CategoryOf(marker.Category);
@@ -74,7 +77,13 @@ public sealed record MapDisplayLayer(
         }
 
         var sub = category.Subs.FirstOrDefault(s => s.Id == marker.Sub);
-        return sub is null ? category.Name : $"{category.Name}·{sub.Name}";
+        if (sub is null)
+        {
+            return category.Name;
+        }
+
+        var leaf = sub.Items.FirstOrDefault(i => i.Id == marker.Item);
+        return leaf is null ? $"{category.Name}·{sub.Name}" : $"{category.Name}·{sub.Name}·{leaf.Name}";
     }
 
     /// <summary>按分类（null = 全部）与关键词筛点；顺序保持入库顺序，不重排。</summary>
@@ -112,6 +121,11 @@ public sealed record MapDisplayLayer(
                 ["wx"] = MapPackage.Round(marker.WorldX),
                 ["wz"] = MapPackage.Round(marker.WorldZ),
             };
+
+            if (marker.Item > 0)
+            {
+                node["it"] = marker.Item;
+            }
             if (!string.IsNullOrEmpty(marker.Icon))
             {
                 node["icon"] = marker.Icon;
@@ -141,7 +155,19 @@ public sealed record MapDisplayLayer(
             var subs = new JsonArray();
             foreach (var sub in category.Subs)
             {
-                subs.Add(new JsonObject { ["id"] = sub.Id, ["name"] = sub.Name, ["icon"] = sub.Icon });
+                var subNode = new JsonObject { ["id"] = sub.Id, ["name"] = sub.Name, ["icon"] = sub.Icon };
+                if (sub.Items.Count > 0)
+                {
+                    var leaves = new JsonArray();
+                    foreach (var leaf in sub.Items)
+                    {
+                        leaves.Add(new JsonObject { ["id"] = leaf.Id, ["name"] = leaf.Name, ["icon"] = leaf.Icon });
+                    }
+
+                    subNode["items"] = leaves;
+                }
+
+                subs.Add(subNode);
             }
 
             categories.Add(new JsonObject
@@ -224,15 +250,28 @@ public sealed record MapDisplayLayer(
                     throw new MapSourceException("bad-json", origin, "subs 里有非对象项");
                 }
 
+                var leaves = new List<MapDisplayCategory>();
+                foreach (var leafItem in ReadOptionalArray(sub, "items", origin))
+                {
+                    if (leafItem is not JsonObject leaf)
+                    {
+                        throw new MapSourceException("bad-json", origin, "items 里有非对象项");
+                    }
+
+                    leaves.Add(new MapDisplayCategory(
+                        ReadInt(leaf, "id", origin), ReadString(leaf, "name", origin), ReadOptionalString(leaf, "icon"), [], []));
+                }
+
                 subs.Add(new MapDisplayCategory(
-                    ReadInt(sub, "id", origin), ReadString(sub, "name", origin), ReadOptionalString(sub, "icon"), []));
+                    ReadInt(sub, "id", origin), ReadString(sub, "name", origin), ReadOptionalString(sub, "icon"), [], leaves));
             }
 
             categories.Add(new MapDisplayCategory(
                 ReadInt(category, "id", origin),
                 ReadString(category, "name", origin),
                 ReadOptionalString(category, "icon"),
-                subs));
+                subs,
+                []));
         }
 
         var markers = new List<MapDisplayMarker>();
@@ -255,7 +294,8 @@ public sealed record MapDisplayLayer(
                 ReadOptionalString(marker, "icon"),
                 ReadOptionalString(marker, "note"),
                 ReadOptionalString(marker, "sid"),
-                ReadOptionalDouble(marker, "wy")));
+                ReadOptionalDouble(marker, "wy"),
+                marker["it"] is null ? 0 : ReadInt(marker, "it", origin)));
         }
 
         return new MapDisplayLayer(mapId, name, size, tiles is { IsValid: true } ? tiles : null, categories, markers);
@@ -263,6 +303,10 @@ public sealed record MapDisplayLayer(
 
     private static JsonArray ReadArray(JsonObject obj, string key, string origin) =>
         obj[key] as JsonArray ?? throw new MapSourceException("bad-json", origin, $"{key} 不是数组");
+
+    /// <summary>可选数组：缺字段当空表，写了但不是数组才算坏数据。</summary>
+    private static JsonArray ReadOptionalArray(JsonObject obj, string key, string origin) =>
+        obj[key] is null ? [] : obj[key] as JsonArray ?? throw new MapSourceException("bad-json", origin, $"{key} 不是数组");
 
     private static string ReadString(JsonObject obj, string key, string origin) =>
         ReadOptionalString(obj, key) ?? throw new MapSourceException("bad-json", origin, $"缺 {key}");

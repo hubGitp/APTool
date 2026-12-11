@@ -9,8 +9,8 @@ using XingYuan.Worker.Native;
 namespace XingYuan.Worker;
 
 /// <summary>
-/// GDI BitBlt 采集：兜底路径。
-/// 优点：独占全屏、老系统、WGC 不支持时仍能抓；缺点：被遮挡时抓到的是遮挡物，且必须走 CPU 回读。
+/// GDI 族采集（BitBlt / ForegroundBitBlt / BitBltRenderFull）：兜底路径。
+/// 屏幕拷贝：独占全屏、老系统、WGC 不支持时仍能抓，但被遮挡时抓到遮挡物；PrintWindow 变体被遮挡也能拿到窗口内容。
 /// 实现要点（相对 Phase 0 首版的修正）：
 /// 1. 用 <c>CreateDIBSection</c> 直接拿到像素指针，不再对“已选入 DC 的位图”调用 GetDIBits（那是未定义行为）；
 /// 2. DC 与 DIB 按尺寸缓存，只在窗口客户区变化时重建，消除每帧 30 次的 GDI 对象创建；
@@ -41,7 +41,9 @@ internal sealed class BitBltFrameSource : IFrameSource
     private long _fpsFrames;
     private CaptureFailure _lastFailure = CaptureFailure.None;
 
-    public CaptureMode Mode => CaptureMode.BitBlt;
+    private CaptureMode _mode = CaptureMode.BitBlt;
+
+    public CaptureMode Mode => _mode;
 
     public RectI ClientRect => _clientRect;
 
@@ -51,6 +53,10 @@ internal sealed class BitBltFrameSource : IFrameSource
     public bool TryStart(nint windowHandle, CaptureOptions options, out CaptureFailure failure)
     {
         _hwnd = windowHandle;
+        // 控制器负责把 GDI 族模式归一化后传入；此处防御性兜底为普通 BitBlt。
+        _mode = options.Mode is CaptureMode.BitBlt or CaptureMode.ForegroundBitBlt or CaptureMode.BitBltRenderFull
+            ? options.Mode
+            : CaptureMode.BitBlt;
         Volatile.Write(ref _optionsRef, options);
         if (!Win32.IsWindow(windowHandle))
         {
@@ -93,7 +99,7 @@ internal sealed class BitBltFrameSource : IFrameSource
     public bool ApplyOptions(CaptureOptions options)
     {
         if (!_running) return false;
-        if (options.Mode != CaptureMode.BitBlt) return false; // 模式变了要换实现，交给 WorkerHost
+        if (options.Mode != _mode) return false; // 模式变了要换实现，交给 WorkerHost
 
         // record 引用赋值是原子的；采集线程每轮从字段重新读，不会读到半新半旧的组合。
         Volatile.Write(ref _optionsRef, options);
@@ -125,7 +131,7 @@ internal sealed class BitBltFrameSource : IFrameSource
         Interlocked.Read(ref _dropped) + _pool.DroppedFrames,
         Clock.AgeMs(_lastFrameTickAt),
         _copyMs,
-        CaptureMode.BitBlt,
+        _mode,
         _lastFailure);
 
     private long _lastFrameTickAt;
@@ -200,6 +206,20 @@ internal sealed class BitBltFrameSource : IFrameSource
         if (bounds.IsEmpty)
         {
             _lastFailure = CaptureFailure.GeometryChanged;
+            return;
+        }
+
+        // 前台变体：窗口不在前台就不出帧（不发布，消费方按帧龄判定画面不新鲜）。
+        if (_mode == CaptureMode.ForegroundBitBlt && Win32.GetForegroundWindow() != _hwnd)
+        {
+            _lastFailure = CaptureFailure.NotForeground;
+            return;
+        }
+
+        // PrintWindow 变体：窗口自己渲染进内存 DC，被遮挡也能拿到内容。
+        if (_mode == CaptureMode.BitBltRenderFull)
+        {
+            GrabRenderFull(bounds);
             return;
         }
 
@@ -342,10 +362,78 @@ internal sealed class BitBltFrameSource : IFrameSource
         _cachedHeight = 0;
     }
 
+    /// <summary>
+    /// PrintWindow(PW_CLIENTONLY|PW_RENDERFULLCONTENT) 路径：窗口自己渲染进内存 DC，
+    /// 被遮挡也能拿到内容（兼容性最好），代价是整窗口重绘 + 每帧行拷贝，帧率上限低于屏幕拷贝。
+    /// </summary>
+    private void GrabRenderFull(RectI bounds)
+    {
+        if (!EnsureGdi(_clientRect.Width, _clientRect.Height))
+        {
+            _lastFailure = CaptureFailure.Timeout;
+            return;
+        }
+
+        if (!PrintWindowNative.PrintWindow(_hwnd, _memDc, PrintWindowNative.PwClientOnly | PrintWindowNative.PwRenderFullContent))
+        {
+            _lastFailure = CaptureFailure.Timeout;
+            return;
+        }
+
+        var width = bounds.Width;
+        var height = bounds.Height;
+        var dstStride = width * 4;
+        var fullStride = _clientRect.Width * 4;
+        var target = _pool.Rent(dstStride * height);
+        if (target is null)
+        {
+            Interlocked.Increment(ref _dropped);
+            return;
+        }
+
+        unsafe
+        {
+            fixed (byte* destination = target.Pixels)
+            {
+                var source = (byte*)_bits + bounds.Y * fullStride + bounds.X * 4;
+                for (var y = 0; y < height; y++)
+                {
+                    Buffer.MemoryCopy(source + (long)y * fullStride, destination + y * dstStride, dstStride, dstStride);
+                }
+            }
+        }
+
+        // 与屏幕拷贝路径同一坐标约定：帧内 0,0 = 客户区原点 + ROI 偏移。
+        var frameRect = new RectI(_clientRect.X + bounds.X, _clientRect.Y + bounds.Y, width, height);
+        _pool.Publish(target, new FrameMeta(
+            0,
+            Clock.NowTicks(),
+            frameRect,
+            width,
+            height,
+            dstStride,
+            PixelFormat.Bgra32));
+
+        Interlocked.Increment(ref _frames);
+        _lastFrameTickAt = Clock.NowTicks();
+        _lastFailure = CaptureFailure.None;
+    }
+
     public void Dispose()
     {
         Stop();
         _pool.Dispose();
     }
+}
+
+/// <summary>PrintWindow P/Invoke：让窗口把自己重绘进内存 DC（GDI 族 RenderFull 变体专用）。</summary>
+internal static class PrintWindowNative
+{
+    public const uint PwClientOnly = 0x1;
+    public const uint PwRenderFullContent = 0x2;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PrintWindow(nint hwnd, nint hdcBlt, uint flags);
 }
 

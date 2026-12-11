@@ -6,13 +6,14 @@
 # gitignored. Builds and publishes carry -Out into the app output folder, so a
 # packaged app starts with maps already available.
 #
-# Body is ASCII on purpose: Windows PowerShell 5.1 reads .ps1 as ANSI.
-
+# 外部数据目录一律按「相对本仓库」书写（仓库同级目录），脚本运行时先 Set-Location 到仓库根，
+# 所以下面的默认值落到 <仓库上级>\星原地图助手\...，不写机器绝对路径。
+# 默认值含中文：本文件必须存成 UTF-8 with BOM，否则 PowerShell 5.1 按 ANSI 读成乱码。
 [CmdletBinding()]
 param(
-    [string]$Source = 'D:\星原地图助手\maps',
+    [string]$Source = '..\星原地图助手\maps',
     [string]$Out = 'data\map\import',
-    [string]$Site = 'D:\星原地图助手\sync\mapdata.json',
+    [string]$Site = '..\星原地图助手\sync\mapdata.json',
     [string]$Only = '',
     [switch]$NoTiles,
     [switch]$NoBuild

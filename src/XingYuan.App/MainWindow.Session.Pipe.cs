@@ -19,18 +19,15 @@ public partial class MainWindow
     {
         if (_worker is { HasExited: false }) return;
 
-        // 发布包里 Worker 单独放 worker\ 子目录（自包含，免和 App 的 runtime 文件打架）；
-        // 开发态则和 App 同目录。两处都找一遍。
-        var candidates = new[]
-        {
-            Path.Combine(AppContext.BaseDirectory, "worker", "XingYuan.Worker.exe"),
-            Path.Combine(AppContext.BaseDirectory, "XingYuan.Worker.exe"),
-        };
+        // 发布包的布局是发布根下三个同级目录：app\（界面自己）、worker\、updater\。Worker 在发布根的 worker\ 里；
+        // 旧包（App 在根目录）与开发态则与 App 同级或同目录。候选顺序统一由 InstallLayout 给，别在这里再抄一份。
+        var candidates = InstallLayout.WorkerCandidates(AppContext.BaseDirectory);
         var exe = candidates.FirstOrDefault(File.Exists);
         if (exe is null)
         {
             throw new FileNotFoundException(
-                "找不到 XingYuan.Worker.exe（worker\\ 或同级目录）。请先 build，或运行 scripts\\publish-selfcontained.ps1", candidates[0]);
+                $"找不到 {InstallLayout.WorkerExeName}（发布根 worker\\ 或同级目录）。请先 build，或运行 scripts\\publish-selfcontained.ps1",
+                candidates[0]);
         }
 
         _worker = Process.Start(new ProcessStartInfo(exe)

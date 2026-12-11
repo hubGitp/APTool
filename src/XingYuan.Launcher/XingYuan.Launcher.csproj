@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>XingYuan.Launcher</RootNamespace>
+    <!-- 发布名就是用户点的那个入口：发布根下的 APTool.exe -->
+    <AssemblyName>APTool</AssemblyName>
+    <!-- 图标与主界面共用 App 的一份（单一来源，改 Assets\app.ico 即可），台面上 APTool.exe 与 app\XingYuan.App.exe 图标一致 -->
+    <ApplicationIcon>..\XingYuan.App\Assets\app.ico</ApplicationIcon>
+    <UseWPF>false</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <!-- 它只负责拉起 app\XingYuan.App.exe，自己必须小：单文件 + 裁剪，别把整份运行时搬进发布根 -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+</Project>

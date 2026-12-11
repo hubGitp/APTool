@@ -67,6 +67,7 @@ public partial class MapPage : UserControl
 
     /// <summary>清单文件名（<see cref="MapImporter.ManifestFileName"/>），列包时要跳过它。</summary>
     private static readonly string ManifestStem = Path.GetFileNameWithoutExtension(MapImporter.ManifestFileName);
+    private static readonly string RoutesStem = Path.GetFileNameWithoutExtension(MapRouteLibrary.FileName);
 
     // App 不引用 Worker 程序集，任务 id 只能写字面量；与 UiText.TaskName 里那一条同源。
     private const string TeleportTaskId = "teleport.go";
@@ -75,7 +76,7 @@ public partial class MapPage : UserControl
     private readonly List<PointRow> _rows = new();
     private MapPackage? _package;
     private MapDisplayLayer? _display;
-    private int? _categoryFilter;
+    private IReadOnlyList<MapBuiltinRoute> _routes = Array.Empty<MapBuiltinRoute>();
     private string _mapId = string.Empty;
     private string? _selectedPointId;
     private string _loadNote = string.Empty;
@@ -99,6 +100,10 @@ public partial class MapPage : UserControl
 
     // 重建胶囊时会把 IsChecked 一起设上，那会再触发 Checked 事件：用这个闸门挡住自己造成的假点击。
     private bool _buildingChips;
+    private IReadOnlyDictionary<string, string> _mapNames = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    // 改列表选中态时会再触发 SelectionChanged：用这个闸门挡住自己造成的假点击。
+    private bool _syncingSelection;
 
     public MapPage()
     {
@@ -110,7 +115,6 @@ public partial class MapPage : UserControl
         ReloadButton.Content = UiText.MapReload;
         PhaseTitleText.Text = UiText.MapPhaseTitle;
         PhaseHintText.Text = UiText.MapPhaseHint;
-        NoSelectionText.Text = UiText.MapNoSelection;
         GoButtonText.Text = UiText.MapGoHere;
         CanvasTitleText.Text = UiText.MapCanvasTitle;
         FitButton.Content = UiText.MapFit;
@@ -124,14 +128,19 @@ public partial class MapPage : UserControl
         TrackRouteButton.Content = UiText.MapTrackRouteStart;
         TrackConfirmButton.Content = UiText.MapTrackConfirmAction;
         RouteEditor.TrackRequested += OnRouteTrackRequested;
+        RouteEditor.LocateRequested += OnRouteLocateRequested;
+        RouteEditor.HighlightRequested += OnRouteHighlightRequested;
 
         // 画布只回报三件事：点了哪个点位、视野变了、瓦片缺了。
         MapCanvas.MarkerActivated += OnCanvasMarkerActivated;
         MapCanvas.ViewChanged += OnCanvasViewChanged;
+        // 图例/浮层那套交互（分类树、已探索、快捷设置、悬停提示）都在 MapPage.Legend.cs。
+        InitializeLegend();
         MapCanvas.TilesMissing += OnCanvasTilesMissing;
 
         ToolTipService.SetShowOnDisabled(GoButton, true);
         Loaded += OnLoaded;
+        IsVisibleChanged += OnVisibleChanged;
         Unloaded += OnUnloaded;
     }
 
@@ -178,6 +187,20 @@ public partial class MapPage : UserControl
             _host.AppStateChanged += OnAppStateChanged;
         }
 
+        EnsureLoaded();
+    }
+
+    /// <summary>
+    /// 本页在主窗口里常驻但默认 Collapsed，而 WPF 对 Collapsed 元素照样触发 Loaded：
+    /// 地图包与列表一律等真正切到本页（第一次可见）再加载，别在启动时占主线程。
+    /// </summary>
+    private void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsVisible) EnsureLoaded();
+    }
+
+    private void EnsureLoaded()
+    {
         if (_loaded)
         {
             RefreshState();
@@ -196,13 +219,14 @@ public partial class MapPage : UserControl
 
     // ===== 读地图包 =====
 
-    /// <summary>产物目录：有 <c>import/</c> 清单就读 import，否则读默认的 <c>data/map</c>。</summary>
     /// <summary>与诊断包共用同一处解析：import 有清单就用 import，否则用随包目录。</summary>
     private static string ResolveMapRoot() => MapRoots.Resolve(AppContext.BaseDirectory);
 
     private void Reload()
     {
         _icons.Clear();
+        _mapNames = MapImporter.ReadMapNames(MapRoot);
+        _routes = MapRouteLibrary.Load(MapRoot);
         var ids = ListMapIds();
         BuildPackagePanel(ids);
         if (ids.Count == 0)
@@ -225,6 +249,8 @@ public partial class MapPage : UserControl
                 .Select(Path.GetFileNameWithoutExtension)
                 .OfType<string>()
                 .Where(id => !string.Equals(id, ManifestStem, StringComparison.OrdinalIgnoreCase))
+                // routes.json 跟清单一样是附属产物，不是地图包：混进图签会冒出个「routes」。
+                .Where(id => !string.Equals(id, RoutesStem, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(id => id, StringComparer.Ordinal)
                 .ToList();
         }
@@ -248,7 +274,7 @@ public partial class MapPage : UserControl
             {
                 var chip = new ToggleButton
                 {
-                    Content = id,
+                    Content = _mapNames.TryGetValue(id, out var name) ? name : id,
                     Tag = id,
                     Style = (Style)FindResource("SegmentButton"),
                     IsChecked = string.Equals(id, _mapId, StringComparison.Ordinal),
@@ -327,6 +353,8 @@ public partial class MapPage : UserControl
         }
 
         BuildRows();
+        // 换图要连路线上下文一起换：内置路线按这张图过滤，坐标由本地展示层按 id 提供。
+        RouteEditor.SetContext(_display, MapRouteLibrary.ForMap(_routes, id));
     }
 
     /// <summary>校验失败：列表清空、画布退回空态、主按钮禁用，原因用中文说清楚（不显示后台原文）。</summary>
@@ -334,7 +362,6 @@ public partial class MapPage : UserControl
     {
         _package = null;
         _display = null;
-        _categoryFilter = null;
         _rows.Clear();
         _selectedPointId = null;
         BuildVerticalIndex();
@@ -346,6 +373,8 @@ public partial class MapPage : UserControl
         RenderDetail();
         RenderPhases();
         ShowReason(reason);
+        // 包读不出来就把路线面板一起清空：留着上一张图的路线会指到不存在的点位。
+        RouteEditor.SetContext(null, null);
     }
 
     private void UpdatePackageState()
@@ -360,7 +389,6 @@ public partial class MapPage : UserControl
     {
         _rows.Clear();
         _selectedPointId = null;
-        _categoryFilter = null;
         _display = LoadDisplay();
 
         if (_package is not null)
@@ -420,86 +448,26 @@ public partial class MapPage : UserControl
 
     private string Keyword => SearchBox.Text?.Trim() ?? string.Empty;
 
-    /// <summary>类型胶囊：只列这张图上真有点的分类，第一颗是「全部类型」。</summary>
+    /// <summary>
+    /// 分类树：一级分类带子分类，各自三态勾选（实现在 MapPage.Legend.cs）。
+    /// 这张图没有展示层分类时整块收起，不摆一个空壳。
+    /// </summary>
     private void BuildCategoryPanel()
     {
         CategoryPanel.Children.Clear();
         CategoryLabel.Text = UiText.MapCategoryLabel;
-        var show = _display is { Categories.Count: > 0 };
-        CategoryLabel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        CategoryPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show)
+        if (_display is { Categories.Count: > 0 })
         {
-            _categoryFilter = null;
-            return;
+            BuildCategoryTree(_display);
         }
 
-        _buildingChips = true;
-        try
-        {
-            var counts = _display!.CountByCategory();
-            AddCategoryChip(UiText.MapAllCategories, null);
-            foreach (var category in _display.Categories)
-            {
-                if (!counts.TryGetValue(category.Id, out var count) || count <= 0) continue;
-                AddCategoryChip(UiText.MapCategoryEntry(category.Name, count), category.Id);
-            }
-        }
-        finally
-        {
-            _buildingChips = false;
-        }
+        ApplyLegendMode();
     }
 
-    /// <summary>一颗类型胶囊；<paramref name="category"/> 为空表示「全部类型」。</summary>
-    private void AddCategoryChip(string text, int? category)
-    {
-        var chip = new ToggleButton
-        {
-            Content = text,
-            Tag = category,
-            Style = (Style)FindResource("SegmentButton"),
-            IsChecked = _categoryFilter == category,
-            Margin = new Thickness(0, 0, 6, 6),
-        };
-        // 勾上就筛：鼠标点是勾选，读屏/自动化走 TogglePattern 也是勾选，两条路同一处生效。
-        chip.Checked += (_, _) =>
-        {
-            if (_buildingChips) return;
-            SetCategory(category);
-        };
-        CategoryPanel.Children.Add(chip);
-    }
-
-    private void SetCategory(int? category)
-    {
-        _categoryFilter = category;
-        SyncCategoryChecks();
-        RenderList();
-        RenderDetail();
-    }
-
-    /// <summary>只对齐勾选态，不重建控件——重建会把正在响应事件的那颗胶囊从树上摘掉。</summary>
-    private void SyncCategoryChecks()
-    {
-        _buildingChips = true;
-        try
-        {
-            foreach (var chip in CategoryPanel.Children.OfType<ToggleButton>())
-            {
-                chip.IsChecked = chip.Tag is int id ? _categoryFilter == id : _categoryFilter is null;
-            }
-        }
-        finally
-        {
-            _buildingChips = false;
-        }
-    }
-
-    /// <summary>画布与列表共用一套筛选口径：分类 + 关键词。</summary>
+    /// <summary>画布与列表共用一套筛选口径：分类树勾选、隐藏已探索、关键词。</summary>
     private bool MatchesFilter(PointRow row)
     {
-        if (_categoryFilter is not null && row.Shown?.Category != _categoryFilter) return false;
+        if (!RowVisible(row)) return false;
         var keyword = Keyword;
         return keyword.Length == 0 || row.Matches(keyword);
     }
@@ -509,7 +477,8 @@ public partial class MapPage : UserControl
         SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
 
         var visible = _rows.Where(MatchesFilter).ToList();
-        MapCanvas.ApplyFilter(_categoryFilter, Keyword);
+        // 画布与列表同一套口径：分类树勾选 + 隐藏已探索 + 关键词。
+        MapCanvas.ApplyFilter(MarkerVisible, Keyword);
 
         // 画布那边筛掉后会取消选中，这里跟着一起收，列表与详情不留一条已经看不见的点位。
         if (_selectedPointId is not null
@@ -521,112 +490,39 @@ public partial class MapPage : UserControl
         }
 
         CountText.Text = UiText.MapPointCount(visible.Count);
-        PointList.Children.Clear();
+        EmptyText.Text = _package is null
+            ? _loadNote
+            : Keyword.Length > 0 || HiddenCategoryCount > 0 ? UiText.MapNoMatch : UiText.MapNoPoints;
+        EmptyText.Visibility = visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (visible.Count == 0)
+        // 左栏内容二选一：搜索时结果列表顶替分类树（与参考软件一致）。
+        ApplyLegendMode();
+
+        // 只换数据源：行控件由虚拟化面板按可见范围自己建、滚出去再回收复用。
+        // 逐条建卡片在 100 图（4699 点位）上实测要卡 1.3 秒、首次进页排版 3.4 秒。
+        var items = new List<MapPointItem>(visible.Count);
+        foreach (var row in visible)
         {
-            EmptyText.Text = _package is null
-                ? _loadNote
-                : Keyword.Length == 0 && _categoryFilter is null ? UiText.MapNoPoints : UiText.MapNoMatch;
-            EmptyText.Visibility = Visibility.Visible;
-            return;
+            var captured = row;
+            items.Add(new MapPointItem(
+                captured.Point.Id,
+                captured.Title,
+                captured.Teleportable ? UiText.MapTypeTeleport : UiText.MapTypePoint,
+                () => Icon(captured.Shown?.Icon),
+                () => Subtitle(captured)));
         }
 
-        EmptyText.Visibility = Visibility.Collapsed;
-        foreach (var row in visible) PointList.Children.Add(BuildPointCard(row));
-    }
-
-    /// <summary>一行点位：左侧 3px 强调竖条（只给选中行）+ 名称 + 类型小标签 + 分类与坐标小字。</summary>
-    private Button BuildPointCard(PointRow row)
-    {
-        var selected = string.Equals(row.Point.Id, _selectedPointId, StringComparison.Ordinal);
-
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        grid.Children.Add(new Rectangle
+        _syncingSelection = true;
+        try
         {
-            Fill = (Brush)FindResource("AccentBrush"),
-            RadiusX = 1.5,
-            RadiusY = 1.5,
-            Margin = new Thickness(0, 2, 0, 2),
-            Visibility = selected ? Visibility.Visible : Visibility.Hidden,
-        });
-
-        // 有图标就摆一张 18 像素小图：列表里一眼能认出是宝箱还是传送点。
-        var icon = Icon(row.Shown?.Icon);
-        if (icon is not null)
-        {
-            var image = new Image
-            {
-                Source = icon,
-                Width = 18,
-                Height = 18,
-                Margin = new Thickness(9, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                SnapsToDevicePixels = true,
-            };
-            Grid.SetColumn(image, 1);
-            grid.Children.Add(image);
+            PointList.ItemsSource = items;
+            PointList.SelectedItem = items.FirstOrDefault(
+                i => string.Equals(i.Id, _selectedPointId, StringComparison.Ordinal));
         }
-
-        var text = new StackPanel { Margin = new Thickness(icon is null ? 9 : 7, 0, 0, 0) };
-        var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-        titleRow.Children.Add(new TextBlock
+        finally
         {
-            Text = row.Title,
-            Style = (Style)FindResource("SectionTitle"),
-            Foreground = (Brush)FindResource(selected ? "AccentBrush" : "InkBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        var chip = new Border
-        {
-            Style = (Style)FindResource("AccentChip"),
-            Margin = new Thickness(6, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = row.Teleportable ? UiText.MapTypeTeleport : UiText.MapTypePoint,
-                FontSize = 10,
-                Foreground = (Brush)FindResource("Accent2Brush"),
-            },
-        };
-        titleRow.Children.Add(chip);
-        text.Children.Add(titleRow);
-        text.Children.Add(new TextBlock
-        {
-            Text = Subtitle(row),
-            Style = (Style)FindResource("FieldLabel"),
-            Margin = new Thickness(0, 3, 0, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-
-        Grid.SetColumn(text, 2);
-        grid.Children.Add(text);
-
-        var face = new Border
-        {
-            Style = (Style)FindResource("ListCard"),
-            Margin = new Thickness(0, 0, 0, 6),
-            Padding = new Thickness(9, 8, 10, 8),
-            Background = (Brush)FindResource(selected ? "AccentTintBrush" : "CardAltBrush"),
-            BorderBrush = (Brush)FindResource(selected ? "AccentBrush" : "LineBrush"),
-            Child = grid,
-        };
-
-        var captured = row;
-        // 整行是个按钮：鼠标能点，键盘能 Tab+回车，读屏与自动化也能按名字点进来。
-        var card = new Button
-        {
-            Style = (Style)FindResource("RowButton"),
-            Content = face,
-            ToolTip = captured.Title,
-        };
-        AutomationProperties.SetName(card, captured.Title);
-        card.Click += (_, _) => SelectPoint(captured.Point.Id, true);
-        return card;
+            _syncingSelection = false;
+        }
     }
 
     private string Subtitle(PointRow row)
@@ -643,8 +539,39 @@ public partial class MapPage : UserControl
     {
         _selectedPointId = id;
         MapCanvas.Select(id, centerOn);
-        RenderList();
+        SyncListSelection();
         RenderDetail();
+    }
+
+    /// <summary>把列表选中态对齐 <see cref="_selectedPointId"/>：只改选中，不重建列表。</summary>
+    private void SyncListSelection()
+    {
+        var target = _selectedPointId is null
+            ? null
+            : (PointList.ItemsSource as IEnumerable<MapPointItem>)?
+                .FirstOrDefault(i => string.Equals(i.Id, _selectedPointId, StringComparison.Ordinal));
+
+        _syncingSelection = true;
+        try
+        {
+            PointList.SelectedItem = target;
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+
+        // 画布上点到的点位可能滚在视口外：把它带进来（虚拟化列表里只有这一步会建行）。
+        if (target is not null) PointList.ScrollIntoView(target);
+    }
+
+    /// <summary>在列表里选中一行：与画布、详情走同一个选中口径；重复点同一行不再滚动画布。</summary>
+    private void OnPointSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingSelection) return;
+        if (PointList.SelectedItem is not MapPointItem item) return;
+        if (string.Equals(item.Id, _selectedPointId, StringComparison.Ordinal)) return;
+        SelectPoint(item.Id, true);
     }
 
     // ===== 中栏：底图画布 =====
@@ -654,6 +581,8 @@ public partial class MapPage : UserControl
         TileWarnCard.Visibility = Visibility.Collapsed;
         MapCanvas.SetLayer(_display, MapRoot);
         MapCanvas.IconLookup = Icon;
+        // 换图要把偏好重新推一遍：已探索集合按图重读，分类勾选与图标档位随之落位。
+        ApplyCanvasPrefs();
         RefreshZoomReadout();
     }
 
@@ -676,9 +605,10 @@ public partial class MapPage : UserControl
     private void RenderDetail()
     {
         var row = SelectedRow;
-        NoSelectionText.Visibility = row is null ? Visibility.Visible : Visibility.Collapsed;
+        DockBox.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
         DetailScroll.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
         DetailActions.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
+        RefreshExploreButton();
 
         if (row is not null)
         {
@@ -707,6 +637,7 @@ public partial class MapPage : UserControl
 
         RefreshSolve();
         RefreshGoState();
+        PositionDock();
     }
 
     // ===== 徽标解法（C4）=====
@@ -922,6 +853,17 @@ public partial class MapPage : UserControl
         PushPlayer();
     }
 
+    /// <summary>路线详情里点了某个路段/站点：选中它并把画布挪过去（详情面板不持有画布）。</summary>
+    private void OnRouteLocateRequested(object? sender, string id)
+    {
+        if (string.IsNullOrEmpty(id)) return;
+        SelectPoint(id, true);
+    }
+
+    /// <summary>路线高亮：画布按顺序连线；传空表即取消（面板每次换选中都会重发）。</summary>
+    private void OnRouteHighlightRequested(object? sender, IReadOnlyList<string> ids) =>
+        MapCanvas.SetEmphasis(ids);
+
     private void OnTrackClicked(object sender, RoutedEventArgs e)
     {
         if (SelectedRow?.Point.Id is not { } id) return;
@@ -1036,6 +978,14 @@ public partial class MapPage : UserControl
     }
 
     private void RefreshTrackBar()
+    {
+        RefreshTrackBarCore();
+        RefreshLocBadge();
+        // 追踪读数也画到画布上：呼吸圈与出屏箭头旁边直接显示还有多远。
+        MapCanvas.SetTrackCaption(TrackDistanceText.Visibility == Visibility.Visible ? TrackDistanceText.Text : null);
+    }
+
+    private void RefreshTrackBarCore()
     {
         if (_trackId is null && _route is null && !_routeDone)
         {

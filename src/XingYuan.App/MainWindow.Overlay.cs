@@ -66,6 +66,8 @@ public partial class MainWindow
             return true;
         }
 
+        /// <summary>当前是否显示（弹层开关与 Ctrl+G 共用同一事实源）。</summary>
+        public bool IsShown => _window is { IsVisible: true };
         /// <summary>只关不开：换档案时要确保没有残留的顶层窗口。</summary>
         public void Close()
         {

@@ -31,6 +31,9 @@ public partial class SettingsPage
     /// <summary>默认清单路径。</summary>
     private static string DefaultManifestPath => Path.Combine(UpdateRoot, ManifestFileName);
 
+    /// <summary>安装根：清单里的路径相对它（发布包是 app\、worker\、updater\ 三个文件夹的父目录）；开发态就是程序目录本身。</summary>
+    private static string InstallRoot => XingYuan.Core.Hosting.InstallLayout.Root(AppContext.BaseDirectory);
+
     /// <summary>当前版本号（显示用；本软件不自动改版本号）。</summary>
     private static string CurrentVersion()
     {
@@ -82,7 +85,7 @@ public partial class SettingsPage
 
             _manifest = manifest;
             _manifestPath = DefaultManifestPath;
-            var plan = UpdateApplier.BuildPlan(manifest, AppContext.BaseDirectory);
+            var plan = UpdateApplier.BuildPlan(manifest, InstallRoot);
             ApplyUpdateButton.IsEnabled = !plan.IsCurrent;
             UpdateResult.Text = plan.IsCurrent
                 ? $"清单版本 {manifest.Version}：共 {manifest.Count} 个文件，本地都是最新的"
@@ -108,7 +111,7 @@ public partial class SettingsPage
         ApplyUpdateButton.IsEnabled = false;
         try
         {
-            UpdateResult.Text = "正在把更新包下载到暂存目录…";
+            UpdateResult.Text = "正在把要变化的文件取进暂存目录…";
             var staging = Path.Combine(AppContext.BaseDirectory, StagingFolderName);
             try
             {
@@ -153,13 +156,16 @@ public partial class SettingsPage
     }
 
     /// <summary>
-    /// 把清单上的文件弄进暂存目录。返回 null 表示全部到位；否则返回一句中文原因。
+    /// 把这次要动的文件取进暂存目录。返回 null 表示全部到位；否则返回一句中文原因。
+    /// 只取「本地哈希与清单不一致」或「本地还没有」的文件：增量包只带变化的文件，
+    /// 按整份清单去取就会把增量包当成缺文件（口径见 UpdateApplier.PendingFiles）。
     /// 支持两种来源：<c>http(s)://</c> 下载，或本机目录直接复制（清单没写 rootUrl 时用清单所在目录）。
     /// </summary>
     private static async Task<string?> StageAsync(UpdateManifest manifest, string manifestPath, string stagingDir)
     {
         var root = ResolveRoot(manifest, manifestPath);
-        foreach (var file in manifest.Files)
+        var pending = UpdateApplier.PendingFiles(manifest, InstallRoot);
+        foreach (var file in pending)
         {
             var dest = UpdateApplier.ToLocalPath(stagingDir, file.Path);
             var folder = Path.GetDirectoryName(dest);
@@ -177,7 +183,12 @@ public partial class SettingsPage
                 else
                 {
                     var source = UpdateApplier.ToLocalPath(root, file.Path);
-                    if (!File.Exists(source)) return $"更新来源里缺少 {file.Path}（{source}）";
+                    if (!File.Exists(source))
+                    {
+                        return $"更新来源里缺少 {file.Path}（{source}）：增量包只带变化的文件，" +
+                               "缺文件说明这份包对不上当前版本，请改用全量包";
+                    }
+
                     File.Copy(source, dest, true);
                 }
             }

@@ -49,6 +49,10 @@ internal sealed partial class TaskLauncher
     /// <summary>最近一次续跑的来源台账（清空任务名不清它：App 要看到“这次是续的”）。</summary>
     private string? _resumeFrom;
     private static int _runSeq;
+    /// <summary>App 指定的游戏窗口（SetGameWindow，0 = 未指定）：窗口解析时优先于自动查找。</summary>
+    private nint _overrideHwnd;
+    /// <summary>覆盖窗口的标题（快照展示用）。</summary>
+    private string _overrideTitle = string.Empty;
 
     public TaskLauncher(
         AgentLog log,
@@ -90,6 +94,22 @@ internal sealed partial class TaskLauncher
     }
 
     public nint GameHandle => _gameHandle;
+
+    /// <summary>
+    /// App 通过 SetGameWindow 明确指定的窗口（0 = 清除覆盖，回到自动查找）。
+    /// 由 WorkerHost 校验 IsWindow 与进程名之后调用；解析窗口时它优先于自动评分。
+    /// </summary>
+    public void SetGameWindowOverride(nint hwnd, string title)
+    {
+        _overrideHwnd = hwnd;
+        _overrideTitle = title ?? string.Empty;
+        if (hwnd != 0) _log.Info($"game window override: 0x{hwnd:X} title='{_overrideTitle}'");
+        else _log.Info("game window override cleared");
+    }
+
+    /// <summary>当前生效的窗口覆盖（快照展示用）；未指定时为 null。</summary>
+    public (nint Hwnd, string Title)? WindowOverride =>
+        _overrideHwnd != 0 ? (_overrideHwnd, _overrideTitle) : null;
 
     public TaskOutcome? LastOutcome => _lastOutcome;
 
@@ -186,7 +206,7 @@ internal sealed partial class TaskLauncher
         }
 
         _gameHandle = handle;
-        _log.Info($"game window 0x{handle:X} title='{GameWindowFinder.Title(handle)}'");
+        _log.Info($"game window 0x{handle:X} title='{GameWindowFinder.Title(handle)}'{(handle == _overrideHwnd && handle != 0 ? "（App 指定）" : string.Empty)}");
 
         if (!_capture.TryBuildOptions(command, out var options, out var configError))
         {
@@ -420,9 +440,12 @@ internal sealed partial class TaskLauncher
         return new SettleResult(true, (int)watch.ElapsedMilliseconds, null);
     }
 
-    /// <summary>解析目标窗口：优先命令里给的 hwnd（自测与现场排查靠它），否则按进程名/标题找。</summary>
-    private static nint ResolveWindow(WireMessage command)
+    /// <summary>解析目标窗口：优先 App 明确指定的窗口（SetGameWindow 的覆盖），其次命令里的 hwnd，最后按进程名/标题找。</summary>
+    private nint ResolveWindow(WireMessage command)
     {
+        // App 明确指定的窗口最优先：失效（IsWindow=false）才落回命令参数与自动查找。
+        if (_overrideHwnd != 0 && Win32.IsWindow(_overrideHwnd)) return _overrideHwnd;
+
         var raw = command.Data?["hwnd"]?.ToString();
         if (!string.IsNullOrWhiteSpace(raw))
         {
