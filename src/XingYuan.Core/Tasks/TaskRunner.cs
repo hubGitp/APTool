@@ -43,7 +43,8 @@ public sealed partial class TaskContext
         PauseToken? pause = null,
         InterruptionGate? interruption = null,
         Func<SceneObservation?>? observation = null,
-        ResumePlan? resume = null)
+        ResumePlan? resume = null,
+        string? dataDirectory = null)
     {
         RunId = runId;
         Frames = frames;
@@ -55,6 +56,7 @@ public sealed partial class TaskContext
         Interruption = interruption;
         ObservationProvider = observation;
         Resume = resume;
+        DataDirectory = dataDirectory;
     }
 
     public string RunId { get; }
@@ -63,6 +65,7 @@ public sealed partial class TaskContext
     public IRunStore Store { get; }
     public AgentLog Log { get; }
     public Func<PositionSnapshot> PositionProvider { get; }
+    public string? DataDirectory { get; }
 
     /// <summary>任务级暂停闸门：Pause 后节点不再开新的一步，Resume 从当前节点继续。</summary>
     public PauseToken Pause { get; }

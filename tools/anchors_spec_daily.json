@@ -1,0 +1,17 @@
+[
+  {"scene": "World", "name": "daily.hud", "rect": [1790, 20, 96, 60], "synthetic": "daily.hud", "threshold": 0.82},
+  {"scene": "World", "name": "daily.popup.close", "rect": [1856, 296, 48, 48], "synthetic": "daily.popup.close", "click": [1880, 320], "threshold": 0.82},
+  {"scene": "World", "name": "daily.reward.open", "rect": [1700, 128, 64, 64], "synthetic": "daily.reward.open", "click": [1732, 160], "threshold": 0.82},
+  {"scene": "World", "name": "daily.mail.open", "rect": [1700, 208, 64, 64], "synthetic": "daily.mail.open", "click": [1732, 240], "threshold": 0.82},
+  {"scene": "World", "name": "daily.shop.open", "rect": [1700, 288, 64, 64], "synthetic": "daily.shop.open", "click": [1732, 320], "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.close", "rect": [1790, 56, 56, 56], "synthetic": "daily.close", "click": [1818, 84], "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.reward.page", "rect": [160, 90, 800, 560], "synthetic": "daily.reward.page", "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.reward.claim", "rect": [1290, 740, 200, 64], "synthetic": "daily.reward.claim", "click": [1390, 772], "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.reward.empty", "rect": [660, 380, 600, 120], "synthetic": "daily.reward.empty", "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.mail.page", "rect": [160, 90, 800, 560], "synthetic": "daily.mail.page", "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.mail.claim", "rect": [1290, 740, 200, 64], "synthetic": "daily.mail.claim", "click": [1390, 772], "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.mail.empty", "rect": [660, 380, 600, 120], "synthetic": "daily.mail.empty", "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.shop.page", "rect": [160, 90, 800, 560], "synthetic": "daily.shop.page", "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.shop.claim", "rect": [1290, 740, 200, 64], "synthetic": "daily.shop.claim", "click": [1390, 772], "threshold": 0.82},
+  {"scene": "MainMenu", "name": "daily.shop.empty", "rect": [660, 380, 600, 120], "synthetic": "daily.shop.empty", "threshold": 0.82}
+]

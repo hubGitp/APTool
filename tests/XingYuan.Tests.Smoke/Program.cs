@@ -1042,6 +1042,10 @@ Console.WriteLine("42) 发行输入清单与发布布局地图");
 MapReleaseAssertions.Run(Check);
 Console.WriteLine("43) 独立更新器（P1-08）");
 UpdateRunnerAssertions.Run(Check);
+Console.WriteLine("44) 登录 / 领奖 / 邮件 / 商城（1-6）");
+DailyAssertions.Run(Check);
+Console.WriteLine("45) 登录/领奖加固（评审 2026-12-12）");
+DailyGuardAssertions.Run(Check);
 
 
 Console.WriteLine();

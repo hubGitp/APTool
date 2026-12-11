@@ -147,7 +147,9 @@ internal sealed class ReplayController
             fakeInstalled = true;
 
             var runId = $"{DateTime.Now:yyyyMMdd-HHmmss}-replay";
-            var ctx = new TaskContext(runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause);
+            var ctx = new TaskContext(
+                runId, _switcher.Current, _input, _store, _log, () => PositionSnapshot.Unknown, _pause,
+                dataDirectory: _dataDirectory);
             if (!_catalog.TryBuild("replay", ctx, command.Data, out var graph))
             {
                 return WireMessage.Reply(command.RequestId, false, "unknown-task:replay");

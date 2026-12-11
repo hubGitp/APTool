@@ -44,9 +44,9 @@ public partial class PlaceholderPage : UserControl
 
     private static (string Desc, string IconKey, string[] Tags) Meta(string title) => title switch
     {
-        "实时辅助" => ("识别到战斗或剧情时自动接管操作，先做识别与提示，再做自动点击。", "IconAssist", new[] { "识别", "提示", "自动点击" }),
+        "实时辅助" => ("识别到战斗或剧情时自动接管操作，先做识别与提示，再做自动点击；待实时辅助批次接入。", "IconAssist", new[] { "识别", "提示", "自动点击" }),
         "地图与路线" => ("按点位与路线库展示地图，支持路线追踪与收藏。", "IconMap", new[] { "地图", "点位", "路线追踪" }),
-        "家园自动化" => ("家园的日常收菜与布置，按计划批次接入。", "IconHome", new[] { "日常", "布置", "计划" }),
+        "家园自动化" => ("家园的订单、孵化与派遣等日常，按 3-1 家园订单全链、3-2 孵化/补种/派遣/补餐两批接入。", "IconHome", new[] { "订单", "孵化", "计划" }),
         _ => ("这个模块还在计划里。", "IconOverview", Array.Empty<string>()),
     };
 }

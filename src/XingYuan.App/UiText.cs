@@ -79,6 +79,7 @@ internal static class UiText
         "capture.smoke" => "采集自检",
         "pickup.rows" => "自动拾取",
         "dialog.skip" => "剧情跳过",
+        "daily.claim" => "登录与日常领取",
         "teleport.go" => "传送到点",
         "capture.longrun" => "长跑取样",
         "replay" => "回放",
@@ -116,6 +117,16 @@ internal static class UiText
         if (Starts(text, "anchors-missing") || Starts(text, "anchors-unreadable") || Starts(text, "anchors-invalid"))
             return "缺少或读不到剧情锚点";
         if (Starts(text, "dialog-controls-missing")) return "缺少剧情控件锚点";
+        // 1-6 日常领取：每条都在说「停在哪、为什么停」，不出现后台原文。
+        if (Starts(text, "daily-controls-missing")) return "缺少日常控件锚点，需要先补真机截图";
+        if (Starts(text, "daily-entry-missing")) return "在世界页找不到日常入口";
+        if (Starts(text, "page-unreachable")) return "日常页面没打开";
+        if (Starts(text, "claim-missing")) return "日常页面里没找到领取按钮";
+        if (Starts(text, "claim-unconfirmed")) return "领取没等到确认，按未领到处理";
+        if (Starts(text, "popup-stuck")) return "弹窗关不掉，已停下以免点错";
+        if (Starts(text, "daily-ledger")) return "日常台账读写失败，为避免重复领取已停下";
+        if (Starts(text, "section-invalid")) return "日常分区名写错（应为 登录/领奖/邮件/商城）";
+        if (Starts(text, "scene-unexpected")) return "当前不在预期画面，已停下";
         if (Starts(text, "no-frame") || Starts(text, "no-usable-frame")) return "读取画面失败，请检查游戏窗口与采集";
         if (Starts(text, "busy")) return "已有任务在运行，请先停止";
         if (Starts(text, "window-not-found")) return "没找到游戏窗口，请先打开游戏";

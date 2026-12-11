@@ -295,6 +295,7 @@ public partial class TaskPage : UserControl
 
         AddSwitch("自动拾取", "任务开始后先执行拾取段", settings.Pickup, v => settings.Pickup = v);
         AddSwitch("剧情跳过", "拾取段结束后执行剧情段", settings.Dialog, v => settings.Dialog = v);
+        AddSwitch("日常领取", "登录、领奖、邮件与商城段，一天一块只领一次", settings.Claim, v => settings.Claim = v);
         AddSwitch("失败即停", "任一段失败就不再执行后面的段", settings.StopOnFail, v => settings.StopOnFail = v);
         AddSwitch("运行后打开总览", "执行结束后自动切到总览页", settings.OpenOverviewAfterRun, v => settings.OpenOverviewAfterRun = v);
     }
@@ -354,7 +355,7 @@ public partial class TaskPage : UserControl
         if (_wasRunning && !running && settings.OpenOverviewAfterRun) _host.Navigate("overview");
         _wasRunning = running;
 
-        var noSteps = card.Key == TaskCards.Daily && !settings.Pickup && !settings.Dialog;
+        var noSteps = card.Key == TaskCards.Daily && !settings.Pickup && !settings.Dialog && !settings.Claim;
         var reason = !_host.IsStarted ? "先启动服务"
             : running ? "已有任务在运行，请先停止"
             : _stopping ? UiText.Stopping

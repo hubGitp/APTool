@@ -26,6 +26,8 @@ internal static class TaskCards
             new[] { "pickup.rows" }, "daily"),
         new TaskCardDef("dialog", "剧情跳过", "识别跳过、选项与关闭，按优先级点击",
             new[] { "dialog.skip" }, "daily"),
+        new TaskCardDef("claim", "登录与日常领取", "进游戏、领奖励、看邮件、逛商城，一天一块只领一次",
+            new[] { "daily.claim" }, "daily"),
         new TaskCardDef("smoke", "采集自检", "只检查采集是否出帧，不模拟键鼠",
             new[] { "capture.smoke" }, "self"),
     };
@@ -48,6 +50,7 @@ internal static class TaskCards
             steps.Clear();
             if (settings.Pickup) steps.Add("pickup.rows");
             if (settings.Dialog) steps.Add("dialog.skip");
+            if (settings.Claim) steps.Add("daily.claim");
         }
 
         if (steps.Count == 0) return null;
@@ -79,6 +82,11 @@ internal sealed class LocalSettings
     public bool Pickup { get; set; } = true;
 
     public bool Dialog { get; set; } = true;
+    /// <summary>
+    /// 日常领取段。默认关：锚点还是 synthetic 占位，真机上只会因缺少控件失败；
+    /// 真机截图到位后再把它当默认可选项（1-6 计划里的取舍）。
+    /// </summary>
+    public bool Claim { get; set; }
 
     public bool StopOnFail { get; set; } = true;
 
@@ -127,6 +135,7 @@ internal sealed class LocalSettings
     {
         Pickup = true;
         Dialog = true;
+        Claim = false;
         StopOnFail = true;
         OpenOverviewAfterRun = false;
     }

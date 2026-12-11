@@ -121,7 +121,8 @@ internal sealed class WorkerHost
                 if (_pause.IsPaused || _gate.IsClosed) return PositionSnapshot.Unknown;
                 _locator.TryPosition(out var snapshot, Clock.NowTicks());
                 return snapshot;
-            });
+            },
+            dataDirectory);
         _longCommands = new LongCommandDispatcher(log, _recording, _replay, _diagnostics);
 
         RegisterTaskModules(includeSelfTest);
@@ -143,6 +144,9 @@ internal sealed class WorkerHost
         // 不会注册失败；只有在真要点的时候才需要 interact.json。
         _catalog.Add(new PickupModule());
         _catalog.Add(new DialogModule());
+        // 1-6 登录/领奖/邮件/商城：锚点是 synthetic 占位时它自己报 daily-controls-missing，
+        // 不真点；台账记在数据目录的 daily-ledger.jsonl，一天一块只领一次。
+        _catalog.Add(new DailyModule());
         // 2-6 采集/挖矿/砍树、2-7 战斗模板同样常驻：参数缺失时它们自己报 target-missing / state-unconfigured，
         // 不会静默落回别的任务，也不需要真机模板才能注册。
         _catalog.Add(new GatherModule());

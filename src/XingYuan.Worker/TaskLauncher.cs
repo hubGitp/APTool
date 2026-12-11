@@ -36,6 +36,8 @@ internal sealed partial class TaskLauncher
     private readonly Func<PositionSnapshot> _position;
     private readonly IRunLedgerStore _rawStore;
     private readonly TaskChainRunner _chain;
+    /// <summary>Worker 的数据目录（日常台账落在它下面）。测试可注入，没注入时模块回落到程序目录。</summary>
+    private readonly string? _dataDirectory;
 
     private nint _gameHandle;
     private RectI _lastLoggedRect;
@@ -62,7 +64,8 @@ internal sealed partial class TaskLauncher
         RunOwnership ownership,
         InterruptionGate? interruption,
         Func<SceneObservation?>? observation = null,
-        Func<PositionSnapshot>? position = null)
+        Func<PositionSnapshot>? position = null,
+        string? dataDirectory = null)
     {
         _log = log;
         _switcher = switcher;
@@ -79,6 +82,7 @@ internal sealed partial class TaskLauncher
         _interruption = interruption;
         _observation = observation;
         _position = position ?? (() => PositionSnapshot.Unknown);
+        _dataDirectory = dataDirectory;
 
         // 输入守门：每次发键/点击前确认目标窗口仍在前台且客户区几何没变。
         // 不做这一步，游戏失焦时点击会落到桌面/别的窗口上（本机实测能点开开始菜单）。
@@ -359,7 +363,7 @@ internal sealed partial class TaskLauncher
 
     private TaskContext NewContext(string runId, ResumePlan? plan) => new(
         runId, _switcher.Current, _input, _store, _log, _position, _pause,
-        _interruption, _observation, plan);
+        _interruption, _observation, plan, _dataDirectory);
 
     /// <summary>
     /// 生成 runId。秒级精度不够：同一秒里同任务连开两次（一条龙里很常见）会写进同一份台账，
